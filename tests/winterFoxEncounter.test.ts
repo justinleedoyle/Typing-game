@@ -1,3 +1,4 @@
+import { spellLetter } from "../src/mobileInput";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
 import { committedWinterChoices, checkpointIndex, winterStep } from "../src/game/chapterFlow";
@@ -38,7 +39,7 @@ const globals = {
   PALETTE_HEX: { frost: 1, ember: 2, brass: 3 },
   reducedMotion: (scene: any) => scene.store.get().reducedMotion,
   playWrenFocus: noop, playClack: noop, playChime: noop, setWrenPose: noop,
-  beginAssetLoad: noop, isPuristToggleKey: () => false, togglePuristMode: noop,
+  beginAssetLoad: noop, spellLetter, isPuristToggleKey: () => false, togglePuristMode: noop,
   SPELL_COST: 50,
 };
 const Winter = new Function(...Object.keys(globals), `${code}; return Winter;`)(...Object.values(globals));

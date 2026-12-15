@@ -1,3 +1,4 @@
+import { chapterReadout, type PlayReadout } from "../game/ui/playReadout";
 import { beginAssetLoad, assetLoadBlocked } from "../game/assetLoadRecovery";
 import { installChapterMenu } from "../game/ui/pauseMenu";
 import { rememberRealmFork, resolveRealmFork, resolveCompanionDecision, rememberCompanionDecision, type RealmFork } from "../game/realmChoices";
@@ -319,6 +320,12 @@ export class SkyIslandScene extends Phaser.Scene {
   private resumeCheckpoint: SaveCheckpoint | null = null;
   private usedOneShots: OffensiveOneShot[] = [];
   private combatSatchel: string[] = [];
+
+  playReadout(): PlayReadout {
+    const display = chapterReadout(this.typingInput, this.narration, this.reading, this.band);
+    display.large = this.store.get().textScale === "large";
+    return display;
+  }
 
   constructor() {
     super("SkyIslandScene");

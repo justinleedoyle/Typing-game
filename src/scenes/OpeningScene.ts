@@ -1,3 +1,4 @@
+import { chapterReadout, type PlayReadout } from "../game/ui/playReadout";
 import { beginAssetLoad, assetLoadBlocked } from "../game/assetLoadRecovery";
 import Phaser from "phaser";
 import { applySceneActorLighting } from "../game/actorLighting";
@@ -101,6 +102,12 @@ export class OpeningScene extends Phaser.Scene {
   // Beat 2.5 spawns two simultaneous targets; track them so the unpicked
   // target can be cleared when its sibling is claimed.
   private beat2_5Targets: TextWordTarget[] = [];
+
+  playReadout(): PlayReadout {
+    const display = chapterReadout(this.typingInput, this.narration, this.reading);
+    display.large = this.store.get().textScale === "large";
+    return display;
+  }
 
   constructor() {
     super("OpeningScene");

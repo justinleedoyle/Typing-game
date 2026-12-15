@@ -1,3 +1,4 @@
+import { spellLetter } from "../src/mobileInput";
 import { attachWrenHeldPropFixture } from "./_wrenHeldProp";
 import { winterFoxCareBindings } from "./_winterFoxCare";
 import { readFileSync } from "node:fs";
@@ -54,7 +55,7 @@ const globals = {
   playWrenAction: noop, playWrenFocus: noop, playActorAttention: noop, playBodyImpact: noop,
   playClaimLine: noop, playBodyTypePulse: (_scene: unknown, body: unknown) => bodyPulses.push(body),
   attachWordBodyAnchor: () => ({ destroy: noop }),
-  isPuristToggleKey: () => false,
+  spellLetter, isPuristToggleKey: () => false,
   fadeOutStagedSprite: (_scene: any, sprite: any) => { sprite.scene = false; },
   dismissCompanionCameo: dismissCameo,
   PALETTE_HEX: { frost: 0xa4c0d2, brass: 0xb69d5c },

@@ -1,3 +1,4 @@
+import { type PlayReadout } from "../game/ui/playReadout";
 import { beginAssetLoad, assetLoadBlocked } from "../game/assetLoadRecovery";
 import { CloudSaveError, SaveConflictError } from "../game/saveState";
 import { installPresentation, PRESENTATION_CHANGED, rememberLocalSaveNotice } from "../game/presentation";
@@ -99,6 +100,20 @@ export class SettingsScene extends Phaser.Scene {
   private narratorPlateCorners?: Phaser.GameObjects.Graphics;
   private narratorPlateW = 0;
   private narratorPlateH = 0;
+
+  playReadout(): PlayReadout {
+    const s = this.store.get();
+    const display: PlayReadout = {
+      caption: this.narrator.text, words: this.typingInput.visibleWords(),
+      task: this.mode === "renaming" ? "Type a name, then Enter to save." : this.mode === "normal"
+        ? `${difficultyLabel(s.difficulty)} · ${s.audioLevel} sound · ${s.textScale} text\nMotion ${s.reducedMotion ? "reduced" : "full"} · Flashes ${s.reducedFlashes ? "reduced" : "full"} · ${s.profileName}`
+        : "Confirm reset or cancel to keep playing.",
+      selected: this.mode === "renaming" ? this.renameBuffer + "▏" : undefined,
+      back: this.typingInput.hasPendingInput() ? "Release" : "Back",
+    };
+    display.large = this.store.get().textScale === "large";
+    return display;
+  }
 
   constructor() {
     super("SettingsScene");

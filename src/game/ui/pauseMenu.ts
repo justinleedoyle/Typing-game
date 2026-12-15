@@ -100,6 +100,13 @@ class ChapterPauseMenu extends Phaser.Scene {
     this.message.on("pointerdown", () => { if (this.canResolve) this.chooseSave(); });
     this.render();
   }
+  playReadout() {
+    return {
+      caption: this.message.text, task: this.saveHint.text,
+      selected: this.rows[this.selected]?.text.replace(/^›\s*/, ""),
+      arrows: "menu" as const, back: "Resume", large: this.config.store.get().textScale === "large",
+    };
+  }
   private chooseSave(): void {
     acknowledgeGameInterruption(this.config.owner.game);
     this.config.owner.scene.resume();
@@ -215,7 +222,9 @@ export function installChapterMenu(scene: Phaser.Scene, options: ChapterMenuOpti
     if (hint.text !== label) hint.setText(label);
   };
   scene.events.on(Phaser.Scenes.Events.POST_UPDATE, updateHint);
-  const status = scene.add.text(1880, 80, "", {
+  // In the library, the Profile inscription sits directly under Pause.
+  const hub = scene.scene.key === "PortalChamberScene";
+  const status = scene.add.text(hub ? 1630 : 1880, hub ? 30 : 80, "", {
     fontFamily: SERIF, fontSize: "19px", color: UI_CSS.brass,
     backgroundColor: "#111724", padding: { x: 10, y: 5 },
   }).setOrigin(1, 0).setDepth(1950).setVisible(false);
@@ -223,10 +232,12 @@ export function installChapterMenu(scene: Phaser.Scene, options: ChapterMenuOpti
     const error = options.store.getLastError();
     const notice = localSaveNotice(scene);
     status.setVisible(error !== null || notice !== null);
-    if (notice) status.setText(notice);
-    else if (error) status.setText("Save needs attention · Esc for options");
+    if (error) status.setText("Save needs attention · Esc for options");
+    else if (notice) status.setText(notice);
   };
   updateStatus();
+  const moveHint = (toReadout: boolean) => hint.setVisible(!toReadout);
+  scene.events.on("almanac-screen-keys", moveHint);
   const statusTimer = scene.time.addEvent({ delay: 1200, loop: true, callback: updateStatus });
   let destroyed = false;
   const destroy = () => {
@@ -237,6 +248,7 @@ export function installChapterMenu(scene: Phaser.Scene, options: ChapterMenuOpti
     disposeTweenClock();
     scene.events.off(Phaser.Scenes.Events.CREATE, afterCreate);
     scene.events.off(Phaser.Scenes.Events.POST_UPDATE, updateHint);
+    scene.events.off("almanac-screen-keys", moveHint);
     hint.destroy();
     status.destroy();
     statusTimer.remove();

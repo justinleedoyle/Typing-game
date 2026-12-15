@@ -15,7 +15,7 @@ const code = ts.transpileModule(`class Harness { ${names.map((name) =>
   compilerOptions: { target: ts.ScriptTarget.ES2022 },
 }).outputText;
 const globals = {
-  OBJECTIVE_FONT_SIZE: 17, OBJECTIVE_MIN_FONT_SIZE: 13, OBJECTIVE_MAX_TEXT_H: 24,
+  OBJECTIVE_FONT_SIZE: 22, OBJECTIVE_MIN_FONT_SIZE: 17, OBJECTIVE_MAX_TEXT_H: 30,
   OBJECTIVE_TEXT_X: 124, OBJECTIVE_H: 38, UI_HEX: { frame: 0 },
   noticeColorsFor: () => ({ labelColor: "", textColor: "" }),
 };

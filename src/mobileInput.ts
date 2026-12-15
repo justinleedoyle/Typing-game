@@ -1,92 +1,90 @@
-// Bridge an on-screen keyboard into the rest of the game on touch devices.
-//
-// Phaser's keyboard plugin listens for native `keydown` events on `window`.
-// Mobile browsers do not reliably fire those for character keys, and there's
-// no text input in the game itself -- the canvas takes
-// `keydown` straight off the OS keyboard on desktop, which doesn't exist on
-// a phone.
-//
-// Trick: keep a hidden, always-empty <input> in the DOM. Tap on the canvas
-// focuses it, which pops the on-screen keyboard up. For every character the
-// user types without a matching native keydown, synthesize a keydown on window.
-// Phaser's pipeline picks it up unchanged, so every scene uses the desktop path.
+/** The on-screen typewriter speaks the same DOM key events as a hardware
+ * keyboard. It never edits saves, chooses an answer, or advances a scene. */
+export const LETTER_ROWS = [
+  [..."qwertyuiop"],
+  [..."asdfghjkl'"],
+  ["Shift", ..."zxcvbnm", "Backspace"],
+  ["Caps", "Alt", ",", ".", "?", "!", "-", ";", ":", "123"],
+] as const;
+export const NUMBER_ROWS = [
+  [..."1234567890"],
+  [..."@#$%&*()_+"],
+  ["Shift", ..."/=\"[]<>", "Backspace"],
+  ["Caps", "Alt", ",", ".", "?", "!", "-", ";", ":", "ABC"],
+] as const;
 
-const isTouchDevice = (): boolean =>
-  "ontouchstart" in window || navigator.maxTouchPoints > 0;
+export interface Stroke {
+  key: string;
+  code: string;
+  shiftKey: boolean;
+  altKey: boolean;
+}
 
-export function installMobileKeyboardBridge(): void {
-  if (!isTouchDevice()) return;
+const punctuation: Record<string, string> = {
+  "'": "Quote", '"': "Quote", ".": "Period", ",": "Comma", "?": "Slash",
+  "!": "Digit1", "-": "Minus", ":": "Semicolon", ";": "Semicolon", " ": "Space",
+};
+export class TypewriterKeys {
+  shift = false;
+  caps = false;
+  alt = false;
+  numbers = false;
 
-  const input = document.getElementById(
-    "mobile-keyboard-bridge",
-  ) as HTMLInputElement | null;
-  if (!input) return;
-
-  // The element is pointer-events:none so the focusing tap can pass through
-  // to the canvas. We focus programmatically from a tap anywhere in #app.
-  const focusInput = (): void => {
-    if (document.activeElement !== input) {
-      input.focus({ preventScroll: true });
-    }
-  };
-
-  const app = document.getElementById("app");
-  if (app) {
-    // pointerdown fires on both touch and mouse; safer than touchstart alone.
-    app.addEventListener("pointerdown", focusInput);
-    app.addEventListener("click", focusInput);
+  reset() { this.shift = this.caps = this.alt = this.numbers = false; }
+  legend(name: string): string {
+    return /^[a-z]$/.test(name) && this.caps !== this.shift ? name.toUpperCase() : name;
   }
-
-  // Re-grab focus if anything in the page steals it. iOS Safari can drop
-  // focus on rotation, app-switch, etc.
-  window.addEventListener("focus", focusInput);
-  document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) focusInput();
-  });
-
-  const dispatchKey = (key: string): void => {
-    window.dispatchEvent(
-      new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
-    );
-  };
-
-  // A hardware keyboard (and some software keyboards) sends both keydown and
-  // input while this field is focused. The native key already bubbles to
-  // Phaser; synthesize only text that did not arrive through that same key.
-  let nativeKey: string | null = null;
-  input.addEventListener("keydown", (event) => {
-    nativeKey = !event.isComposing && !event.ctrlKey && !event.metaKey &&
-      (event.key.length === 1 || event.key === "Enter") ? event.key : null;
-  });
-  input.addEventListener("keyup", (event) => {
-    if (event.key === nativeKey) nativeKey = null;
-  });
-  input.addEventListener("blur", () => { nativeKey = null; });
-
-  // `input` events fire reliably on iOS Safari and Android Chrome for every
-  // composed character. `keydown` does not (autocorrect, swipe-typing, etc.).
-  input.addEventListener("input", (e) => {
-    const ie = e as InputEvent;
-    const precedingKey = nativeKey;
-    nativeKey = null;
-    // Always clear so the field never accumulates -- otherwise iOS would
-    // start trying to autocorrect and re-emit the whole word on next tap.
-    input.value = "";
-
-    if (ie.inputType === "insertLineBreak") {
-      if (precedingKey !== "Enter") dispatchKey("Enter");
-      return;
+  press(name: string): Stroke | null {
+    switch (name) {
+      case "Shift": this.shift = !this.shift; return null;
+      case "Alt": this.alt = !this.alt; return null;
+      case "Caps": this.caps = !this.caps; this.shift = false; return null;
+      case "123": case "ABC": this.numbers = !this.numbers; this.shift = this.alt = false; return null;
     }
+    const key = name === "Space" ? " " : this.legend(name);
+    const letter = /^[a-z]$/i.test(key);
+    const code = letter ? "Key" + key.toUpperCase() : /^\d$/.test(key) ? "Digit" + key : punctuation[key] ?? key;
+    // Explicit punctuation keys should not inadvertently cast a spell.
+    const stroke = { key, code, shiftKey: letter && key === key.toUpperCase(), altKey: this.alt && key.length === 1 };
+    if (key === "Escape" || key === "Enter") this.reset();
+    else if (key !== "Backspace") this.shift = this.alt = false;
+    return stroke;
+  }
+}
 
-    const data = ie.data;
-    if (!data || data === precedingKey) return;
-    for (const ch of data) {
-      dispatchKey(ch);
-    }
-  });
+export function sendStroke(stroke: Stroke, target: EventTarget = window): void {
+  const init = { ...stroke, bubbles: true, cancelable: true };
+  target.dispatchEvent(new KeyboardEvent("keydown", init));
+  target.dispatchEvent(new KeyboardEvent("keyup", init));
+  // Spells draw while their modifier is held. A one-shot touch has now
+  // released it, even if there is no next printable key for a while.
+  if (stroke.shiftKey) target.dispatchEvent(new KeyboardEvent("keyup", { key: "Shift", code: "ShiftLeft", bubbles: true }));
+  if (stroke.altKey) target.dispatchEvent(new KeyboardEvent("keyup", { key: "Alt", code: "AltLeft", bubbles: true }));
+}
 
-  // Initial focus attempt (no-op until the user taps -- iOS requires a
-  // user gesture to actually pop the keyboard, but a queued focus call
-  // means the very first tap on the canvas will get there).
-  focusInput();
+/** Option can generate “Dead” or a symbol on a Mac. The two spell scenes use
+ * the letter under the key. Ordinary text entry still uses the layout's key. */
+export function spellLetter(event: Pick<KeyboardEvent, "key" | "code" | "altKey" | "shiftKey" | "ctrlKey" | "metaKey">): string {
+  if (!event.altKey || event.metaKey || event.ctrlKey || /^[a-z]$/i.test(event.key) || !/^Key[A-Z]$/.test(event.code)) return event.key;
+  return event.shiftKey ? event.code.slice(3) : event.code.slice(3).toLowerCase();
+}
+
+const PREF = "almanac:screen-keys";
+let preference: boolean | undefined;
+export function screenKeysChosen(): boolean {
+  if (preference === undefined) {
+    try {
+      const value = localStorage.getItem(PREF);
+      if (value === "on" || value === "off") preference = value === "on";
+    } catch { /* Storage is optional for a layout preference. */ }
+  }
+  return preference ?? suggestScreenKeys();
+}
+export function suggestScreenKeys(): boolean {
+  return matchMedia("(pointer: coarse)").matches || navigator.maxTouchPoints > 0 || window.innerWidth <= 800;
+}
+export function chooseScreenKeys(enabled: boolean) {
+  preference = enabled;
+  try { localStorage.setItem(PREF, enabled ? "on" : "off"); } catch { /* keep this visit's selection */ }
+  window.dispatchEvent(new Event("almanac-keyboard"));
 }

@@ -23,7 +23,17 @@ export interface ClaimMods {
   alt: boolean;
 }
 
+export interface VisibleWord {
+  typed: string;
+  remaining: string;
+  direction?: string;
+  matchCase?: boolean;
+}
+
 export interface WordTarget {
+  /** Deliberately independent of the answer. Hidden words and punctuation
+   * stay hidden on a second display, even while a prefix is ambiguous. */
+  visibleWord?(): VisibleWord | null;
   /** Lowercase characters yet to be typed. */
   remaining(): string;
   /** Case-preserved characters yet to be typed. Optional — only required
@@ -160,6 +170,25 @@ export class TypingInputController {
   isTyping(target: WordTarget): boolean {
     return this.claimed === target || (this.typingBuffer.length > 0 &&
       this.findCandidates(this.typingBuffer, this.rawTypingBuffer).includes(target));
+  }
+
+  visibleWords(): VisibleWord[] {
+    const options = this.claimed ? [this.claimed] : this.typingBuffer
+      ? this.findCandidates(this.typingBuffer, this.rawTypingBuffer) : this.targets;
+    const words: VisibleWord[] = [];
+    for (const target of options) {
+      if (target.isComplete()) continue;
+      const rendered = target.visibleWord?.();
+      if (!rendered) continue;
+      // Use only the visible inscription, including any masks. The controller
+      // has not advanced either word yet when the first letters are shared.
+      const shared = this.claimed ? 0 : this.typingBuffer.length;
+      words.push(shared ? { ...rendered,
+        typed: rendered.typed + rendered.remaining.slice(0, shared),
+        remaining: rendered.remaining.slice(shared),
+      } : rendered);
+    }
+    return words;
   }
 
   /** Next expected (lowercase) char of the claimed word, or null when nothing

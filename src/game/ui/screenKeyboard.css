@@ -1,0 +1,218 @@
+/* The painted world always keeps its original framing. The reading area
+   absorbs variations in available height, including mobile browser chrome. */
+.with-keys {
+  --keypad: clamp(215px, 33dvh, 352px);
+  box-sizing: border-box;
+  display: grid;
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  background: radial-gradient(at 50% 20%, #262434, #0b0c13 72%);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  grid-template-rows: min(56.25vw, 45dvh) minmax(0, 1fr) var(--keypad);
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "world" "copy" "keys";
+}
+.with-keys #app {
+  grid-area: world;
+  height: 100%;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  display: block;
+  overflow: hidden;
+  background: #0b0a0f;
+}
+.prompt-desk, .typewriter, .keyboard-switch {
+  font-family: "Source Serif 4", Georgia, serif;
+  box-sizing: border-box;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.keyboard-switch[hidden], .prompt-desk[hidden], .typewriter[hidden], .key-line[hidden] { display: none; }
+.prompt-desk {
+  --gutter: clamp(12px, 4vw, 32px);
+  grid-area: copy;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  border-top: 1px solid #9e7b43;
+  box-shadow: 0 -3px 0 #19120a, 0 1px 0 #5e492b;
+  min-height: 0;
+  min-width: 0;
+  width: min(100%, 840px);
+  justify-self: center;
+  padding: 0 var(--gutter) 6px;
+  font-size: clamp(17px, 2.3dvh, 23px);
+  line-height: 1.34;
+  color: #f7ebd2;
+}
+.prompt-desk.large { font-size: clamp(19px, 2.7dvh, 28px); }
+.prompt-top, .inscriptions { display: flex; align-items: center; gap: 4px 10px; }
+.prompt-top { min-height: 37px; font-size: .73em; color: #e2c697; }
+.chapter-name { flex: 1; white-space: nowrap; font-variant: small-caps; letter-spacing: .05em; }
+.chapter-status { color: #b3d7e4; font-size: max(12px,.92em); }
+.keyboard-switch {
+  cursor: pointer;
+  border: 1px solid #ab915d88;
+  border-radius: 6px;
+  background: #191823;
+  color: #ead6af;
+  min-height: 32px;
+  padding: 3px 9px;
+  white-space: nowrap;
+  touch-action: manipulation;
+  font-size: 13px;
+}
+.open-keys {
+  position: fixed;
+  z-index: 8;
+  left: max(10px, env(safe-area-inset-left));
+  top: max(10px, env(safe-area-inset-top));
+  font-size: 15px;
+  min-height: 38px;
+}
+.reader-copy {
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow-y: auto;
+  align-content: center;
+  align-content: safe center;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+  scrollbar-color: #98836255 transparent;
+  scrollbar-width: thin;
+  padding-right: 3px;
+}
+.reader-copy p { margin: 0; white-space: pre-line; }
+.reader-copy .byline, .inscriptions .cue {
+  display: block;
+  color: #dcad63;
+  font-weight: bold;
+  font-size: .66em;
+  text-transform: uppercase;
+  letter-spacing: .12em;
+}
+.reader-copy .instruction { font-size: .87em; color: #cee2ec; }
+.reader-copy .line:not(:empty) + .instruction:not(:empty) { margin-top: .42em; }
+.prompt-desk.book .reader-copy { align-content: start; }
+.prompt-desk.book .line { font-size: .94em; line-height: 1.48; }
+.current:not(:empty) {
+  font-size: 1.03em;
+  text-align: center;
+  color: #ffdc89;
+  padding: 5px 0;
+  overflow-wrap: anywhere;
+}
+.bell-light:not(:empty) {
+  text-align: center;
+  background: #182d40;
+  border-radius: 4px;
+  color: #a6daff;
+  padding: 2px;
+  font-size: .83em;
+}
+.bell-light.ready { color: #10233b; background: #9ae7ff; font-weight: 700; }
+.bell-light.amber { color: #f7cf85; background: #38251b; }
+.bell-light.amber.ready { color: #432716; background: #ffc67a; }
+.inscriptions {
+  flex: 0 1 auto;
+  min-height: 0;
+  justify-content: center;
+  flex-wrap: wrap;
+  max-height: 47%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  color: #fff0c0;
+}
+.inscriptions:not(:empty) { padding: 6px 0; }
+.inscriptions .inscription {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-weight: bold;
+  font-size: 1.06em;
+  letter-spacing: .02em;
+  border-bottom: 1px solid #b49152aa;
+  padding: 1px 1px 2px;
+}
+.inscription small { color: #a9dfed; margin-right: 6px; }
+.inscription .struck { color: #81d3cd; }
+.inscription .space-mark { color: #ffb34c; }
+.inscriptions .reading { font-size: .88em; color: #efca80; }
+.typewriter {
+  grid-area: keys;
+  align-self: stretch;
+  justify-self: center;
+  width: min(100%, 830px);
+  padding: 7px clamp(3px, 1.2vw, 12px) 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  background: linear-gradient(to bottom, #241f20, #151319 35%, #12111a);
+  border-top: 1px solid #846433;
+  touch-action: none;
+}
+.key-line {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  gap: clamp(3px, .85vw, 8px);
+}
+.type-key {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  color: #fff4de;
+  font: inherit;
+  font-size: clamp(20px, 3.1dvh, 29px);
+  padding: 0 0 2px;
+  background: linear-gradient(#403c3e, #2c2a31);
+  border: 1px solid #82715c;
+  border-radius: 16% / 14%;
+  box-shadow: inset 0 1px #fff1cb24, 0 2px #06050a;
+  touch-action: none;
+  cursor: pointer;
+}
+.type-key[data-key=Shift], .type-key[data-key=Backspace] { flex: 1.5; }
+.type-key[data-key=Alt], .type-key[data-key="123"], .type-key[data-key=ABC], .key-line:last-child button {
+  font-size: clamp(13px, 1.95dvh, 20px);
+  border-radius: 7px;
+}
+.type-key[data-key=Space] { flex: 2; }
+.type-key[data-key=Escape], .type-key[data-key=Enter] { flex: 1.3; }
+.type-key[data-key=Enter], .type-key.lit { border-color: #d5ad5e; color: #ffe5aa; background: #594425; }
+.type-key[aria-pressed=true], .type-key.pressed { background: #ffdfa1; color: #231911; box-shadow: none; }
+@media (orientation: landscape) and (min-aspect-ratio: 6/5) {
+  .with-keys {
+    grid-template-areas: "world keys" "copy keys";
+    grid-template-columns: minmax(0, 1fr) min(49vw, 740px);
+    grid-template-rows: min(28.68vw, 58dvh) minmax(0, 1fr);
+  }
+  .typewriter { align-self: center; height: min(92dvh, 420px); gap: 6px; }
+  .key-line { gap: clamp(3px, .5vw, 7px); }
+  .type-key { font-size: clamp(20px, 2.2vw, 28px); }
+  .prompt-desk { font-size: clamp(15px, 1.95vw, 23px); --gutter: 12px; }
+  .prompt-desk.large { font-size: clamp(17px, 2.25vw, 27px); }
+  .reader-copy { align-content: start; }
+}
+@media (max-height: 690px) and (orientation: portrait) {
+  .with-keys { --keypad: 37dvh; grid-template-rows: min(56.25vw, 33dvh) minmax(0, 1fr) var(--keypad); }
+  .typewriter { gap: 4px; padding-top: 4px; padding-bottom: 5px; }
+  .prompt-desk { font-size: 16px; }
+  .prompt-desk.large { font-size: 18px; }
+}
+@media (max-height: 500px), (max-width: 365px) {
+  .prompt-top { min-height: 31px; gap: 5px; }
+  .keyboard-switch { min-height: 28px; padding-inline: 6px; font-size: 12px; }
+  .chapter-name { letter-spacing: 0; }
+  .inscriptions { gap: 2px 7px; }
+  .inscriptions:not(:empty) { padding: 3px 0; }
+  .typewriter { padding-inline: 3px; }
+}
+@media (max-height: 420px) and (orientation: landscape) {
+  .with-keys { grid-template-rows: 51dvh minmax(0, 1fr); }
+  .prompt-desk { padding-bottom: 2px; }
+  .typewriter { height: 100%; }
+}

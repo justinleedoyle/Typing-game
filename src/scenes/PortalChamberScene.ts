@@ -1,3 +1,4 @@
+import { chapterReadout, panelText, type PlayReadout } from "../game/ui/playReadout";
 import { beginAssetLoad, assetLoadBlocked } from "../game/assetLoadRecovery";
 import { installChapterMenu } from "../game/ui/pauseMenu";
 import { navigationAction } from "../game/ui/navigationPolicy";
@@ -260,6 +261,18 @@ export class PortalChamberScene extends Phaser.Scene {
   private newGameRequest = 0;
   private newGamePrepared = false;
   private newGameLifetime = 0;
+
+  playReadout(): PlayReadout {
+    const display = chapterReadout(this.typingInput, this.narration);
+    if (!this.typingInput.hasPendingInput() && this.activeZone !== "portals") {
+      display.back = this.confirmingNewGame ? "Cancel" : "Portals";
+    }
+    if (this.activeZone === "desk") display.task = panelText(this.deskDisplayObjects);
+    if (this.activeZone === "account") display.task = panelText(this.accountDisplayObjects);
+    if (this.activeZone === "portals") display.task = panelText(this.portalInstructionObjects);
+    display.large = this.store.get().textScale === "large";
+    return display;
+  }
 
   constructor() {
     super("PortalChamberScene");

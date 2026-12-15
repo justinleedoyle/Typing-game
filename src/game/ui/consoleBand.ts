@@ -62,9 +62,9 @@ const OBJECTIVE_Y = BAND_H - 38;
 const OBJECTIVE_H = 38;
 const OBJECTIVE_LABEL_X = 16;
 const OBJECTIVE_TEXT_X = 124;
-const OBJECTIVE_FONT_SIZE = 17;
-const OBJECTIVE_MIN_FONT_SIZE = 13;
-const OBJECTIVE_MAX_TEXT_H = 24;
+const OBJECTIVE_FONT_SIZE = 22;
+const OBJECTIVE_MIN_FONT_SIZE = 17;
+const OBJECTIVE_MAX_TEXT_H = 30;
 
 export interface ConsoleBandNoticeOptions {
   /** Small label at the left of the strip, e.g. "satchel" or "relic". */
@@ -329,6 +329,10 @@ export class ConsoleBand {
   /** Small persistent "what now" line inside the console band. It keeps wave,
    *  fork, and boss instructions in UI chrome instead of relying entirely on
    *  fast narration cards. */
+  currentTask(): string {
+    return this.objectiveContainer.visible ? this.objectiveText.text : "";
+  }
+
   setObjective(text: string): void {
     const trimmed = text.trim();
     const changed = trimmed !== this.objectiveValue;

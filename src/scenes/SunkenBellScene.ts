@@ -1,3 +1,4 @@
+import { chapterReadout, type PlayReadout } from "../game/ui/playReadout";
 import { beginAssetLoad, assetLoadBlocked } from "../game/assetLoadRecovery";
 import { installChapterMenu } from "../game/ui/pauseMenu";
 import { rememberRealmFork, resolveRealmFork, resolveCompanionDecision, rememberCompanionDecision, type RealmFork } from "../game/realmChoices";
@@ -252,6 +253,24 @@ export class SunkenBellScene extends Phaser.Scene {
   private resumeCheckpoint: SaveCheckpoint | null = null;
   private combatSatchel: string[] = [];
   private heldLockBarSprite: Phaser.GameObjects.Image | null = null;
+
+  playReadout(): PlayReadout {
+    const display = chapterReadout(this.typingInput, this.narration, this.reading, this.band);
+    if (this.breathActive) display.status = `Air ${Math.round(this.breath.getFraction() * 100)}%`;
+    if (this.rhythmPracticeActive && this.rhythmPracticeCoach?.text) display.task = this.rhythmPracticeCoach.text;
+    if (this.beatPhase !== "free" && !display.reading && display.words?.length) {
+      const hasClaim = this.typingInput.hasPendingInput();
+      const nextChar = this.typingInput.peekClaimedNext();
+      const gated = decideBeatGate({ hasClaim, inWindow: false, nextChar, metered: this.beatLocked });
+      if (gated !== "accept") {
+        const off = this.beatPhase === "off";
+        display.timing = { color: off ? "amber" : "blue", boundary: gated === "desync",
+          ready: off ? this.beatClock.isInOffbeatWindow() : this.beatClock.isInWindow() };
+      }
+    }
+    display.large = this.store.get().textScale === "large";
+    return display;
+  }
 
   constructor() {
     super("SunkenBellScene");

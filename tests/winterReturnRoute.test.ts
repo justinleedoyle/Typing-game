@@ -1,3 +1,4 @@
+import { spellLetter } from "../src/mobileInput";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
 import {
@@ -93,7 +94,7 @@ const globals = {
   PALETTE_HEX: { frost: 1, ember: 2, brass: 3 },
   playWrenFocus: noop, playWrenAction: noop, playClack: noop, playChime: noop, setWrenPose: noop,
   playBodyImpact: noop, playBodyTypePulse: noop, playClaimLine: noop, playActorAttention: noop,
-  beginAssetLoad: noop, isPuristToggleKey: () => false, togglePuristMode: noop, SPELL_COST: 50,
+  beginAssetLoad: noop, spellLetter, isPuristToggleKey: () => false, togglePuristMode: noop, SPELL_COST: 50,
   reducedMotion: (scene: any) => scene.store.get().reducedMotion,
 };
 const Winter = new Function(...Object.keys(globals), `${code}; return Winter;`)(...Object.values(globals));

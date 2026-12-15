@@ -51,6 +51,7 @@ export interface TextWordTargetOptions {
    *  real (correct-ward feedback). Matching is unaffected (display-only). Used
    *  by the Haunted Wood's directional warding. Off by default. */
   maskMarks?: boolean;
+  direction?: string;
   /** When true, a mid-claim miss snaps the cursor back to the word's start in
    *  ALL difficulty modes (not just Standard/Purist) — the Sky-Island "sealed
    *  scroll" no-miss temple: one slip and the scroll reseals. Off by default. */
@@ -151,6 +152,7 @@ export class TextWordTarget implements WordTarget {
   private altClaimed = false;
   private danger = 0;
   private suffixMasked = false;
+  private hidden = false;
   private bannerW = 0;
   private bannerH = 0;
   private inscriptionRule: Phaser.GameObjects.Graphics | null = null;
@@ -251,6 +253,12 @@ export class TextWordTarget implements WordTarget {
       this.typedText.setFontSize(nextSize);
       this.remainingText.setFontSize(nextSize);
     }
+  }
+
+  visibleWord() {
+    if (this.hidden || this.complete || !this.container.visible || this.container.alpha <= 0) return null;
+    return { typed: this.typedText.text, remaining: this.remainingText.text,
+      direction: this.opts.direction, matchCase: this.opts.caseSensitive };
   }
 
   remaining(): string {
@@ -455,6 +463,7 @@ export class TextWordTarget implements WordTarget {
    *  roll). Restoring goes back to the dimmed-state alpha so this composes
    *  with setDimmed. Typing input is unaffected — the word is just hidden. */
   setHidden(hidden: boolean, durationMs = 220): void {
+    this.hidden = hidden;
     const targetAlpha = hidden ? 0 : this.dimmed ? 0.12 : this.restingAlpha();
     this.opts.scene.tweens.add({
       targets: this.container,

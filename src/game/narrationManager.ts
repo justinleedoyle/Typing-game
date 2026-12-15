@@ -143,6 +143,9 @@ export class NarrationManager {
       if (config.depth !== undefined) this.text.setDepth(config.depth);
     }
 
+    const moveCaption = (toReadout: boolean) => (this.container ?? this.text).setVisible(!toReadout);
+    scene.events.on("almanac-screen-keys", moveCaption);
+    scene.events.once(Phaser.Scenes.Events.SHUTDOWN, () => scene.events.off("almanac-screen-keys", moveCaption));
     const apply = () => this.applyPreferences();
     scene.events.on(PRESENTATION_CHANGED, apply);
     scene.events.once(Phaser.Scenes.Events.SHUTDOWN, () => scene.events.off(PRESENTATION_CHANGED, apply));
@@ -343,6 +346,8 @@ export class NarrationManager {
 
   /** Current visible caption — used by scenes that gate logic on "is the
    *  narrator already saying this?" */
+  speaker(): string | undefined { return this.text.text ? this.currentSpeaker ?? undefined : undefined; }
+
   currentText(): string {
     return this.text.text;
   }

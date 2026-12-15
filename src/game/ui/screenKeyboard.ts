@@ -1,0 +1,242 @@
+import type Phaser from "phaser";
+import { chooseScreenKeys, LETTER_ROWS, NUMBER_ROWS, screenKeysChosen, sendStroke, suggestScreenKeys, TypewriterKeys } from "../../mobileInput";
+import type { PlayReadout, ReadableScene } from "./playReadout";
+import type { VisibleWord } from "../typingInput";
+
+const CHAPTERS: Record<string, string> = {
+  OpeningScene: "The study", PortalChamberScene: "The portal library",
+  WinterMountainScene: "Winter Mountain", SunkenBellScene: "Sunken Bell",
+  ClockworkForgeScene: "Clockwork Forge", SkyIslandScene: "Sky Island",
+  HauntedWoodScene: "Haunted Wood", GreatBattleScene: "Holdfast",
+  HomecomingScene: "Homecoming", SettingsScene: "Settings",
+  ChapterPauseMenu: "Paused", AlmanacScene: "Your Almanac",
+};
+const KEY_NAMES: Record<string, string> = {
+  ArrowUp: "↑", ArrowDown: "↓", ArrowLeft: "←", ArrowRight: "→", Escape: "Esc",
+  Backspace: "⌫", Shift: "⇧", Caps: "⇪", Enter: "Enter", Alt: "Alt",
+};
+const directions: Record<string, string> = { north: "↑ .", south: "↓ !", west: "← ,", east: "→ ?" };
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text = "") {
+  const node = document.createElement(tag);
+  node.className = cls;
+  if (text) node.textContent = text;
+  return node;
+}
+function showText(node: HTMLElement, value?: string) {
+  if (node.textContent !== (value ?? "")) node.textContent = value ?? "";
+}
+
+function wordLabel(word: VisibleWord) {
+  const node = el("span", "inscription");
+  if (word.direction) node.append(el("small", "", directions[word.direction] ?? word.direction));
+  if (word.typed) node.append(el("span", "struck", word.typed));
+  if (word.remaining.startsWith(" ")) {
+    node.append(el("span", "space-mark", "␣"), document.createTextNode(word.remaining.slice(1)));
+  } else node.append(document.createTextNode(word.remaining));
+  return node;
+}
+
+function makeReadout(toggle: HTMLButtonElement) {
+  const panel = el("section", "prompt-desk");
+  panel.setAttribute("aria-label", "Current page");
+  const top = el("div", "prompt-top");
+  const where = el("span", "chapter-name");
+  const status = el("span", "chapter-status");
+  top.append(where, status, toggle);
+  const copy = el("div", "reader-copy");
+  const speaker = el("span", "byline");
+  const caption = el("p", "line");
+  const task = el("p", "instruction");
+  const selected = el("strong", "current");
+  const timing = el("div", "bell-light");
+  const words = el("div", "inscriptions");
+  copy.setAttribute("aria-live", "polite");
+  copy.setAttribute("aria-atomic", "true");
+  copy.append(speaker, caption, task);
+  panel.append(top, copy, selected, timing, words);
+  let lastWords = "";
+  return { panel, update(scene: string, display: PlayReadout) {
+    showText(where, CHAPTERS[scene]);
+    showText(status, display.status);
+    panel.classList.toggle("large", Boolean(display.large));
+    panel.classList.toggle("book", scene === "AlmanacScene");
+    const turn = caption.textContent !== (display.caption ?? "");
+    showText(speaker, display.speaker);
+    showText(caption, display.caption);
+    showText(task, display.task);
+    if (turn) copy.scrollTop = 0;
+    showText(selected, display.selected);
+    const cue = display.timing;
+    timing.classList.toggle("ready", Boolean(cue?.ready));
+    timing.classList.toggle("amber", cue?.color === "amber");
+    const ring = cue?.color === "amber" ? "Amber" : "Blue";
+    showText(timing, cue ? (cue.ready ? ring + (cue.boundary ? " · hyphen now" : " · start now")
+      : "Wait for " + ring.toLowerCase() + (cue.boundary ? " · hyphen" : "")) : "");
+    const nextWords = JSON.stringify([display.reading, display.words]);
+    if (lastWords === nextWords) return;
+    lastWords = nextWords;
+    words.replaceChildren();
+    if (display.reading) {
+      words.append(el("span", "reading", display.reading === "replay" ? "Enter to continue   ·   R to read again" : "Enter to continue"));
+    } else if (display.words?.length) {
+      const prompt = display.words.some(w => w.matchCase) ? "Match case" : "Type";
+      words.append(el("span", "cue", prompt), ...display.words.map(wordLabel));
+    }
+    words.scrollTop = 0;
+  }};
+}
+
+/** Independent, always reachable controls. A press is a single key, never
+ * the entire displayed word. No native input or browser keyboard can cover
+ * a battle and no part of the image needs to be tapped to progress. */
+export function installScreenKeyboard(game: Phaser.Game) {
+  const area = document.getElementById("app")!;
+  const strip = el("section", "typewriter");
+  strip.setAttribute("aria-label", "On-screen keyboard");
+  const hide = el("button", "keyboard-switch", "Hide keys");
+  hide.type = "button";
+  const show = el("button", "keyboard-switch open-keys", "Show keys");
+  show.type = "button";
+  const readout = makeReadout(hide);
+  const state = new TypewriterKeys();
+  let enabled = false, current = "", lastLayout = "";
+  let data: PlayReadout = {};
+  const reset = () => { state.reset(); if (enabled) renderKeys(); };
+  const change = (value: boolean) => {
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    chooseScreenKeys(value);
+  };
+  show.onclick = () => change(true);
+  hide.onclick = () => change(false);
+  const sections: HTMLDivElement[] = [];
+  for (let i = 0; i < 6; i++) {
+    const line = el("div", "key-line");
+    sections.push(line);
+    strip.append(line);
+  }
+  const buttonFor = (label: string) => {
+    const node = el("button", "type-key");
+    node.type = "button";
+    node.dataset.key = label;
+    // A single tab stop in the page suffices: these keys mirror physical
+    // controls. Screen readers can still activate each button by name.
+    node.tabIndex = -1;
+    node.setAttribute("aria-label", label.replace("Arrow", "Arrow "));
+    return node;
+  };
+  function renderKeys() {
+    const layout = [data.arrows, state.numbers, state.shift, state.caps, state.alt, data.reading, data.back].join("|");
+    if (lastLayout === layout) return;
+    lastLayout = layout;
+    const nav = data.arrows === "menu" ? ["ArrowLeft", "ArrowUp", "ArrowDown", "ArrowRight"]
+      : data.arrows ? ["ArrowLeft", "ArrowRight"] : [];
+    strip.classList.toggle("with-nav", !!nav.length);
+    const rows: readonly (readonly string[])[] = [nav, ...(state.numbers ? NUMBER_ROWS : LETTER_ROWS), ["Escape", "Space", "Enter"]];
+    rows.forEach((row, i) => {
+      const section = sections[i];
+      section.hidden = !row.length;
+      if (section.children.length !== row.length) section.replaceChildren(...row.map(buttonFor));
+      row.forEach((name, j) => {
+        let key = section.children.item(j) as HTMLButtonElement;
+        if (key.dataset.key !== name) {
+          const next = buttonFor(name);
+          key.replaceWith(next);
+          key = next;
+        }
+        let label = KEY_NAMES[name] ?? state.legend(name);
+        if (name === "Escape" && data.back) label = data.back;
+        if (name === "Enter" && data.reading) label = "Continue";
+        if (name === "r" && data.reading === "replay") key.classList.add("lit");
+        else key.classList.remove("lit");
+        if (name === "Shift" || name === "Caps" || name === "Alt") {
+          const held = name === "Shift" ? state.shift : name === "Caps" ? state.caps : state.alt;
+          key.setAttribute("aria-pressed", String(held));
+        }
+        showText(key, label);
+      });
+    });
+  }
+
+  const press = (key: HTMLButtonElement) => {
+    if (!enabled || document.hidden || document.querySelector("[data-recovery-dialog]")) return;
+    const stroke = state.press(key.dataset.key!);
+    if (stroke) sendStroke(stroke);
+    renderKeys();
+  };
+  const keyFrom = (event: Event) => (event.target as HTMLElement).closest<HTMLButtonElement>("[data-key]");
+  const pressed = new Map<number, HTMLButtonElement>();
+  // Touch compatibility clicks can report detail 0 even after a matched
+  // pointerdown. Remember the button through its click, including when a
+  // pause immediately relabels it Resume. Each new pointer still plays.
+  const tapped = new WeakMap<HTMLButtonElement, number>();
+  strip.addEventListener("pointerdown", event => {
+    const key = keyFrom(event);
+    if (!key || event.button !== 0) return;
+    event.preventDefault();
+    tapped.set(key, event.timeStamp);
+    key.setPointerCapture?.(event.pointerId);
+    pressed.set(event.pointerId, key);
+    key.classList.add("pressed");
+    press(key);
+  });
+  const release = (event: PointerEvent) => {
+    pressed.get(event.pointerId)?.classList.remove("pressed");
+    pressed.delete(event.pointerId);
+  };
+  strip.addEventListener("pointerup", release);
+  strip.addEventListener("pointercancel", release);
+  strip.addEventListener("lostpointercapture", release);
+  strip.addEventListener("click", event => {
+    // Switch control / assistive activation without a preceding pointerdown.
+    const key = keyFrom(event);
+    if (!key) return;
+    const down = tapped.get(key);
+    tapped.delete(key);
+    if (down !== undefined && event.timeStamp - down < 1500) return;
+    if (!event.detail && !(event as PointerEvent).pointerType) press(key);
+  });
+
+  let useKeys = screenKeysChosen(), suggested = suggestScreenKeys();
+  const observer = new ResizeObserver(() => {
+    if (game.scale?.canvas && area.clientWidth && area.clientHeight) game.scale.refresh();
+  });
+  const modal = () => Boolean(document.querySelector("[data-recovery-dialog]"));
+  const draw = () => {
+    const active = game.scene.getScenes(true).at(-1) as (Phaser.Scene & Partial<ReadableScene>) | undefined;
+    const name = active?.scene.key ?? "";
+    const available = !!active?.playReadout && active.sys.isActive() && !modal();
+    const want = available && useKeys;
+    show.hidden = !available || want || !(suggested || name === "ChapterPauseMenu");
+    if (current !== name || enabled !== want) {
+      current = name;
+      enabled = want;
+      state.reset();
+      active?.events.emit("almanac-screen-keys", enabled);
+      readout.panel.hidden = strip.hidden = !enabled;
+      document.body.classList.toggle("with-keys", enabled);
+    }
+    if (!enabled || !active?.playReadout) return;
+    const next = active.playReadout();
+    if (next.reading && !data.reading) state.reset();
+    data = next;
+    renderKeys();
+    readout.update(name, data);
+  };
+  const resize = () => { suggested = suggestScreenKeys(); useKeys = screenKeysChosen(); draw(); };
+  show.hidden = readout.panel.hidden = strip.hidden = true;
+  document.body.append(readout.panel, strip, show);
+  observer.observe(area);
+  window.addEventListener("resize", resize);
+  window.addEventListener("almanac-keyboard", resize);
+  window.addEventListener("blur", reset);
+  game.events.on("poststep", draw);
+  game.events.once("destroy", () => {
+    observer.disconnect();
+    window.removeEventListener("resize", resize);
+    window.removeEventListener("almanac-keyboard", resize);
+    window.removeEventListener("blur", reset);
+    game.events.off("poststep", draw);
+    document.body.classList.remove("with-keys");
+    readout.panel.remove(); strip.remove(); show.remove();
+  });
+}

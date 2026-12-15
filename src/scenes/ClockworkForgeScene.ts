@@ -1,3 +1,5 @@
+import { spellLetter } from "../mobileInput";
+import { chapterReadout, type PlayReadout } from "../game/ui/playReadout";
 import { beginAssetLoad, assetLoadBlocked } from "../game/assetLoadRecovery";
 import { installChapterMenu } from "../game/ui/pauseMenu";
 import { checkpointIndex } from "../game/chapterFlow";
@@ -275,6 +277,16 @@ export class ClockworkForgeScene extends Phaser.Scene {
   private soundscape?: SceneSoundscape;
   private revisit = false;
   private resumeCheckpoint: SaveCheckpoint | null = null;
+
+  playReadout(): PlayReadout {
+    const display = chapterReadout(this.typingInput, this.narration, this.reading, this.band);
+    if (this.waveActive) {
+      const stats = this.typingInput.getStats();
+      display.status = `Heart ${stats.getHeart()}% · Soul ${stats.getSoul()}`;
+    }
+    display.large = this.store.get().textScale === "large";
+    return display;
+  }
 
   constructor() {
     super("ClockworkForgeScene");
@@ -3614,14 +3626,15 @@ export class ClockworkForgeScene extends Phaser.Scene {
       event.preventDefault();
       return;
     }
-    if (event.key.length === 1 || event.key === " ") {
+    const key = spellLetter(event);
+    if (key.length === 1 || key === " ") {
       playClack();
     }
-    if (event.key.length === 1) {
+    if (key.length === 1) {
       this.shiftHeld = event.shiftKey;
       this.altHeld = event.altKey;
     }
-    this.typingInput.handleChar(event.key, {
+    this.typingInput.handleChar(key, {
       // Shift stays free: capitalized command golems are caseSensitive, so
       // holding Shift is *required typing*, not a bonus — gating it on Soul
       // could soft-lock a required golem when the meter is empty.

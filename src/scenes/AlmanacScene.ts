@@ -1,3 +1,4 @@
+import { panelText, type PlayReadout } from "../game/ui/playReadout";
 import { beginAssetLoad, assetLoadBlocked } from "../game/assetLoadRecovery";
 import Phaser from "phaser";
 import { playChime } from "../audio/chime";
@@ -130,6 +131,16 @@ export class AlmanacScene extends Phaser.Scene {
   private pageWakeIndex = 0;
   private closing = false;
   private overlay = false;
+
+  playReadout(): PlayReadout {
+    const display: PlayReadout = {
+      caption: panelText(this.pageTexts), words: this.typingInput.visibleWords(),
+      task: this.contentsOpen ? "Contents" : `Page ${this.currentPage + 1} of ${this.pageStack.length}`,
+      arrows: "page", back: this.typingInput.hasPendingInput() ? "Release" : "Close",
+    };
+    display.large = this.store.get().textScale === "large";
+    return display;
+  }
 
   constructor() {
     super("AlmanacScene");
@@ -567,6 +578,7 @@ export class AlmanacScene extends Phaser.Scene {
       rule.setAlpha(alpha * (claimed || candidate ? 1 : 0.65));
     };
     const target: AlmanacPageLink = {
+      visibleWord: () => alive && !complete ? { typed: typed.text, remaining: remaining.text } : null,
       remaining: () => word.toLowerCase().slice(cursor), isComplete: () => complete,
       advance: () => { cursor = Math.min(word.length, cursor + 1); complete = cursor === word.length; render(); },
       reverse: () => { if (cursor === 0) return false; cursor -= 1; complete = false; render(); return true; },

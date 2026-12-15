@@ -1,3 +1,4 @@
+import { spellLetter } from "../src/mobileInput";
 import { readFileSync } from "node:fs";
 import { winterFoxCareBindings } from "./_winterFoxCare";
 import ts from "typescript";
@@ -67,7 +68,7 @@ function fixture(reduced = false) {
     },
     playPortalArrivalWake: noop, playWrenFocus: noop, playBodyImpact: noop, playSceneEventPulse: noop, playChime: noop,
     setWrenPose: (body: typeof sprite, pose: string) => { body.pose = pose; body.scaleX = body.scaleY = 1; body.y = 0; },
-    isPuristToggleKey: () => false, togglePuristMode: noop, playClack: noop, SPELL_COST: 50,
+    spellLetter, isPuristToggleKey: () => false, togglePuristMode: noop, playClack: noop, SPELL_COST: 50,
     checkpointIndex, winterStep, PALETTE_HEX: { frost: 0 },
     winterBackdrop: "vista", winterTrailBackdrop: "trail", fallenPineSprite: "pine", runaPortrait: "runa", snowFoxSprite: "fox",
     winterAftermathCairn: "cairn", winterAftermathPelt: "pelt",

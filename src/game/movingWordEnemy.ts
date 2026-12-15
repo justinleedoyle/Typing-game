@@ -128,6 +128,7 @@ export interface MovingWordEnemyConfig {
   burstColor?: number | null;
   caseSensitive?: boolean;
   maskMarks?: boolean;
+  direction?: string;
   /** UI-cohesion: a dark legibility stroke around the enemy's word. */
   outline?: boolean;
   /** Optional origin for the claim-line flourish that visually connects Wren
@@ -447,7 +448,7 @@ export class MovingWordEnemy {
       fontSize: this.cfg.fontSize ?? 32,
       burstColor: this.cfg.burstColor ?? PALETTE_HEX.brass,
       caseSensitive: this.cfg.caseSensitive,
-      maskMarks: this.cfg.maskMarks,
+      maskMarks: this.cfg.maskMarks, direction: this.cfg.direction,
       outline: this.cfg.outline,
       onClaim: (mods) => {
         this.cfg.onClaim?.(mods);

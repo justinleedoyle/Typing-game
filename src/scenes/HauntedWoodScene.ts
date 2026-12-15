@@ -1,3 +1,4 @@
+import { chapterReadout, type PlayReadout } from "../game/ui/playReadout";
 import { beginAssetLoad, assetLoadBlocked } from "../game/assetLoadRecovery";
 import { installChapterMenu } from "../game/ui/pauseMenu";
 import { applySceneActorLighting } from "../game/actorLighting";
@@ -234,6 +235,12 @@ export class HauntedWoodScene extends Phaser.Scene {
   private compassGlyphs: Phaser.GameObjects.Text[] = [];
   private soundscape?: SceneSoundscape;
   private revisit = false;
+
+  playReadout(): PlayReadout {
+    const display = chapterReadout(this.typingInput, this.narration, this.reading, this.band);
+    display.large = this.store.get().textScale === "large";
+    return display;
+  }
 
   constructor() {
     super("HauntedWoodScene");
@@ -1510,7 +1517,7 @@ export class HauntedWoodScene extends Phaser.Scene {
         const target = this.makeWord({
           scene: this, word, x: position.restX,
           y: Math.max(this.narration.bottom() + 48, position.restY - 92),
-          fontSize: 38, maskMarks: true,
+          fontSize: 38, maskMarks: true, direction,
           onComplete: () => {
             if (!this.wardPracticeActive || this.wardPracticeTarget !== target) return;
             this.clearWardPracticeVisual();
@@ -2526,7 +2533,7 @@ export class HauntedWoodScene extends Phaser.Scene {
       outline: true,
       // Mask the ward mark — the player supplies the punctuation bound to this
       // ghost's approach direction (read off the compass), not read off the word.
-      maskMarks: true,
+      maskMarks: true, direction,
       onTargetAttached: (t) => this.activeTargets.push(t),
       onTargetDetached: (t) => {
         const idx = this.activeTargets.indexOf(t);

@@ -1,5 +1,6 @@
 import Phaser from "phaser";
-import { installMobileKeyboardBridge } from "./mobileInput";
+import { installScreenKeyboard } from "./game/ui/screenKeyboard";
+import "./game/ui/screenKeyboard.css";
 import { AlmanacScene } from "./scenes/AlmanacScene";
 import { ClockworkForgeScene } from "./scenes/ClockworkForgeScene";
 import { GreatBattleScene } from "./scenes/GreatBattleScene";
@@ -70,8 +71,6 @@ window.addEventListener("unhandledrejection", (event) => {
   recordError("unhandledrejection", message, err?.stack);
 });
 
-if (!desktopBridge()) installMobileKeyboardBridge();
-
 let game: Phaser.Game | undefined;
 installDesktopLifecycle(() => {
   const current = game;
@@ -116,6 +115,7 @@ async function startGame(): Promise<void> {
   scene: [TitleScene, OpeningScene, PortalChamberScene, WinterMountainScene, SunkenBellScene, ClockworkForgeScene, SkyIslandScene, HauntedWoodScene, GreatBattleScene, HomecomingScene, AlmanacScene, SettingsScene],
   });
   installKeyboardQueueDrain(game);
+  if (!desktopBridge()) installScreenKeyboard(game);
   if (desktopBridge()) {
     const appElement = document.querySelector<HTMLElement>("#app")!;
     appElement.dataset.desktopReady = "true";

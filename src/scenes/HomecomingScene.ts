@@ -1,3 +1,4 @@
+import { chapterReadout, type PlayReadout } from "../game/ui/playReadout";
 import { beginAssetLoad, assetLoadBlocked } from "../game/assetLoadRecovery";
 import Phaser from "phaser";
 import { installSoundscape, type SceneSoundscape } from "../audio/soundscapes";
@@ -39,12 +40,21 @@ export class HomecomingScene extends Phaser.Scene {
   private returnStatus: Phaser.GameObjects.Text | null = null;
   private soundscape?: SceneSoundscape;
 
+  playReadout(): PlayReadout {
+    const display = chapterReadout(null, this.narration, this.reading);
+    if (this.returnStatus?.visible) display.task = this.returnStatus.text;
+    if (this.creditsText) display.caption = this.creditsText;
+    display.large = this.store.get().textScale === "large";
+    return display;
+  }
+
   constructor() { super("HomecomingScene"); }
   init(data: { store: SaveStore }): void {
     this.returnGeneration++;
     this.clearDrawingReturn();
     this.returnStatus?.destroy(); this.returnStatus = null;
     this.store = data.store;
+    this.creditsText = "";
     this.leaving = false;
     this.wrenActor = null;
     this.siblingActor = null;
@@ -243,6 +253,8 @@ export class HomecomingScene extends Phaser.Scene {
     this.tweens.add({ targets: wren, x: 1165, duration: 420, ease: "Sine.easeInOut" });
     this.tweens.add({ targets: sibling, x: 1255, duration: 420, ease: "Sine.easeInOut", onComplete: settle });
   }
+  private creditsText = "";
+
   private showCredits(): void {
     this.soundscape?.setMood("credits");
     this.narration.clear();
@@ -251,12 +263,14 @@ export class HomecomingScene extends Phaser.Scene {
     bg.fillStyle(UI_HEX.panel, .97).fillRoundedRect(-500, -180, 1000, 360, 14);
     bg.lineStyle(2, UI_HEX.brass, .8).strokeRoundedRect(-500, -180, 1000, 360, 14);
     panel.add([bg, cornerTicks(this, 1000, 360, { inset: 12, size: 18, width: 2 })]);
-    [
+    const credits = [
       ["A story about words and the people who keep them.", -108, 28],
       ["For my son, who dreamed up this world with me.", -20, 32],
       ["Written and built by Justin.", 42, 28],
       ["Continue to return to the library.", 116, 24],
-    ].forEach(([text, y, size]) => panel.add(this.add.text(0, y as number, text as string, {
+    ] as const;
+    this.creditsText = credits.map(([line]) => line).join("\n");
+    credits.forEach(([text, y, size]) => panel.add(this.add.text(0, y as number, text as string, {
       fontFamily: SERIF, fontSize: `${size}px`, color: UI_CSS.cream,
     }).setOrigin(.5)));
     this.reading.show(() => { void this.returnToLibrary(); }, null);

@@ -2,7 +2,7 @@
 // scene code so the prose can be revised without touching gameplay.
 //
 // Each realm has a title, an intro paragraph (always shown), and per-ending
-// text that swaps based on the CYOA choices Aiden made. The Almanac page
+// text that swaps based on the choices made in that realm. The Almanac page
 // therefore looks different on every run.
 
 import type { RealmProgress } from "./saveState";

@@ -1,3 +1,5 @@
+import { spellLetter } from "../mobileInput";
+import { chapterReadout, type PlayReadout } from "../game/ui/playReadout";
 import { beginAssetLoad, assetLoadBlocked } from "../game/assetLoadRecovery";
 import Phaser from "phaser";
 import { applySceneActorLighting, restoreSceneActorLighting } from "../game/actorLighting";
@@ -331,6 +333,16 @@ export class WinterMountainScene extends Phaser.Scene {
 
   private ambientHandle?: SceneSoundscape;
   private revisit = false;
+
+  playReadout(): PlayReadout {
+    const display = chapterReadout(this.typingInput, this.narration, this.reading, this.band);
+    if (this.waveActive) {
+      const stats = this.typingInput.getStats();
+      display.status = `Heart ${stats.getHeart()}% · Soul ${stats.getSoul()}`;
+    }
+    display.large = this.store.get().textScale === "large";
+    return display;
+  }
 
   constructor() {
     super("WinterMountainScene");
@@ -3851,7 +3863,8 @@ export class WinterMountainScene extends Phaser.Scene {
       event.preventDefault();
       return;
     }
-    if (event.key.length === 1 || event.key === " ") {
+    const key = spellLetter(event);
+    if (key.length === 1 || key === " ") {
       // A modifier can be released while a pause menu or another app owns
       // keyup. The printable event is the source of truth when typing resumes.
       this.setShiftHeld(event.shiftKey);
@@ -3865,7 +3878,7 @@ export class WinterMountainScene extends Phaser.Scene {
     // defeat, never a block. Alt wins if both held (the controller prioritises
     // Alt). caseSensitive boss capitals still need Shift, but the boss claims
     // lowercase-first so that Shift is free required typing, not a spell.
-    this.typingInput.handleChar(event.key, {
+    this.typingInput.handleChar(key, {
       spell: this.shiftHeld && canCast,
       alt: this.altHeld && canCast,
     });

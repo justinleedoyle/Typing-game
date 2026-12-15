@@ -29,6 +29,13 @@ export class ChapterReading {
   private readonly replayHint: Phaser.GameObjects.Text;
   private readonly plate: Phaser.GameObjects.Graphics;
   private openedAt = 0;
+  private inReadout = false;
+  private readonly moveControls = (toReadout: boolean) => {
+    this.inReadout = toReadout;
+    this.hint.setVisible(!!this.next && !toReadout);
+    this.replayHint.setVisible(!!this.replay && !toReadout);
+    this.plate.setVisible(!!this.next && !toReadout);
+  };
   private readonly onShutdown = () => this.clear();
 
   constructor(private readonly scene: Phaser.Scene, private readonly position: ChapterReadingPosition) {
@@ -45,6 +52,7 @@ export class ChapterReading {
       }).setOrigin(0, 0.5).setDepth(1901).setVisible(false);
     scene.events.on(PRESENTATION_CHANGED, this.redraw, this);
     scene.events.on(NARRATION_LAYOUT_CHANGED, this.redraw, this);
+    scene.events.on("almanac-screen-keys", this.moveControls);
     scene.events.once("shutdown", this.onShutdown);
   }
 
@@ -70,11 +78,10 @@ export class ChapterReading {
     this.hint.setX(left + this.hint.width / 2);
     this.replayHint.setX(left + this.hint.width + gap);
     this.plate.clear().fillStyle(UI_HEX.panel, 0.84);
-    this.plate.fillRoundedRect(this.hint.x - this.hint.width / 2,
-      this.hint.y - this.hint.height / 2, this.hint.width, this.hint.height, 7);
+    const width = this.hint.width + gap + secondaryW + (this.replay ? 14 : 0);
+    this.plate.fillRoundedRect(left, y - height / 2, width, height, 7);
     this.plate.lineStyle(1, UI_HEX.brass, 0.4);
-    this.plate.strokeRoundedRect(this.hint.x - this.hint.width / 2,
-      this.hint.y - this.hint.height / 2, this.hint.width, this.hint.height, 7);
+    this.plate.strokeRoundedRect(left, y - height / 2, width, height, 7);
   }
 
   show(next: () => void, replay: (() => void) | null): void {
@@ -84,8 +91,12 @@ export class ChapterReading {
     this.replayHint.setText(replay ? "R · Read again" : "").setVisible(replay !== null);
     this.hint.setVisible(true);
     this.redraw();
-    this.plate.setVisible(true);
+    this.moveControls(this.inReadout);
     this.publishReading(true);
+  }
+
+  prompt(): "continue" | "replay" | undefined {
+    return this.next ? this.replay ? "replay" : "continue" : undefined;
   }
 
   handleKey(event: KeyboardEvent): boolean {
@@ -133,6 +144,7 @@ export class ChapterReading {
   destroy(): void {
     this.scene.events.off(PRESENTATION_CHANGED, this.redraw, this);
     this.scene.events.off(NARRATION_LAYOUT_CHANGED, this.redraw, this);
+    this.scene.events.off("almanac-screen-keys", this.moveControls);
     this.scene.events.off("shutdown", this.onShutdown);
     this.clear();
     this.hint.destroy();

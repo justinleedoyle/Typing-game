@@ -1,3 +1,4 @@
+import { chapterReadout, type PlayReadout } from "../game/ui/playReadout";
 import { beginAssetLoad, assetLoadBlocked } from "../game/assetLoadRecovery";
 import { installChapterMenu } from "../game/ui/pauseMenu";
 import { decorativeTween, reducedFlashes, reducedMotion } from "../game/presentation";
@@ -575,6 +576,13 @@ export class GreatBattleScene extends Phaser.Scene {
   private brassSongbirdActiveTarget: TextWordTarget | null = null;
 
   private soundscape?: SceneSoundscape;
+
+  playReadout(): PlayReadout {
+    const display = chapterReadout(this.typingInput, this.narration, undefined, this.band);
+    if (this.candleGroup?.visible) display.status = `${this.candles} candles`;
+    display.large = this.store.get().textScale === "large";
+    return display;
+  }
 
   constructor() {
     super("GreatBattleScene");

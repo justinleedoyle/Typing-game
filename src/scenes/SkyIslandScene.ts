@@ -417,7 +417,7 @@ export class SkyIslandScene extends Phaser.Scene {
     this.load.image("sky-companion-lantern-moth", lanternMothSprite);
     this.load.image("band-portrait-runa", runaPortrait);
     preloadSatchelIcons(this, this.store.get().satchel ?? []);
-    preloadWren(this, { profile: true, carry: true, kneel: true });
+    preloadWren(this, { profile: true, carry: true, kneel: true, press: true });
   }
 
   create(): void {
@@ -747,13 +747,14 @@ export class SkyIslandScene extends Phaser.Scene {
     const center = this.scale.width / 2;
     const positions = {
       balance: { x: center - 204, y: SKY_BALANCE_CUE_Y + 56 },
-      lantern: { x: center - 70, y: SKY_LANTERN_CUE_Y + 92 },
+      lantern: { x: center - 48, y: SKY_LANTERN_CUE_Y + 122 },
       stepping: { x: center + 182, y: SKY_STEPPING_CUE_Y + 38 },
     };
     const position = previous ? positions[previous] : { x: center - 128, y: SKY_BALANCE_CUE_Y + 60 };
     this.wrenContainer.setPosition(position.x, position.y);
     if (!reading) { this.runPathBeats(index); return; }
     if (beat === "lantern") {
+      setWrenPose(this.wrenSprite, "press");
       const image = this.pathCue?.getByName("path-lantern-body") as Phaser.GameObjects.Image | null;
       if (image) { this.tweens.killTweensOf(image); image.setAngle(-22); }
     }
@@ -1151,6 +1152,7 @@ export class SkyIslandScene extends Phaser.Scene {
       this.time.delayedCall(780, () => this.startLanternLighter());
       return;
     }
+    if (this.pathCueBeat === "lantern" && idx === 2) setWrenPose(this.wrenSprite, "front");
     this.checkpoint("path", { index: idx, reading: false });
     const beat = PATH_BEATS[idx];
     const narrations: readonly string[] = [
@@ -1239,7 +1241,9 @@ export class SkyIslandScene extends Phaser.Scene {
       case "balance":
         return { x: cue.x - 112, y: cue.y + 56 };
       case "lantern":
-        return { x: cue.x - 92, y: cue.y + 92 };
+        // The palms sit 70px right and 170px above the boots. Meet the
+        // brass eye of the paper lantern, not its moving lower edge.
+        return { x: cue.x - 70, y: cue.y + 122 };
       case "stepping":
         return { x: cue.x + 146, y: cue.y + 38 };
     }
@@ -1256,7 +1260,18 @@ export class SkyIslandScene extends Phaser.Scene {
 
   private walkWrenToPathBeat(beat: (typeof PATH_BEATS)[number]): void {
     const destination = this.pathWrenPosition(beat);
+    const cue = this.pathCue;
+    const reach = beat === "lantern" ? () => {
+      if (cue?.scene && this.pathCue === cue) setWrenPose(this.wrenSprite, "press");
+    } : undefined;
+    if (reducedMotion(this)) {
+      this.tweens.killTweensOf(this.wrenContainer);
+      this.wrenContainer.setPosition(destination.x, destination.y);
+      reach?.();
+      return;
+    }
     this.moveWrenTo(destination.x, destination.y, {
+      onArrival: reach,
       durationMs: beat === "lantern" ? 620 : 560,
       ringWidth: beat === "lantern" ? 170 : 220,
     });

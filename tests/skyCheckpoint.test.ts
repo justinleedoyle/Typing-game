@@ -178,10 +178,13 @@ await suite("Sky path: every word and held response reloads after the previous p
       const f = fixture(); f.scene.checkpoint("path", { index, reading }); const restored = await f.reload();
       restored.scene.resumeSky();
       const previous = reading ? index : index - 1;
-      assertEqual([restored.scene.wrenContainer.x, restored.scene.wrenContainer.y], previous < 0 ? [832, 836] : [[756, 832], [890, 732], [1142, 826]][previous], "boots resume at the already crossed landmark");
+      assertEqual([restored.scene.wrenContainer.x, restored.scene.wrenContainer.y], previous < 0 ? [832, 836] : [[756, 832], [912, 762], [1142, 826]][previous], "boots resume at the already crossed landmark");
       if (reading) {
         assertEqual(restored.targets.length, 0, "completed native word is not requested again");
-        if (index === 1) assertEqual(restored.scene.pathCue.paper.angle, -22, "lifted lantern remains aside");
+        if (index === 1) {
+          assertEqual(restored.scene.pathCue.paper.angle, -22, "lifted lantern remains aside");
+          assertEqual(restored.scene.wrenSprite.texture.key, "wren-press", "Wren still holds the lamp at its eye");
+        }
         assertEqual(restored.gates.length, 1, "the original acknowledgment remains held");
       } else assertEqual(restored.targets.at(-1)?.word, ["balance", "lantern", "stepping"][index], "only the pending original traversal word is requested");
       await restored.flush();

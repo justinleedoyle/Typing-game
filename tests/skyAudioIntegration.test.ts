@@ -15,7 +15,7 @@ const constants = source.statements.filter(ts.isVariableStatement).map(statement
 const code = ts.transpileModule(`${constants}\nclass Sky { ${names.map(name => owner.members.find(member => member.name?.getText(source) === name)!.getText(source)).join("\n")} }`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
 const noop = () => {};
 const globals = { skySoundscapeMood, rememberRealmFork, resolveRealmFork,
-  playWrenAction: noop, playWrenFocus: noop, playBodyImpact: noop, playActorAttention: noop,
+  setWrenPose: noop, playWrenAction: noop, playWrenFocus: noop, playBodyImpact: noop, playActorAttention: noop,
   playPortalArrivalWake: noop, playChime: noop, PALETTE_HEX: { brass: 0xc6a267 } };
 const Sky = new Function(...Object.keys(globals), `${code}; return Sky;`)(...Object.values(globals));
 const targetSource = ts.createSourceFile("wordTarget.ts", readFileSync(new URL("../src/game/wordTarget.ts", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true);

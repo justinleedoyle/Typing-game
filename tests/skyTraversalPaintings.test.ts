@@ -102,6 +102,7 @@ function fixture(reduced = false) {
     resolveRealmFork: () => null, resolveCompanionDecision: () => null,
     PALETTE_HEX: { brass: 0xbaa463 }, preloadSatchelIcons: noop, preloadWren: noop,
     applySceneActorLighting: (_scene: unknown, image: any) => { image.lit = true; },
+    setWrenPose: (sprite: any, pose: string) => { sprite.pose = pose; },
     playPortalArrivalWake: noop, playWrenAction: noop, playWrenFocus: noop, playChime: noop,
     playSceneEventPulse: noop, addIdleBreath: noop, playClaimLine: noop, playBodyTypePulse: noop, playBodyImpact: noop,
     playActorAttention: (_scene: unknown, body: any) => attentions.push(body),
@@ -211,7 +212,14 @@ await suite("Sky lantern action: native completion tilts only the painted body a
       const rope = cue.children[0], ropeLines = JSON.stringify(rope.lines);
       const before = [cue.x, cue.y, image.x, image.y, image.originX, image.originY, target.x, target.y];
       target.onClaim({});
+      const approach = f.tweens.find(t => t.targets === f.scene.wrenContainer);
       assert(!swing.cancelled, "claiming the word preserves the original gentle hanging state");
+      if (!leaveEarly && approach) f.finish(approach);
+      if (reduced || !leaveEarly) {
+        assertEqual(f.scene.wrenSprite.pose, "press", "two hands reach for the hanging eye");
+        assertEqual([f.scene.wrenContainer.x + 70, f.scene.wrenContainer.y - 177],
+          [cue.x + image.x, cue.y + image.y], "Wren can reach the point where the lantern swings");
+      }
       target.onComplete();
       assert(swing.cancelled, "the completed action retires the old sway before taking ownership of the body");
       assert(f.gate() && f.captions.at(-1)!.startsWith("You lift the lantern aside."), "the unchanged response and Continue remain immediately available");
@@ -228,6 +236,8 @@ await suite("Sky lantern action: native completion tilts only the painted body a
       if (!leaveEarly || reduced) assertEqual(image.angle, -22, "the held response visibly retains the completed aside pose");
       assertEqual(f.save.satchel, [], "the physical action introduces no reward or branch change");
       f.continue();
+      if (approach && leaveEarly) f.finish(approach);
+      assertEqual(f.scene.wrenSprite.pose, "front", "a skipped approach cannot bring the released lantern pose back");
       assertEqual(f.targets.at(-1)!.word, "stepping", "immediate Continue still reveals the next original action");
       assert(!cue.scene && !image.scene, "changing traversal beats destroys the old tilted body");
       if (tilt) {
@@ -252,7 +262,10 @@ await suite("Sky traversal: actual arrival and all native beats retain words, mo
       target.onClaim({});
       assertEqual(f.captions.at(-1), before, "claiming the action cannot prematurely display its success");
       const movement = f.tweens.filter(tween => tween.targets === f.scene.wrenContainer).at(-1);
-      assertEqual(movement.duration, beat === "lantern" ? 620 : 560, "each action keeps its existing Wren movement duration");
+      if (reduced) {
+        const end = f.scene.pathWrenPosition(beat);
+        assertEqual([f.scene.wrenContainer.x, f.scene.wrenContainer.y], [end.x, end.y], "reduced motion uses the same landing without a walk");
+      } else assertEqual(movement.duration, beat === "lantern" ? 620 : 560, "each action keeps its existing Wren movement duration");
       target.onComplete();
       assert(f.gate() && f.captions.at(-1) !== before, "only completion installs the original held success response");
       assert(f.tasks.at(-1)!.includes("Enter or Space"), "the completed action still explains its native Continue");

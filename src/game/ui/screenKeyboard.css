@@ -128,9 +128,13 @@
 .reader-copy .instruction { font-size: .87em; color: #cee2ec; }
 .reader-copy .line:not(:empty) + .instruction:not(:empty) { margin-top: .42em; }
 .prompt-desk.book .reader-copy { align-content: start; }
+.prompt-desk.book .reader-copy.more {
+  mask-image: linear-gradient(to bottom, #000 calc(100% - .55em), transparent);
+}
 .prompt-desk.book:has(.reader-copy.more) .chapter-status::after {
   content: " · Scroll ↓";
   color: #e8c681;
+  white-space: nowrap;
 }
 .reader-copy.more, .inscriptions.more {
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 10'%3E%3Cpath fill='none' stroke='%23e8c681' stroke-width='2' d='m1 2 5 5 5-5'/%3E%3C/svg%3E") right 1px bottom 5px / 11px 10px no-repeat;
@@ -207,8 +211,34 @@
   border-radius: 4px;
   background: #e6b04e16;
 }
-.book .inscriptions { font-size: .9em; gap: 3px 8px; }
+.book .inscriptions {
+  font-size: .9em;
+  gap: 3px 8px;
+  /* Let a long list of discoveries borrow room from the scrollable story.
+     Keep the heading and at least two lines of prose in view. */
+  max-height: calc(100% - 38px - 3.4em);
+}
 .book .inscription { text-align: center; }
+@container page (max-height: 18em) {
+  .book .inscriptions:not(:empty) { gap: 2px 6px; padding-block: 3px; }
+  .book .inscriptions .inscription {
+    line-height: 1.12;
+    letter-spacing: 0;
+    padding: 0 .24em 1px;
+  }
+  .book .inscriptions .cue { letter-spacing: .06em; }
+}
+@container page (max-height: 14em) {
+  .book .inscriptions:not(:empty) {
+    max-height: calc(100% - 32px - 3.2em);
+    row-gap: 1px;
+  }
+}
+@container page (max-width: 285px) {
+  .book:has(.reader-copy.more) .chapter-status::after { font-size: .9em; }
+  .book .prompt-top { column-gap: 4px; }
+  .book .chapter-name { letter-spacing: 0; }
+}
 /* A whole scroll is one target. Keep even short or masked lines on their
    own row. The first untyped letter should stay in view as the beam moves. */
 .moving-scrolls .inscriptions { flex-shrink: 1; max-height: none; row-gap: 3px; }
@@ -407,16 +437,18 @@
   .keyboard-switch { padding-inline: 4px; }
 }
 
-/* The shortest screens need six lines for three long scrolls. Keep the
-   keyboard still and make room before the first scroll starts moving. */
+/* Reserve space for long scrolls and earned titles without moving the keys. */
 @media (max-height: 459px) and (orientation: landscape) {
-  .with-keys:has(.moving-scrolls:not([hidden])) {
+  .with-keys:has(.moving-scrolls:not([hidden]), .book:not([hidden])) {
     grid-template-rows: min(51%, max(28%, 100% - 224px)) minmax(0, 1fr);
   }
 }
 @media (max-height: 715px) and (orientation: portrait) {
   .with-keys:has(.moving-scrolls:not([hidden])) {
     grid-template-rows: min(56.25vw, 29%, max(18%, 100% - var(--keypad) - 234px)) minmax(0, 1fr) var(--keypad);
+  }
+  .with-keys:has(.book:not([hidden])) {
+    grid-template-rows: min(56.25vw, 29%, max(17%, 100% - var(--keypad) - 250px)) minmax(0, 1fr) var(--keypad);
   }
 }
 

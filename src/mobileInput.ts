@@ -27,8 +27,7 @@ export function touchInstructions(text: string, reading = false): string {
     .replace("Hold Shift through TURN", "Tap ⇪, then type TURN")
     .replace("Hold Shift through each all-caps command.", "Use ⇪ for capitals. Tap again for lowercase.")
     .replace("hold Shift through the capitals", "tap ⇪ when the capitals begin")
-    .replace("lowercase, then capitals under Shift. Don't drop it.", "lowercase, then capitals. Tap ⇪ to switch.")
-    .replace("Use Shift for CAPITAL order fragments.", "Tap ⇪ to switch between lowercase and CAPITALS.")
+    .replace("Use Shift for CAPITAL order fragments.", "Tap ⇪ for capitals and again for lowercase.")
     .replace("Shift is free required typing here.", "Use ⇧ for one capital or ⇪ for several.")
     .replace(/hold Shift/gi, m => m.startsWith("H") ? "Tap ⇪" : "tap ⇪");
 }

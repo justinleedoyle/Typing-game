@@ -99,6 +99,9 @@ function makeReadout(toggle: HTMLButtonElement) {
     if (lastWords === nextWords) return;
     lastWords = nextWords;
     const position = words.scrollTop;
+    // In the library the new destination comes first, followed by the
+    // room's other commands. Keep their typeable text and order intact.
+    words.classList.toggle("portal-choices", display.revisits !== undefined);
     words.replaceChildren();
     if (display.reading) {
       words.append(el("span", "reading", display.reading === "replay" ? "Continue   ·   R to read again" : "Continue when ready"));

@@ -1619,8 +1619,8 @@ export class SkyIslandScene extends Phaser.Scene {
       "The first gate. Read ahead before the lantern beams hide the untyped letters.",
       "The second gate. Two scrolls now, on different winds. Save what you can.",
       "The third scroll trial. Two scrolls at once now.", // unused — idx 2 is the sealed scroll
-      "The fourth scroll trial. Three scrolls, and the beams are hungry. Choose one to read first.",
-      "The fifth and final scroll trial. They fly, three at once. Type before they leave you.",
+      "Fourth trial. Three scrolls. Which will you read first?",
+      "Final trial. Catch all three scrolls before they fly away.",
     ];
     this.setNarrator(templeNames[idx] ?? "");
     this.band.setObjective(
@@ -2436,7 +2436,7 @@ export class SkyIslandScene extends Phaser.Scene {
     } else {
       this.narration.say("sky_fork1_intro");
     }
-    this.band.setObjective("Choose whether to help Etta or take the flame.");
+    this.band.setObjective("Choose Etta or the flame.");
     if (this.fork1Choice === "help-etta") { this.startFork1HelpEtta(); return; }
     if (this.fork1Choice === "steal-flame") { this.startFork1StealFlame(); return; }
 
@@ -2785,8 +2785,8 @@ export class SkyIslandScene extends Phaser.Scene {
   private startFork2(): void {
     this.checkpoint("fork2");
     this.setTempleBeamsActive(false);
-    this.setNarrator("A thin tether still binds the fading Scholar-Spirit to the beacon. Answer kindly to leave a remembered phrase, or cut the tether and free its wind.");
-    this.band.setObjective("Choose how to answer the tethered spirit.");
+    this.setNarrator("The Scholar-Spirit is bound to the beacon. A kind word leaves a memory. Cutting the tether frees the wind.");
+    this.band.setObjective("Choose how to answer.");
     this.showFork2Cues();
     if (this.fork2Choice === "answer-kindly") { this.startFork2KindEnding(); return; }
     if (this.fork2Choice === "cut-tether") { this.startFork2CutTether(); return; }

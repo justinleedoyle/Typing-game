@@ -1304,7 +1304,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
     if (!reducedMotion(this)) this.cameras.main.shake(220, 0.005);
     this.pulseForgeWave();
     this.narration.say("forge_wave1_intro");
-    this.band.setObjective("Match the case. Hold Shift for capitals.");
+    this.band.setObjective("Hold Shift for capitals.");
 
     // Tier 1 signature: every golem is a mixed-case command (lowercase head,
     // CAPITALIZED tail) — the brass only obeys when the capitals are typed with

@@ -77,6 +77,7 @@ await suite("Phone instructions distinguish a one-letter spell from a locked cap
   assertEqual(touchInstructions("Hold Shift through uppercase OPEN."), "Tap ⇪, then type OPEN.", "door");
   assertEqual(touchInstructions("Backspace undoes a letter."), "⌫ undoes a letter.", "correction uses the real touch legend");
   assertEqual(touchInstructions("Hold Shift for capitals."), "Tap ⇪ for capitals and again for lowercase.", "turn off the capital lock");
+  assertEqual(touchInstructions("Use Shift for CAPITAL order fragments."), "Tap ⇪ for capitals and again for lowercase.", "repeat wave shows how to resume lowercase typing");
   assertEqual(touchInstructions("The snow shifts."), "The snow shifts.", "story remains intact");
 });
 

@@ -299,10 +299,10 @@ export class PortalChamberScene extends Phaser.Scene {
       const state = this.store.get();
       const next = ARCHES.find(arch => !state.realms[arch.id]?.cleared);
       display.revisits = RETURN_PATHS[next ? ARCHES.indexOf(next) : ARCHES.length];
-      display.task = next ? "Type " + next.label + " to enter the bright arch."
+      display.task = next ? "Type " + next.label + " to enter."
         : display.caption ? ""
-        : state.realms["great-battle"]?.cleared ? "Type a realm to visit again, or open the Almanac."
-        : "Type defend holdfast to answer the call.";
+        : state.realms["great-battle"]?.cleared ? "Type a realm or almanac."
+        : "Type defend holdfast.";
     }
     display.large = this.store.get().textScale === "large";
     return display;

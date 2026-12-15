@@ -3004,9 +3004,9 @@ export class WinterMountainScene extends Phaser.Scene {
       ? action === "seat" ? "Type seat to slide the pine across the narrow ice. You are preparing the way back before continuing the climb."
         : "Type brace to wedge the pine against the bank stones. The crossing will stay here for your return."
       : route === "crossing" ? "The mountain has settled. The pine is still braced where you left it. Type cross to use the way you prepared."
-        : action === "step" ? "The mountain has settled, and you return to the stream. Your old footprints have filled with snow. Type step to find firm ground along the bank."
+        : action === "step" ? "Snow has filled your footprints. Type step to find firm ground along the bank."
           : "The low bough still reaches across the bank. Type duck to pass beneath it and rejoin the homeward trail.");
-    this.band.setObjective(phase === "prepare" ? "Prepare the crossing · Seat, then brace. No timer is running." : "Follow your chosen route home. These trail words are untimed.");
+    this.band.setObjective(phase === "prepare" ? "Prepare the crossing · Seat, then brace. No timer is running." : "No timer on the way home.");
     const target = this.makeWinterForkWord(stage.subject(action), {
       scene: this, word: action, x: action === "step" || action === "duck" ? 1490 : 980,
       y: Math.max(460, this.narration.bottom() + 90), frame: "banner", fontSize: 38, burstColor: null,

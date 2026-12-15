@@ -3730,6 +3730,14 @@ export class WinterMountainScene extends Phaser.Scene {
     let resumeReading = resume.reading === true;
     if (checkpointStep && this.resumeCheckpoint?.step === checkpointStep) this.resumeCheckpoint = null;
     if (owner === "firefly" && step > 0) this.showFireflyHollow();
+    if (!resumeReading && (owner === "cairn" || owner === "pelt")) {
+      // Retire the unanswered question on both live entry and reload.
+      // A held response belongs to presentWinterPassageReaction below.
+      const first = owner === "cairn"
+        ? "You kneel beside the old wolf. Flat stones lie under the snow."
+        : "You reach for the pelt. A few snowflakes cling to the fur.";
+      this.setNarrator(step > 0 ? narratorLines[step - 1] ?? first : first);
+    }
 
     const advance = (): void => {
       if (step >= passages.length) {

@@ -315,6 +315,11 @@ await suite("Bell checkpoints: chant response, open masonry and reward handoff s
   const f = fixture(chosen(null, null)); f.scene.startFork1();
   f.choose("open slowly");
   assertEqual(f.store.get().realms["sunken-bell"]!.choices.fork1, "chant", "branch is committed before its first passage");
+  const line = f.captions.at(-1);
+  assert(line?.includes("low note"), "the first chant answers the decision instead of asking the player to choose again");
+  const first = await f.reload(); first.scene.resumeBell();
+  assertEqual(first.captions.at(-1), line, "a reload gives the same first line of the chant");
+  assertEqual(first.scene.activeTargets[0].word, "slow.", "the first word is immediately available");
   for (let i = 0; i < 4; i++) {
     assert(f.scene.activeTargets.length > 0, "the next original chant target exists");
     f.complete();

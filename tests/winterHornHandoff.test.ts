@@ -655,6 +655,28 @@ await suite("Winter painted aftermath: both exact choices, passage responses and
   }
 });
 
+await suite("Winter aftermath: the first answer replaces the fork question on both entry and resume", () => {
+  for (const choice of ["bury", "pelt"]) {
+    const f = aftermathFixture(true);
+    const lines: string[] = [];
+    f.s.setNarrator = (line: string) => lines.push(line);
+    f.s.startFork2();
+    const chosen = f.targets[choice === "bury" ? 0 : 1];
+    chosen.onSettled(); chosen.onComplete();
+    assert(lines.at(-1)?.includes(choice === "bury" ? "kneel" : "fur"), "only the chosen branch speaks");
+    for (const index of [0, 1]) {
+      const resumed = aftermathFixture(true);
+      const restored: string[] = [];
+      resumed.s.setNarrator = (line: string) => restored.push(line);
+      resumed.s.resumeCheckpoint = { step: choice, data: { index, reading: false } };
+      resumed.s.startAftermathPassage(choice);
+      assertEqual(restored, [lines.at(-1)], "a reload displays the same caption above the next phrase");
+      assertEqual(resumed.targets.at(-1).word, f.targets.at(-1).word, "the expected next phrase is unchanged");
+      if (index === 0) { f.targets.at(-1).onComplete(); f.next(); }
+    }
+  }
+});
+
 await suite("Winter painted aftermath: saved held responses reconstruct the correct physical subject without replaying completed words", () => {
   for (const choice of ["bury", "pelt"]) {
     const f = aftermathFixture(true);

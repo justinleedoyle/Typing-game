@@ -2410,10 +2410,7 @@ export class SunkenBellScene extends Phaser.Scene {
     this.checkpoint("fork1");
     this.setStoryObjective("No rhythm needed here.");
     this.showDoorCues();
-    if (this.fork1Choice === "chant") {
-      this.setNarrator("The quiet chant is the way Wren chose through these doors.");
-      this.startFork1Chant(); return;
-    }
+    if (this.fork1Choice === "chant") { this.startFork1Chant(); return; }
     if (this.fork1Choice === "force") { this.startFork1Force(); return; }
     this.narration.say("sunken_fork1_intro");
 
@@ -4519,10 +4516,9 @@ export class SunkenBellScene extends Phaser.Scene {
     const saved = this.takeStageData("chant");
     let idx = bellIndex(saved.index, steps.length);
     let reading = saved.reading === true && idx > 0;
-    if (typeof saved.index === "number" && !reading) {
-      if (idx > 0) this.setNarrator(steps[idx - 1]!.narrator);
-      else this.narration.say("sunken_fork1_intro");
-    }
+    // A fresh choice and its checkpoint share the first line of the chant.
+    if (!reading) this.setNarrator(idx > 0 ? steps[idx - 1]!.narrator
+      : "You lay a hand on the doors. A low note hums in the stone.");
 
     const advance = (): void => {
       if (reading) {

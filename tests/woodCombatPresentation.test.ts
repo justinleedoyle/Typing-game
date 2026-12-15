@@ -370,3 +370,25 @@ await suite("Moving enemy vertical lane compatibility: omitting the opt-in retai
   }
   assertEqual(f.registered.size, 0, "default-target teardown remains unchanged");
 });
+
+await suite("Wood compass: markings belong to playable wards, including practice and staggered waves", () => {
+  const Wood = actualWood(["update"]);
+  const scene = new Wood();
+  const marks = Array.from({ length: 4 }, () => ({
+    visible: true, setVisible(value: boolean) { this.visible = value; },
+  }));
+  scene.compassGlyphs = marks;
+  scene.ghosts = [];
+  const check = (expected: boolean, why: string) => {
+    scene.update();
+    assert(marks.every(mark => mark.visible === expected), why);
+  };
+  check(false, "a held conversation never offers ward punctuation");
+  scene.wardPracticeTarget = {};
+  check(true, "the practice ward shows the mapping");
+  scene.wardPracticeTarget = null;
+  scene.ghosts = [true, false].map(defeated => ({ isDefeated: () => defeated }));
+  check(true, "the second ghost keeps all four directions available");
+  scene.ghosts.pop();
+  check(false, "the final fading ghost no longer suggests typing a direction");
+});

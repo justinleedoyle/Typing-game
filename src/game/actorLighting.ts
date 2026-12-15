@@ -1,7 +1,7 @@
 import type Phaser from "phaser";
 
 type ActorLight = readonly [number, number, number, number];
-type LitActor = {
+export type LitActor = {
   setTint?: (topLeft?: number, topRight?: number, bottomLeft?: number, bottomRight?: number) => unknown;
   setTintFill?: (topLeft: number, topRight?: number, bottomLeft?: number, bottomRight?: number) => unknown;
   clearTint?: () => unknown;
@@ -12,7 +12,7 @@ type LitActor = {
   tintFill?: boolean;
   scaleX?: number;
   flipX?: boolean;
-  getWorldTransformMatrix?: () => { a: number };
+  getWorldTransformMatrix?: () => { a: number; tx?: number };
 };
 export type ActorLightRegion = { x: number; y: number; width: number; height: number };
 
@@ -33,6 +33,50 @@ const LIGHT: Record<string, ActorLight> = {
   PortalChamberScene: [0xebdbbd, 0xd9cfba, 0xd4c0a2, 0xcfc0a9],
 };
 const actorLights = new WeakMap<object, ActorLight>();
+export type LightSide = "left" | "right" | "above" | "below";
+const sideWeights: Record<LightSide, ActorLight> = {
+  left: [1, .3, .78, .08], right: [.3, 1, .08, .78],
+  above: [1, .9, .2, .1], below: [.15, .25, .9, 1],
+};
+const glints = new WeakMap<object, {
+  base: ActorLight; color: number; side: LightSide; amount: number;
+}>();
+
+function oriented(actor: LitActor, light: ActorLight): ActorLight {
+  const mirrored = ((actor.getWorldTransformMatrix?.().a ?? actor.scaleX ?? 1) < 0) !== !!actor.flipX;
+  return mirrored ? [light[1], light[0], light[3], light[2]] : light;
+}
+
+function mix(from: number, to: number, amount: number): number {
+  let result = 0;
+  for (const shift of [16, 8, 0]) {
+    const channel = (from >> shift) & 255;
+    result |= Math.round(channel + (((to >> shift) & 255) - channel) * amount) << shift;
+  }
+  return result;
+}
+
+/** A temporary change to the light falling on the painting. The newest cue
+ * owns the release, even when an earlier typo or speaker cue finishes late. */
+export function catchActorLight(actor: LitActor, color: number, side: LightSide, amount: number) {
+  const base = actorLights.get(actor) ?? glints.get(actor)?.base ?? oriented(actor, [
+    actor.tintTopLeft ?? 0xffffff, actor.tintTopRight ?? 0xffffff,
+    actor.tintBottomLeft ?? 0xffffff, actor.tintBottomRight ?? 0xffffff,
+  ]);
+  const cue = { base, color, side, amount };
+  glints.set(actor, cue);
+  refreshSceneActorLighting(actor);
+  return (strength = 0): void => {
+    if (glints.get(actor) !== cue) return;
+    if (strength <= 0) {
+      glints.delete(actor);
+      if (!actor.tintFill) actor.setTint?.(...oriented(actor, actorLights.get(actor) ?? base));
+    } else {
+      cue.amount = amount * Math.min(1, strength);
+      refreshSceneActorLighting(actor);
+    }
+  };
+}
 
 /** Apply only to world figures, never word labels, portraits or glowing ghosts. */
 export function applySceneActorLighting(scene: Phaser.Scene, actor: LitActor): void {
@@ -44,14 +88,20 @@ export function applySceneActorLighting(scene: Phaser.Scene, actor: LitActor): v
 
 /** Reorient ambient light after a pose turns, without shortening a fill flash. */
 export function refreshSceneActorLighting(actor: LitActor): void {
-  const light = actorLights.get(actor);
+  const cue = glints.get(actor);
+  const light = actorLights.get(actor) ?? cue?.base;
   if (!light || actor.tintFill) return;
-  const mirrored = ((actor.getWorldTransformMatrix?.().a ?? actor.scaleX ?? 1) < 0) !== !!actor.flipX;
-  actor.setTint?.(...(mirrored ? [light[1], light[0], light[3], light[2]] as const : light));
+  if (!cue) {
+    actor.setTint?.(...oriented(actor, light));
+    return;
+  }
+  const corner = (i: number) => mix(light[i], cue.color, cue.amount * sideWeights[cue.side][i]);
+  actor.setTint?.(...oriented(actor, [corner(0), corner(1), corner(2), corner(3)]));
 }
 
 /** Damage/speaker flashes restore the scene light, not a bright white cutout. */
 export function restoreSceneActorLighting(actor: LitActor): void {
+  glints.delete(actor);
   actor.clearTint?.();
   refreshSceneActorLighting(actor);
 }

@@ -206,8 +206,8 @@ await suite("Winter trail actions: only completed native lift/step/duck changes 
       assert(f.scene.playReadout().task?.length > 0, "the result stays visible during the action");
       if (word === "duck") {
         assertEqual(f.sprite.originY, 1, "ducking keeps the image anchored at the feet");
-        assertEqual(f.sprite.scaleY, 0.62, "the completed duck lowers Wren's head below the attached branch");
-        assert(810 - 240 * f.sprite.scaleY > f.scene.riverLandmarks.duck.y + 50, "the crouched hood clears the conservative bough underside");
+        assertEqual([f.sprite.pose, f.sprite.scaleX, f.sprite.scaleY], ["duck", 1, 1], "the painted crouch stays in proportion without vertical compression");
+        assert(800 - 156 > f.scene.riverLandmarks.duck.y + 50, "the crouched hood clears the conservative bough underside");
       }
       f.tick(620);
       if (word === "lift") assertEqual([log.x, log.y, log.angle], [730, 750, -12], "the pine lifts and settles aside on the bank instead of vanishing");

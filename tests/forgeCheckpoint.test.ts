@@ -41,7 +41,7 @@ const bindings = {
   checkpointIndex, forgePassageIndex, forgeStep, rememberCompanionDecision, rememberRealmFork, resolveCompanionDecision, resolveRealmFork, OFFENSIVE_ONE_SHOTS,
   reducedMotion: () => true, reducedFlashes: () => true,
   Phaser: { GameObjects: { Events: { DESTROY: "destroy" } }, Math: { Clamp: (n: number, a: number, b: number) => Math.max(a, Math.min(b, n)) } },
-  PALETTE_HEX: { ember: 1, brass: 2 }, playPortalArrivalWake: noop, playWrenFocus: noop, playWrenAction: noop,
+  PALETTE_HEX: { ember: 1, brass: 2 }, playPortalArrivalWake: noop, playWrenFocus: noop, setWrenPose: (sprite: any, pose: string) => { sprite.pose = pose; }, playWrenAction: noop,
   playBodyImpact: noop, playActorAttention: noop, playBodyTypePulse: noop, playClaimLine: noop, playChime: noop, addIdleBreath: noop,
   playWaveSting: noop, playQuietLordIntrusion: noop, flashQuietLordFragment: noop,
   stageTrueNameSeal: () => body(960, 762), dismissTrueNameSeal: noop,
@@ -171,6 +171,7 @@ await suite("Forge checkpoints: every stable step routes through actual scene en
     assert(f.gate() || f.word() || ["tutorial-fight", "wave1", "wave2", "fight", "boss1", "true-name"].includes(step), `${step} reaches an encounter, reading or timed phrase`);
     assertEqual(f.scene.wrenContainer.y, ["arrival", "catwalk", "catwalk-answer", "gregor", "gregor-lesson", "tutorial-move", "tutorial-move-answer", "tutorial-command", "tutorial-command-answer", "tutorial-fight", "act2"].includes(step) ? 460 : 866,
       `${step} reconstructs Wren on the correct floor`);
+    if (step === "catwalk-answer") assertEqual(f.scene.wrenSprite.pose, "duck", "the restored answer keeps Wren under the steam pipe until Continue");
     if (["wave1", "forn-encounter", "wave2", "fork1"].includes(step)) assertEqual(f.scene.wrenContainer.x, 960,
       "the early foundry encounters preserve the descent's centered combat position");
     if (step !== "ending") assert(!f.store.get().realms["clockwork-forge"]!.cleared, `${step} cannot complete the realm early`);

@@ -94,20 +94,20 @@ export class WinterReturnStage {
       this.braces.setVisible(true);
       finish();
     } else if (action === "cross") {
-      this.drawSteps(750, 1230, 682, 667);
-      this.move([{ x: 1230, y: 667 }, { x: 750, y: 682 }, { x: 610, y: 810 }], finish);
+      this.move([{ x: 1230, y: 667 }, { x: 750, y: 682 }, { x: 610, y: 810 }], finish, false,
+        x => this.drawSteps(750, 1230, 682, 667, x, 1230));
     } else {
       if (action === "duck") {
-        setWrenPose(this.actors.sprite, "walk");
-        this.actors.sprite.scaleY *= 0.62;
+        setWrenPose(this.actors.sprite, "duck");
       }
       const x = action === "step" ? 1510 : 1700;
-      this.drawSteps(this.actors.wren.x, x, 810);
-      this.move([{ x, y: 810 }], finish, action === "duck");
+      this.move([{ x, y: 810 }], finish, action === "duck",
+        walked => this.drawSteps(1340, x, 810, 810, 1340, walked));
     }
   }
 
-  private move(points: Array<{ x: number; y: number }>, done: () => void, duck = false): void {
+  private move(points: Array<{ x: number; y: number }>, done: () => void, duck = false,
+    reveal?: (x: number) => void): void {
     const token = this.generation;
     const advance = (index: number): void => {
       if (this.ended || token !== this.generation) return;
@@ -115,16 +115,28 @@ export class WinterReturnStage {
       if (!point) { done(); return; }
       if (!duck) setWrenPose(this.actors.sprite, "walk", point.x < this.actors.wren.x);
       if (reducedMotion(this.scene)) {
-        this.actors.wren.setPosition(point.x, point.y); advance(index + 1); return;
+        this.actors.wren.setPosition(point.x, point.y);
+        reveal?.(point.x);
+        advance(index + 1); return;
       }
       this.scene.tweens.add({ targets: this.actors.wren, ...point, duration: 420,
-        ease: "Sine.easeInOut", onComplete: () => advance(index + 1) });
+        ease: "Sine.easeInOut",
+        onUpdate: () => {
+          if (!this.ended && token === this.generation) reveal?.(this.actors.wren.x);
+        },
+        onComplete: () => {
+          if (this.ended || token !== this.generation) return;
+          reveal?.(point.x);
+          advance(index + 1);
+        } });
     };
     advance(0);
   }
 
-  private drawSteps(from: number, to: number, y: number, endY = y): void {
-    for (let x = Math.min(from, to); x <= Math.max(from, to); x += 46) {
+  private drawSteps(from: number, to: number, y: number, endY = y, min = from, max = to): void {
+    this.footprints.clear();
+    for (let x = from; x <= to; x += 46) {
+      if (x < min || x > max) continue;
       const groundY = y + (endY - y) * ((x - from) / (to - from || 1));
       this.footprints.fillStyle(0x859fb4, 0.24).fillEllipse(x, groundY + (Math.round(x / 46) % 2 ? 3 : -3), 12, 4);
     }

@@ -43,7 +43,9 @@ class Display {
   clear() { this.shapes.length = 0; return this; }
   fillRoundedRect(x: number, y: number, width: number, height: number) { this.shapes.push({ x, y, width, height }); return this; }
   setOrigin() { return this; }
-  setAlpha() { return this; }
+  alpha = 1;
+  setAlpha(alpha: number) { this.alpha = alpha; return this; }
+  fillRect() { return this; }
   setDepth() { return this; }
   fillStyle() { return this; }
   lineStyle() { return this; }
@@ -131,4 +133,18 @@ await suite("narration preferences: installed chapter settings resize held capti
   preferences.textScale = "standard";
   events.emit(PRESENTATION_CHANGED);
   assertEqual(manager.bottom(), standardBottom, "returning to standard text restores the measured card size");
+});
+
+await suite("Narration is readable on the first actionable frame, even when the player advances immediately", () => {
+  for (const reduced of [false, true]) {
+    const { manager, preferences, animations } = caption();
+    preferences.reducedMotion = reduced;
+    manager.sayRaw("The lantern swings.");
+    assertEqual(manager.container.alpha, 1, "a held caption starts fully visible without waiting for any tween");
+    manager.sayRaw("Its flame stays lit.");
+    assertEqual(manager.container.alpha, 1, "a second line does not blink out during rapid Continue");
+    assertEqual(animations.length, reduced ? 0 : 4, "only the two edge accents per line animate");
+    manager.clear();
+    assertEqual(manager.container.alpha, 0, "dismissal still retires the previous caption");
+  }
 });

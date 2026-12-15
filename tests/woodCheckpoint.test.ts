@@ -121,7 +121,7 @@ await suite("Wood resume: all boundaries dispatch and rebuild the appropriate gr
     for (const method of Object.values(routes)) f.scene[method] = () => called.push(method);
     f.scene.resumeWood({ scene: "HauntedWoodScene", step, data: { index: 1, response: true, begun: true } });
     assertEqual(called, [routes[step]], "only the saved act executes");
-    if (WOOD_STEPS.indexOf(step) >= WOOD_STEPS.indexOf("ward")) assert(f.staged.includes("compass"), "learned punctuation compass persists after combat");
+    assert(!f.staged.includes("compass"), "the chapter restore alone never stamps punctuation on a quiet scene; ward lessons and ghost spawns own those marks");
     if (["path", "inga"].includes(step)) assert(f.staged.includes("early-mist"), "early field remains subtle");
     if (WOOD_STEPS.indexOf(step) >= WOOD_STEPS.indexOf("act2")) assert(f.staged.includes("dense-mist"), "later scenes restore ambient mist");
     if (WOOD_STEPS.indexOf(step) >= WOOD_STEPS.indexOf("sealed")) assert(f.staged.includes("empty-throne"), "a defeated king stays absent but his throne remains");

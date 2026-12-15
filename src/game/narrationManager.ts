@@ -1,6 +1,6 @@
 // Shared caption + narration component. Owns the top-centered Runa caption
 // that every scene used to roll on its own — same font, same color, same
-// wordWrap, same fade-in tween. Each scene just configures `y` (vertical
+// wordWrap and edge treatment. Each scene just configures `y` (vertical
 // position) and calls say(lineId) or sayRaw(text).
 //
 // say(lineId) looks up the canonical Runa line in runaLines.ts. When the
@@ -18,7 +18,6 @@ import { chapterPreferences, NARRATION_LAYOUT_CHANGED, PRESENTATION_CHANGED } fr
 const DEFAULT_Y = 150;
 const DEFAULT_WORD_WRAP = 1400;
 const FRAMED_WORD_WRAP = 920;
-const FADE_DURATION_MS = 400;
 const CARD_PAD_X = 30;
 const CARD_PAD_Y = 18;
 const DEFAULT_SPEAKER_NAME = "Runa";
@@ -274,15 +273,12 @@ export class NarrationManager {
     if (text) this.onSpeak?.(speakerName, text);
     const root = this.container ?? this.text;
     this.scene.tweens.killTweensOf(root);
-    root.setAlpha(0);
-    if (this.framed && changed && !this.preferences()?.reducedMotion) this.playCardWake();
+    // Continue and the caption become available in the same frame.
+    // A fade from transparent made it possible to skip an unseen line.
+    root.setAlpha(1);
+    const prefs = this.preferences();
+    if (this.framed && changed && !prefs?.reducedMotion && !prefs?.reducedFlashes) this.playCardWake();
     this.renderedLineKey = lineKey;
-    this.scene.tweens.add({
-      targets: root,
-      alpha: 1,
-      duration: this.preferences()?.reducedMotion ? 0 : FADE_DURATION_MS,
-      ease: "Sine.easeOut",
-    });
   }
 
   /** Presentation only: no story callbacks or checkpoint/reward changes. */

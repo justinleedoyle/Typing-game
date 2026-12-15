@@ -3,8 +3,9 @@ import { beginAssetLoad, assetLoadBlocked } from "../game/assetLoadRecovery";
 import { installChapterMenu } from "../game/ui/pauseMenu";
 import { rememberRealmFork, resolveRealmFork, resolveCompanionDecision, rememberCompanionDecision, type RealmFork } from "../game/realmChoices";
 import { ChapterReading } from "../game/ui/chapterReading";
-import { reducedFlashes, reducedMotion } from "../game/presentation";
+import { decorativeTween, reducedFlashes, reducedMotion } from "../game/presentation";
 import Phaser from "phaser";
+import { stageRealmFooting } from "../game/realmFooting";
 import { applySceneActorLighting } from "../game/actorLighting";
 import { installSoundscape, type SceneSoundscape } from "../audio/soundscapes";
 import { bellSoundscapeMood } from "../audio/bellSoundscape";
@@ -42,6 +43,7 @@ import {
   fadeOutStagedSprite,
   addIdleBreath,
   addLocalGroundShadow,
+  addSoftLocalLight,
   addLivingLight,
   attachWordBodyAnchor,
   playBodyContactCue,
@@ -71,6 +73,7 @@ import {
   playWrenAction,
   playWrenFocus,
   playWrenHurt,
+  listenToSpeaker,
   preloadWren,
   setWrenPose,
 } from "../game/wren";
@@ -107,6 +110,7 @@ interface SunkenBellSceneData {
 interface DescentLantern {
   container: Phaser.GameObjects.Container;
   glow: Phaser.GameObjects.Graphics;
+  reflection: Phaser.GameObjects.Graphics;
   body: Phaser.GameObjects.Graphics;
   flame: Phaser.GameObjects.Graphics;
   center: boolean;
@@ -352,7 +356,7 @@ export class SunkenBellScene extends Phaser.Scene {
     this.load.image("bell-companion-snow-fox", snowFoxSprite);
     this.load.image("band-portrait-runa", runaPortrait);
     preloadSatchelIcons(this, [...(this.store.get().satchel ?? []), "lock-bar"]);
-    preloadWren(this);
+    preloadWren(this, { profile: true });
   }
 
   create(): void {
@@ -1622,21 +1626,31 @@ export class SunkenBellScene extends Phaser.Scene {
       onComplete?.();
       return;
     }
-    const distance = Math.abs(this.wrenContainer.x - x);
-    if (distance < 4) {
+    const actor = this.wrenContainer;
+    const distance = Math.abs(actor.x - x);
+    this.tweens.killTweensOf(actor);
+    actor.setAlpha(1);
+    if (distance < 4 || reducedMotion(this)) {
+      actor.setPosition(x, WREN_Y);
       onComplete?.();
       return;
     }
-    playActorAttention(this, this.wrenContainer, {
-      scale: 1.012,
-      durationMs: 240,
-    });
+    // Each new command owns exactly one arc. The previous swim can still
+    // be underway for a fast typist or when the final lantern clears.
+    const startY = actor.y;
+    const rise = Math.min(distance * .09, 47);
     this.tweens.add({
-      targets: this.wrenContainer,
-      x,
-      duration: Phaser.Math.Clamp(distance * 1.9, 320, 780),
+      targets: actor, x,
+      duration: Phaser.Math.Clamp(distance * 1.55, 320, 720),
       ease: "Sine.easeInOut",
-      onComplete,
+      onUpdate: tween => {
+        actor.y = Phaser.Math.Linear(startY, WREN_Y, tween.progress) - rise * Math.sin(tween.progress * Math.PI);
+      },
+      onComplete: () => {
+        actor.y = WREN_Y;
+        addIdleBreath(this, actor, { dy: -4, durationMs: 2300 });
+        onComplete?.();
+      },
     });
   }
 
@@ -1688,14 +1702,11 @@ export class SunkenBellScene extends Phaser.Scene {
     tether.lineBetween(-22, -38, 22, -38);
     container.add(tether);
 
-    const glow = this.add.graphics().setAlpha(centerLantern ? 0.24 : 0.2);
-    glow.fillStyle(0x3d8d95, centerLantern ? 0.1 : 0.06);
-    glow.fillEllipse(0, 8, centerLantern ? 112 : 92, centerLantern ? 122 : 100);
-    glow.fillStyle(0xc9a14a, centerLantern ? 0.08 : 0.05);
-    glow.fillEllipse(0, 6, centerLantern ? 54 : 44, centerLantern ? 76 : 64);
-    glow.lineStyle(1.2, 0x70a8ad, centerLantern ? 0.14 : 0.08);
-    glow.strokeEllipse(0, 7, centerLantern ? 92 : 74, centerLantern ? 104 : 86);
-    container.add(glow);
+    const glow = addSoftLocalLight(this, 183, 204, 0xffc87a, .35).setAlpha(.08);
+    // Light sinks through the water onto the same stone as the swimmer.
+    const reflection = addSoftLocalLight(this, 295, 52, 0x95d4c0, .23)
+      .setPosition(-32, WREN_Y - y + 28).setAlpha(0);
+    container.add([reflection, glow]);
 
     const body = this.add.graphics();
     this.drawDescentLanternCage(body, false, centerLantern);
@@ -1716,7 +1727,7 @@ export class SunkenBellScene extends Phaser.Scene {
       bubble.lineStyle(1, 0xaed8df, 0.55);
       bubble.strokeCircle(0, 0, 4 + bubbleIdx);
       container.add(bubble);
-      this.tweens.add({
+      decorativeTween(this, this.tweens.add({
         targets: bubble,
         y: bubble.y - 48,
         alpha: 0,
@@ -1724,7 +1735,7 @@ export class SunkenBellScene extends Phaser.Scene {
         delay: index * 260 + bubbleIdx * 360,
         repeat: -1,
         ease: "Sine.easeInOut",
-      });
+      }));
     }
 
     this.tweens.add({
@@ -1739,14 +1750,14 @@ export class SunkenBellScene extends Phaser.Scene {
         durationMs: 2600 + index * 220,
       }),
     });
-    return { container, glow, body, flame, center: centerLantern };
+    return { container, glow, reflection, body, flame, center: centerLantern };
   }
 
   private activateDescentLantern(lantern: DescentLantern): void {
     this.tweens.killTweensOf([lantern.glow, lantern.flame]);
     lantern.glow.setAlpha(0.56).setScale(1);
     lantern.flame.setAlpha(0.42).setScale(1);
-    this.tweens.add({
+    decorativeTween(this, this.tweens.add({
       targets: [lantern.glow, lantern.flame],
       scaleX: 1.06,
       scaleY: 1.1,
@@ -1755,7 +1766,7 @@ export class SunkenBellScene extends Phaser.Scene {
       yoyo: true,
       repeat: -1,
       ease: "Sine.easeInOut",
-    });
+    }));
     playActorAttention(this, lantern.container, {
       tint: BELL_BURST_COLOR,
       scale: 1.018,
@@ -1833,7 +1844,8 @@ export class SunkenBellScene extends Phaser.Scene {
     this.drawDescentLanternCage(lantern.body, true, lantern.center);
     lantern.glow.setAlpha(0.9).setScale(1.16);
     lantern.flame.setAlpha(1).setScale(1.18, 1.28);
-    this.tweens.add({
+    lantern.reflection.setAlpha(.9);
+    decorativeTween(this, this.tweens.add({
       targets: [lantern.glow, lantern.flame],
       alpha: { from: 0.78, to: 1 },
       scaleX: "+=0.04",
@@ -1842,7 +1854,7 @@ export class SunkenBellScene extends Phaser.Scene {
       yoyo: true,
       repeat: -1,
       ease: "Sine.easeInOut",
-    });
+    }));
     this.pulseDescentLantern(lantern, true);
   }
 
@@ -1867,10 +1879,12 @@ export class SunkenBellScene extends Phaser.Scene {
     lantern: DescentLantern,
     completion: boolean,
   ): void {
-    playActorAttention(this, lantern.container, {
-      scale: completion ? 1.035 : 1.018,
-      durationMs: completion ? 260 : 180,
-    });
+    if (completion && Math.abs(lantern.container.x - this.wrenContainer.x) < 305) {
+      playActorAttention(this, this.wrenSprite, {
+        lightFrom: lantern.container.x < this.wrenContainer.x ? "left" : "right",
+        scale: 1, durationMs: 890, tint: 0xffeac0,
+      });
+    }
     playBodyImpact(this, lantern.container, {
       kind: "bubble",
       color: BELL_BURST_COLOR,
@@ -4715,19 +4729,12 @@ export class SunkenBellScene extends Phaser.Scene {
 
   private attendSpeaker(speakerName: string | null): void {
     this.setBandSpeaker(speakerName);
-    if (speakerName === "Old Olin") {
-      playActorAttention(this, this.olinImage, {
-        tint: BELL_BURST_COLOR,
-        scale: 1.025,
-        durationMs: 220,
-      });
-    } else if (speakerName === "King Aurland") {
-      playActorAttention(this, this.aurlandImage, {
-        tint: BELL_BURST_COLOR,
-        scale: 1.025,
-        durationMs: 220,
-      });
-    }
+    const speaker = speakerName === "Old Olin" ? this.olinImage
+      : speakerName === "King Aurland" ? this.aurlandImage : null;
+    listenToSpeaker(this.wrenSprite, speaker?.scene ? speaker.getWorldTransformMatrix().tx : null);
+    if (speaker?.scene) playActorAttention(this, speaker, {
+      towardX: this.wrenContainer.x, lightFrom: "above", tint: BELL_BURST_COLOR,
+    });
   }
 
   private setBandSpeaker(speakerName: string | null): void {
@@ -4787,20 +4794,7 @@ export class SunkenBellScene extends Phaser.Scene {
       breathDy: -4,
       breathMs: 2300,
     });
-    addContainerWake(this, c, {
-      kind: "bubble",
-      intervalMs: 520,
-      spreadX: 30,
-      spreadY: 12,
-      offsetY: -86,
-      color: BELL_BURST_COLOR,
-      alpha: 0.23,
-      size: 3.3,
-      depth: 0.25,
-      driftX: 18,
-      driftY: -42,
-      durationMs: 980,
-    });
+    stageRealmFooting(this, c, this.wrenSprite, "water");
     return c;
   }
 
@@ -4827,6 +4821,7 @@ export class SunkenBellScene extends Phaser.Scene {
     // the old procedural body/head/staff silhouette.
     const sprite = this.add
       .image(OLIN_X, OLIN_PEW_Y + 2, "olin")
+      .setFlipX(true)
       .setOrigin(0.5, 1)
       .setDepth(2);
     sprite.setScale(OLIN_SPRITE_HEIGHT / sprite.height);

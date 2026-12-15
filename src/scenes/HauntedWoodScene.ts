@@ -6,6 +6,7 @@ import { rememberRealmFork, resolveRealmFork, resolveCompanionDecision, remember
 import { ChapterReading } from "../game/ui/chapterReading";
 import { reducedFlashes, reducedMotion } from "../game/presentation";
 import Phaser from "phaser";
+import { stageRealmFooting } from "../game/realmFooting";
 import { installSoundscape, type SceneSoundscape } from "../audio/soundscapes";
 import { woodSoundscapeMood } from "../audio/woodSoundscape";
 import { playChime } from "../audio/chime";
@@ -54,6 +55,7 @@ import {
   dismissCompanionCameo,
   addIdleBreath,
   addLocalGroundShadow,
+  addSoftLocalLight,
   addLivingLight,
   playActorAttention,
   playBodyContactCue,
@@ -76,6 +78,7 @@ import {
   playWrenAction,
   playWrenFocus,
   playWrenHurt,
+  listenToSpeaker,
   preloadWren,
 } from "../game/wren";
 import { ConsoleBand } from "../game/ui/consoleBand";
@@ -320,7 +323,7 @@ export class HauntedWoodScene extends Phaser.Scene {
     this.load.image("wood-flute-hollow", fluteHollowSprite);
     this.load.image("band-portrait-runa", runaPortrait);
     preloadSatchelIcons(this, this.store.get().satchel ?? []);
-    preloadWren(this);
+    preloadWren(this, { profile: true });
   }
 
   create(): void {
@@ -600,7 +603,6 @@ export class HauntedWoodScene extends Phaser.Scene {
       if (this.fork2Choice === "force" && step !== "fork2" && at < WOOD_STEPS.indexOf("sealed")) this.igniteGroveLightCue();
     }
     if (step === "path" || step === "inga") this.setAmbientMistFieldAlpha(0.2, 0);
-    if (at >= WOOD_STEPS.indexOf("ward")) this.ensureCompassDrawn();
     if (at >= WOOD_STEPS.indexOf("act2")) {
       this.setAmbientMistFieldAlpha(0.78, 0);
       if (at < WOOD_STEPS.indexOf("fork1")) this.startWoodMist();
@@ -1987,6 +1989,7 @@ export class HauntedWoodScene extends Phaser.Scene {
           },
           {
             word: "you are remembered.",
+            onLiveComplete: () => this.attendGhostKing(true),
             narrator: "The Ghost-King bows. For a moment, even the leaves are still.",
           },
         ],
@@ -2655,6 +2658,12 @@ export class HauntedWoodScene extends Phaser.Scene {
       case "east": return { x: 1580, y: 430 - slot * 70 };
       case "west": return { x: 240, y: WOOD_SIDE_GHOST_REST_Y - 92 + slot * 70 };
     }
+  }
+
+  update(): void {
+    if (!this.compassGlyphs.length) return;
+    const warding = !!this.wardPracticeTarget || this.ghosts.some(ghost => !ghost.isDefeated());
+    for (const mark of this.compassGlyphs) if (mark.visible !== warding) mark.setVisible(warding);
   }
 
   /** Draw the four punctuation glyphs at compass points around Wren on
@@ -3516,6 +3525,10 @@ export class HauntedWoodScene extends Phaser.Scene {
 
   private attendSpeaker(speakerName: string | null): void {
     this.setBandSpeaker(speakerName);
+    const speaker = speakerName === "Inga" ? this.ingaFigure
+      : speakerName === "Lost ghost" ? this.ingaFigure
+      : (speakerName === "Ghost-King" || this.checkpointStep === "bargain") ? this.ghostKingBody : null;
+    listenToSpeaker(this.wrenSprite, speaker?.scene ? speaker.getWorldTransformMatrix().tx : null);
     if (speakerName === "Inga" || speakerName === "Lost ghost") {
       this.attendInga();
     } else if (speakerName === "Ghost-King") {
@@ -3553,16 +3566,16 @@ export class HauntedWoodScene extends Phaser.Scene {
 
   private attendInga(): void {
     playActorAttention(this, this.ingaFigure, {
-      scale: 1.035,
+      towardX: this.wrenContainer.x, scale: 1.035,
       durationMs: 220,
     });
   }
 
-  private attendGhostKing(): void {
+  private attendGhostKing(bow = false): void {
     playActorAttention(this, this.ghostKingBody, {
-      scale: 1.025,
-      durationMs: 220,
-      tint: PALETTE_HEX.moss,
+      towardX: this.wrenContainer.x, bow,
+      lightFrom: "above", durationMs: bow ? 1050 : 440,
+      tint: bow ? 0xffefc0 : 0xdaf7da,
     });
   }
 
@@ -4006,20 +4019,7 @@ export class HauntedWoodScene extends Phaser.Scene {
       breathDy: -4,
       breathMs: 2300,
     });
-    addContainerWake(this, c, {
-      kind: "mist",
-      intervalMs: 560,
-      spreadX: 32,
-      spreadY: 10,
-      offsetY: -84,
-      color: 0xa7d8a2,
-      alpha: 0.13,
-      size: 4.4,
-      depth: 0.24,
-      driftX: 48,
-      driftY: -16,
-      durationMs: 1100,
-    });
+    stageRealmFooting(this, c, this.wrenSprite, "leaves");
     return c;
   }
 
@@ -4029,10 +4029,8 @@ export class HauntedWoodScene extends Phaser.Scene {
     const c = this.add.container(x, y);
     c.add(addLocalGroundShadow(this, 72, 16, { y: 34, alpha: 0.2 }));
 
-    const glow = this.add.graphics();
-    glow.fillStyle(0xfaf4e8, 0.12);
-    glow.fillEllipse(0, -4, 66, 96);
-    c.add(glow);
+    c.add(addSoftLocalLight(this, 152, 183, 0xffedd1, .15).setPosition(0, -4));
+    c.add(addSoftLocalLight(this, 58, 68, 0xffb767, .27).setPosition(23, -34));
 
     const sprite = this.add.image(0, -2, "wood-ghost");
     sprite
@@ -4111,6 +4109,7 @@ export class HauntedWoodScene extends Phaser.Scene {
     // midpoint (~gky+44) so it sits on the throne the same way the flat shape did.
     const sprite = this.add.image(gkx, gky + 44, "ghost-king");
     sprite.setScale(GHOST_KING_SPRITE_HEIGHT / sprite.height);
+    applySceneActorLighting(this, sprite);
     sprite.setAlpha(0);
     this.ghostKingBody = sprite;
 
@@ -4162,6 +4161,9 @@ export class HauntedWoodScene extends Phaser.Scene {
     mist.fillCircle(72, -5, 2.5);
     mist.fillCircle(-8, -12, 2);
     c.add(mist);
+    // Pale light caught on the seat and on the forest floor between roots.
+    c.add(addSoftLocalLight(this, 310, 59, 0xb6d092, .16).setPosition(-20, -6));
+    c.add(addSoftLocalLight(this, 184, 127, 0xbde9b2, .22).setPosition(-4, -101));
 
     addContainerWake(this, c, {
       kind: "mist",

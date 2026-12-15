@@ -6,6 +6,7 @@ import { ChapterReading } from "../game/ui/chapterReading";
 import { decorativeTween, reducedFlashes, reducedMotion } from "../game/presentation";
 import { applySceneActorLighting } from "../game/actorLighting";
 import Phaser from "phaser";
+import { stageRealmFooting } from "../game/realmFooting";
 import { installSoundscape, type SceneSoundscape } from "../audio/soundscapes";
 import { skySoundscapeMood } from "../audio/skySoundscape";
 import { playChime } from "../audio/chime";
@@ -54,6 +55,7 @@ import {
   fadeOutStagedSprite,
   addIdleBreath,
   addLocalGroundShadow,
+  addSoftLocalLight,
   addLivingLight,
   playBodyImpact,
   playBodyTypePulse,
@@ -80,6 +82,7 @@ import {
   playWrenAction,
   playWrenFocus,
   playWrenHurt,
+  listenToSpeaker,
   preloadWren,
 } from "../game/wren";
 import skyIslandBackdrop from "../../art/references/sky-island-clean.png";
@@ -125,6 +128,7 @@ const ETTA_CHOICE_WORD_LIFT = ETTA_SPRITE_HEIGHT - 120 + 84;
 const ETTA_BOOK_WORD_Y = 500;
 const ETTA_BOOK_WIDTH = 112;
 const ETTA_BOOK_CARRY_Y = -104;
+const ETTA_SHELF_REACH = 134;
 const SEALED_SCROLL_Y = 480;
 const ETTA_RESTING_ALPHA = 0.9;
 const LIGHTER_SPRITE_HEIGHT = 188;
@@ -412,7 +416,7 @@ export class SkyIslandScene extends Phaser.Scene {
     this.load.image("sky-companion-lantern-moth", lanternMothSprite);
     this.load.image("band-portrait-runa", runaPortrait);
     preloadSatchelIcons(this, this.store.get().satchel ?? []);
-    preloadWren(this, { carry: true });
+    preloadWren(this, { profile: true, carry: true, kneel: true });
   }
 
   create(): void {
@@ -818,17 +822,20 @@ export class SkyIslandScene extends Phaser.Scene {
     this.events.on(Phaser.Scenes.Events.UPDATE, this.updateEttaBookCarry, this);
   }
 
-  private updateEttaBookCarry(): void {
+  private updateEttaBookCarry(duringTransfer: boolean | number = false): void {
     const cue = this.ettaBookCue;
     const hands = this.ettaCarryHands;
-    if (!cue?.scene || !hands?.scene || !this.wrenSprite?.scene || this.ettaBookMoving) return;
+    if (!cue?.scene || !hands?.scene || !this.wrenSprite?.scene || (this.ettaBookMoving && duringTransfer !== true)) return;
     const transform = this.wrenSprite.getWorldTransformMatrix();
     const restingScale = 240 / this.wrenSprite.height;
     const support = transform.transformPoint(0, ETTA_BOOK_CARRY_Y / restingScale);
     // Keep the volume in world space for its word anchors and particles, while
     // following the same breathing/typing movement as the painted forearms.
-    cue.setPosition(support.x, support.y);
-    hands.setPosition(transform.tx, transform.ty).setScale(transform.a, transform.d);
+    const lean = Math.atan2(transform.b, transform.a);
+    cue.setPosition(support.x, support.y).setAngle(-3 + lean * 180 / Math.PI);
+    hands.setPosition(transform.tx, transform.ty)
+      .setScale(Math.hypot(transform.a, transform.b), Math.hypot(transform.c, transform.d))
+      .setRotation(lean);
   }
 
   private resumeEttaBook(): void {
@@ -838,6 +845,10 @@ export class SkyIslandScene extends Phaser.Scene {
       this.startEttaHelp(3); return;
     }
     this.restoreEttaBookPose(stage === "shelved" ? "shelved" : "carried");
+    if (stage === "shelved" && this.ettaBookShelf) {
+      this.wrenContainer.x = this.ettaBookShelf.x - ETTA_SHELF_REACH;
+      setWrenPose(this.wrenSprite, "listen");
+    }
     const place = (): void => {
       this.checkpoint("etta-book", { nextTemple: 3, stage: "place" });
       this.band.setObjective(`Type ${ETTA_CHAIN_2} to set the book safely on its shelf.`);
@@ -1258,7 +1269,7 @@ export class SkyIslandScene extends Phaser.Scene {
   private moveWrenTo(
     x: number,
     y: number,
-    opts: { durationMs?: number; ringWidth?: number; quiet?: boolean } = {},
+    opts: { durationMs?: number; ringWidth?: number; quiet?: boolean; onArrival?: () => void } = {},
   ): void {
     if (!this.wrenContainer?.scene) return;
     this.tweens.killTweensOf(this.wrenContainer);
@@ -1271,6 +1282,7 @@ export class SkyIslandScene extends Phaser.Scene {
       onComplete: () => {
         if (!this.wrenContainer?.scene) return;
         addIdleBreath(this, this.wrenContainer, { dy: -5, durationMs: 2200 });
+        opts.onArrival?.();
       },
     });
     if (opts.quiet) return;
@@ -1309,18 +1321,22 @@ export class SkyIslandScene extends Phaser.Scene {
   private drawPathLanternCue(): Phaser.GameObjects.Container {
     const c = this.add.container(this.scale.width / 2 + 22, SKY_LANTERN_CUE_Y).setDepth(-1).setAlpha(0);
     const cord = this.add.graphics();
-    cord.lineStyle(4.4, 0x2c241c, 0.72);
-    cord.lineBetween(0, -250, 0, -55);
-    cord.lineStyle(1.5, 0x9b7d57, 0.66);
-    cord.lineBetween(0, -250, 0, -55);
+    // The overhead wire is painted into the sky at (1011, 337). Tie
+    // the line just to the right of its existing distant brass lantern.
+    cord.lineStyle(4.1, 0x2c241c, 0.8);
+    cord.lineBetween(29, -303, 0, -55);
+    cord.lineStyle(1.5, 0x9b7d57, 0.68);
+    cord.lineBetween(28, -303, -1, -55);
+    for (let knot = 0; knot < 4; knot++) {
+      cord.lineStyle(2.4, knot % 2 ? 0x513825 : 0x7d5b3d, .9);
+      cord.lineBetween(24, -306 + 2 * knot, 34, -305 + 2 * knot);
+    }
     c.add(cord);
 
-    const glow = this.add.graphics();
-    glow.fillStyle(0xf5c842, 0.1);
-    glow.fillEllipse(0, -8, 136, 124);
-    glow.fillStyle(0xffe4a2, 0.08);
-    glow.fillEllipse(0, -7, 94, 100);
+    const glow = addSoftLocalLight(this, 218, 194, 0xffa436, .29).setPosition(0, 8);
+    const pool = addSoftLocalLight(this, 194, 34, 0xffb746, .3).setPosition(8, 92);
     c.add(glow);
+    c.add(pool);
 
     const paper = this.add.image(0, -55, "sky-traversal-lantern").setName("path-lantern-body");
     const bounds = SKY_PATH_PAINTINGS.lantern;
@@ -1330,6 +1346,12 @@ export class SkyIslandScene extends Phaser.Scene {
     paper.setAngle(reducedMotion(this) ? 0 : -1.2);
     applySceneActorLighting(this, paper);
     c.add(paper);
+    const follow = (): void => {
+      const offset = -Math.sin(paper.rotation) * 67;
+      glow.setPosition(offset, -55 + Math.cos(paper.rotation) * 67);
+      pool.setPosition(8 + offset, 92);
+    };
+    this.events.on(Phaser.Scenes.Events.POST_UPDATE, follow);
 
     decorativeTween(this, this.tweens.add({
       targets: glow,
@@ -1350,6 +1372,7 @@ export class SkyIslandScene extends Phaser.Scene {
       ease: "Sine.easeInOut",
     }));
     c.once(Phaser.GameObjects.Events.DESTROY, () => {
+      this.events.off(Phaser.Scenes.Events.POST_UPDATE, follow);
       this.tweens.killTweensOf(glow);
       this.tweens.killTweensOf(paper);
     });
@@ -1380,7 +1403,10 @@ export class SkyIslandScene extends Phaser.Scene {
       });
       return;
     }
-    if (completion) this.liftPathLanternAside();
+    if (completion) {
+      this.liftPathLanternAside();
+      playActorAttention(this, this.wrenSprite, { lightFrom: "right", scale: 1, tint: 0xffcf82, durationMs: 850 });
+    }
     const sourceOffset = this.pathCueSourceOffset();
     playBodyImpact(this, this.pathCue, {
       kind: "mote",
@@ -2321,7 +2347,13 @@ export class SkyIslandScene extends Phaser.Scene {
     const sprite = this.ettaSprite;
     if (!sprite) return;
     this.clearEttaWordAnchors();
+    const besideShelf = this.ettaBookShelf && this.wrenContainer.x === this.ettaBookShelf.x - ETTA_SHELF_REACH;
     this.clearEttaBookCue(true);
+    if (besideShelf) {
+      setWrenPose(this.wrenSprite, "front");
+      if (reducedMotion(this)) this.wrenContainer.x = SKY_WREN_STAGE_X;
+      else this.moveWrenTo(SKY_WREN_STAGE_X, SKY_WREN_STAGE_Y, { durationMs: 440, quiet: true });
+    }
     this.ettaSprite = null;
     fadeOutStagedSprite(this, sprite, {
       durationMs: 620,
@@ -2341,7 +2373,9 @@ export class SkyIslandScene extends Phaser.Scene {
     }
 
     const shelf = this.add.container(1260, 826).setDepth(42).setAlpha(0);
-    shelf.add(addLocalGroundShadow(this, 218, 24, { y: 5, alpha: 0.2 }));
+    shelf.add(addLocalGroundShadow(this, 301, 26, { x: 37, y: 2, alpha: .33 }));
+    shelf.add(addLocalGroundShadow(this, 42, 15, { x: -104, y: -4, alpha: .37 }));
+    shelf.add(addLocalGroundShadow(this, 42, 15, { x: 109, y: 5, alpha: .37 }));
     const rack = this.add.image(0, 0, "etta-shelf").setOrigin(0.5, 0.885);
     rack.setDisplaySize(260, 260 * rack.height / rack.width);
     applySceneActorLighting(this, rack);
@@ -2365,19 +2399,34 @@ export class SkyIslandScene extends Phaser.Scene {
     const cue = this.ettaBookCue;
     if (!cue?.scene) { this.ettaBookMoving = false; onDone(); return; }
     this.ettaBookMoving = true;
-    this.setEttaCarryPose(false);
+    const lifting = state === "carried";
+    const wren = this.wrenContainer;
+    const startX = wren.x;
+    const bookX = cue.x;
+    const shelfX = this.ettaBookShelf?.x ?? 1260;
+    const destination = lifting ? SKY_WREN_STAGE_X : shelfX - ETTA_SHELF_REACH;
+    if (lifting && !reducedMotion(this)) {
+      // A quick typist can finish before the approach has settled.
+      this.tweens.killTweensOf(wren);
+      setWrenPose(this.wrenSprite, "duck", true);
+    }
     this.tweens.killTweensOf(cue);
     cue.setDepth(61).setAlpha(1);
     this.ettaBookShelf?.setAlpha(1);
     this.ettaBookGroundShadow?.setAlpha(0);
     const shelf = this.ettaBookShelf;
-    const end = state === "carried"
-      ? { x: this.wrenContainer.x, y: this.wrenContainer.y + ETTA_BOOK_CARRY_Y, angle: -3 }
-      : { x: shelf?.x ?? 1260, y: (shelf?.y ?? 826) - 94, angle: 0 };
+    const startY = cue.y;
+    const carryY = wren.y + ETTA_BOOK_CARRY_Y;
+    const end = lifting
+      ? { x: destination, y: carryY, angle: -3 }
+      : { x: shelfX, y: (shelf?.y ?? SKY_WREN_STAGE_Y) - 94, angle: 0 };
     const finish = (): void => {
       // Leaving or restarting the scene invalidates an unfinished prop action.
       if (this.ettaBookCue !== cue || !cue.scene) return;
+      wren.x = destination;
       this.restoreEttaBookPose(state);
+      if (!lifting) setWrenPose(this.wrenSprite, "listen");
+      if (lifting && !reducedMotion(this)) addIdleBreath(this, wren, { dy: -5, durationMs: 2200 });
       onDone();
     };
     if (reducedMotion(this)) {
@@ -2385,7 +2434,33 @@ export class SkyIslandScene extends Phaser.Scene {
       finish();
       return;
     }
-    this.tweens.add({ targets: cue, ...end, duration: 520, ease: "Sine.easeInOut", onComplete: finish });
+    // Only the short reach from the floor and onto the shelf leaves the
+    // two-handed grip. Travel in between carries the cover and fingers as one.
+    const ease = (t: number) => .5 - .5 * Math.cos(Math.PI * Math.max(0, Math.min(1, t)));
+    this.tweens.add({ targets: cue, angle: end.angle, duration: 520, ease: "Sine.easeInOut",
+      onUpdate: tween => {
+        if (this.ettaBookCue !== cue || !cue.scene) return;
+        const t = tween.progress;
+        if (lifting && t < .44) {
+          const u = ease(t / .44);
+          cue.setPosition(bookX + (startX - bookX) * u, startY + (carryY - startY) * u);
+          return;
+        }
+        const slide = lifting ? ease((t - .44) / .56) : ease(t / .63);
+        wren.x = startX + (destination - startX) * slide;
+        if (lifting || t < .63) {
+          if (!this.ettaCarryHands) this.setEttaCarryPose(true);
+          this.updateEttaBookCarry(true);
+          return;
+        }
+        if (this.ettaCarryHands) {
+          this.setEttaCarryPose(false);
+          setWrenPose(this.wrenSprite, "listen");
+        }
+        const u = ease((t - .63) / .37);
+        cue.setPosition(destination + ETTA_SHELF_REACH * u, carryY + (end.y - carryY) * u - 18 * Math.sin(Math.PI * u));
+      },
+      onComplete: finish });
   }
 
   private pulseEttaBookCue(complete = false): void {
@@ -2399,10 +2474,10 @@ export class SkyIslandScene extends Phaser.Scene {
       ringRadius: complete ? 48 : 30,
       count: complete ? 10 : 6,
     });
-    playActorAttention(this, cue, {
-      tint: PALETTE_HEX.brass,
-      scale: complete ? 1.03 : 1.018,
-      durationMs: complete ? 220 : 160,
+    // The cover and fingers keep one scale throughout the handoff.
+    playActorAttention(this, this.ettaSprite, {
+      towardX: this.wrenContainer.x, tint: 0xffedc9, lightFrom: "left",
+      durationMs: complete ? 550 : 360,
     });
   }
 
@@ -3802,25 +3877,13 @@ export class SkyIslandScene extends Phaser.Scene {
 
   private attendSpeaker(speakerName: string | null): void {
     this.setBandSpeaker(speakerName);
-    if (speakerName === "Etta") {
-      playActorAttention(this, this.ettaSprite, {
-        tint: PALETTE_HEX.brass,
-        scale: 1.03,
-        durationMs: 220,
-      });
-    } else if (speakerName === "Scholar-Spirit") {
-      playActorAttention(this, this.bossContainer, {
-        tint: PALETTE_HEX.brass,
-        scale: 1.02,
-        durationMs: 220,
-      });
-    } else if (speakerName === "Lantern-Lighter") {
-      playActorAttention(this, this.lighterSprite, {
-        tint: PALETTE_HEX.brass,
-        scale: 1.025,
-        durationMs: 220,
-      });
-    }
+    const speaker = speakerName === "Etta" ? this.ettaSprite
+      : speakerName === "Scholar-Spirit" ? this.bossContainer
+      : speakerName === "Lantern-Lighter" ? this.lighterSprite : null;
+    listenToSpeaker(this.wrenSprite, speaker?.scene ? speaker.getWorldTransformMatrix().tx : null);
+    if (speaker?.scene) playActorAttention(this, speaker, {
+      towardX: this.wrenContainer.x, lightFrom: "left", tint: PALETTE_HEX.brass,
+    });
   }
 
   private setBandSpeaker(speakerName: string | null): void {
@@ -4198,6 +4261,14 @@ export class SkyIslandScene extends Phaser.Scene {
           body.y - 26,
           { color: PALETTE_HEX.brass, depth: 58 },
         );
+        if (opts.word === ETTA_CHAIN_1 && !reducedMotion(this)) {
+          this.moveWrenTo(body.x + 78, SKY_WREN_STAGE_Y, {
+            durationMs: 320, quiet: true,
+            onArrival: () => {
+              if (this.ettaBookCue === body && !this.ettaBookMoving) setWrenPose(this.wrenSprite, "duck", true);
+            },
+          });
+        }
         this.pulseEttaBookCue(false);
         onClaim?.(mods);
       },
@@ -4927,20 +4998,7 @@ export class SkyIslandScene extends Phaser.Scene {
       breathDy: -5,
       breathMs: 2200,
     });
-    addContainerWake(this, c, {
-      kind: "mote",
-      intervalMs: 620,
-      spreadX: 30,
-      spreadY: 12,
-      offsetY: -90,
-      color: 0xf2cc65,
-      alpha: 0.18,
-      size: 2.8,
-      depth: 0.28,
-      driftX: 34,
-      driftY: -34,
-      durationMs: 920,
-    });
+    stageRealmFooting(this, c, this.wrenSprite, "stone");
     return c;
   }
 

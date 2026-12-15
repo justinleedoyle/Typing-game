@@ -15,8 +15,10 @@ interface WrenHelpers {
   preloadWren(scene: unknown, opts?: { carry?: boolean }): void;
   makeWrenCarryHands(scene: unknown, sprite: unknown): GripContainer;
   attachWrenHeldProp(scene: unknown, owner: unknown, sprite: unknown, prop: unknown, point: { x: number; y: number }): void;
+  beginWrenStride(image: Image, left: boolean, swimming: boolean): (() => void) | undefined;
+  listenToSpeaker(image: Image, worldX: number | null): void;
   bobWrenSprite(image: Image): void;
-  playWrenFocus(image: Image): void;
+  playWrenFocus(image: Image, opts?: {faceLeft: boolean}): void;
   playWrenAction(image: Image): void;
   setWrenPose(image: Image, pose: string, faceLeft?: boolean): void;
   playWrenHurt(image: Image, options: { faceLeft?: boolean; onComplete: () => void }): void;
@@ -24,7 +26,7 @@ interface WrenHelpers {
 }
 const exports = {} as WrenHelpers;
 new Function("exports", "require", code)(exports, (name: string) =>
-  name.endsWith("actorLighting") ? actorLighting : name === "phaser"
+  name.endsWith("presentation") ? { reducedMotion, reducedFlashes } : name.endsWith("actorLighting") ? actorLighting : name === "phaser"
     ? { default: { Scenes: { Events: { POST_UPDATE: "postupdate", SHUTDOWN: "shutdown" } },
       GameObjects: { Events: { DESTROY: "destroy" } } } } : { default: "inert-image-asset" });
 
@@ -35,7 +37,7 @@ function fixture(sceneKey = "ClockworkForgeScene", reduced = false) {
   const timers: Timer[] = [];
   const data = new Map<string, unknown>();
   const scene = {
-    sys: { settings: { key: sceneKey } },
+    sys: { settings: { key: sceneKey } }, textures: { exists: () => true },
     data: { set(key: string, value: unknown) { data.set(key, value); }, get: (key: string) => data.get(key) },
     tweens: {
       killTweensOf(image: Image) {
@@ -65,6 +67,7 @@ class Image {
   height = 100;
   x = 0;
   y = 0;
+  rotation = 0;
   scaleX = -2.4;
   scaleY = 2.4;
   alpha = 0.83;
@@ -95,7 +98,7 @@ class Image {
 }
 
 const resting = (image: Image) => ({ key: image.texture.key, x: image.x, y: image.y,
-  scaleX: image.scaleX, scaleY: image.scaleY, alpha: image.alpha, originX: image.originX, originY: image.originY });
+  rotation: image.rotation, scaleX: image.scaleX, scaleY: image.scaleY, alpha: image.alpha, originX: image.originX, originY: image.originY });
 
 await suite("Wren reactions: damage restores painted scene light after its feedback", () => {
   for (const key of ["ClockworkForgeScene", "SunkenBellScene", "HauntedWoodScene", "SkyIslandScene"]) for (const reduced of [false, true]) {
@@ -105,7 +108,8 @@ await suite("Wren reactions: damage restores painted scene light after its feedb
     assertEqual([reducedMotion(scene as never), reducedFlashes(scene as never)], [reduced, reduced], "both actual comfort preferences are bound before lighting");
     assert(expected.length === 4, "world figures carry corner light from the scene");
     exports.playWrenHurt(image, { onComplete() {} });
-    assert(image.tinted && image.cornerLight.every(color => color === 0x8a3a2a), "the actual hurt fill temporarily replaces all ambient corners");
+    assert(!image.tintFill && new Set(image.cornerLight).size === 4 && image.cornerLight.some((c, i) => c !== expected[i]),
+      "the hurt pose keeps the painting under directional ember light");
     timers.at(-1)!.callback();
     assertEqual(image.cornerLight, expected, "hurt completion cannot leave an unlit white cutout in either comfort setting");
     assertEqual(resting(image), initial, "ambient restoration preserves the original painted feet, scale and facing");
@@ -125,15 +129,15 @@ await suite("Sky scene light: turning and interrupted reactions keep the sunset 
     image.y -= 2;
     exports.flashWrenMiss(image);
     exports.setWrenPose(image, "front", false);
-    assert(image.tintFill, "a pose change does not end the existing typo fill early");
+    assert(!image.tintFill && image.cornerLight.some((c, i) => c !== rightFacing[i]), "typo light survives a pose change without flattening the figure");
     timers.at(-1)!.callback();
     assertEqual(image.cornerLight, rightFacing, "typo completion restores the current facing, rather than its old pose");
     exports.playWrenFocus(image);
     exports.bobWrenSprite(image);
-    finish();
+    if (!reduced) finish();
     assertEqual(image.cornerLight, rightFacing, "interrupting and restoring focus retains the resting light");
     exports.playWrenHurt(image, { faceLeft: true, onComplete() {} });
-    assert(image.tintFill, "hurt keeps ownership of the fill during its normal hold");
+    assert(!image.tintFill && image.cornerLight.some((c, i) => c !== rightFacing[i]), "hurt retains texture detail through the hold");
     timers.at(-1)!.callback();
     assertEqual(image.cornerLight, rightFacing, "hurt restores the original facing before choosing its ambient corners");
   }
@@ -335,7 +339,7 @@ class GripContainer extends EventEmitter {
 function gripFixture() {
   const active: any[] = [];
   const timers: { callback: () => void; remove: () => void }[] = [];
-  const scene: any = { sys: { settings: { key: "SkyIslandScene" } }, events: new EventEmitter(),
+  const scene: any = { sys: { settings: { key: "SkyIslandScene" } }, data: { get: () => undefined }, textures: { exists: () => true }, events: new EventEmitter(),
     tweens: { killTweensOf: () => { active.length = 0; }, add: (t: any) => active.push(t) },
     time: { delayedCall: (_delay: number, callback: () => void) => { const timer = { callback, remove() {} }; timers.push(timer); return timer; } },
     add: { image: () => new GripImage(scene), container: () => new GripContainer(scene) } };
@@ -373,12 +377,15 @@ await suite("Wren hand lighting: held fingers match body source positions throug
   ], "small finger crops use the full body's source-image positions");
   expectFingers();
   f.sprite.scaleX *= -1; f.update(); expectFingers();
+  const ambient = hand.tintTopLeft;
   exports.flashWrenMiss(f.sprite as never);
-  assert(hand.tintFill && corners(hand).every(color => color === 0x8a3a2a), "the original miss fill reaches fingers synchronously");
+  assert(!hand.tintFill && hand.tintTopLeft !== ambient && new Set(corners(hand)).size > 1,
+    "the original miss color reaches fingers synchronously and retains painted detail");
   f.timers.at(-1)!.callback(); expectFingers();
   assert(!hand.tintFill, "miss completion restores painted fingers with the body");
   exports.playWrenHurt(f.sprite as never, { onComplete() {} });
-  assert(hand.tintFill, "hurt does not leave a normal-color hand over a red body");
+  assert(!hand.tintFill && hand.tintTopLeft !== ambient && f.sprite.texture.key === "wren-front",
+    "hurt preserves the supported grip and its directional highlights");
   f.timers.at(-1)!.callback(); expectFingers();
   f.prop.destroy();
   const released = corners(hand); exports.flashWrenMiss(f.sprite as never);
@@ -393,8 +400,10 @@ await suite("Wren carrying light: both palm crops share the body gradient withou
   assertEqual([left.tintTopLeft, right.tintTopLeft], [skyPlanePoint(f.sprite, .318, .493), skyPlanePoint(f.sprite, .529, .493)],
     "each painted palm starts at its own original source position");
   assertEqual(f.scene.events.listenerCount("postupdate"), 0, "carrying light uses existing reaction updates instead of another frame listener");
+  const ambient = [left.tintTopLeft, right.tintTopLeft];
   exports.flashWrenMiss(f.sprite as never);
-  assert(left.tintFill && right.tintFill, "both crops share an active fill immediately");
+  assert(!left.tintFill && !right.tintFill && left.tintTopLeft !== ambient[0] && right.tintTopLeft !== ambient[1],
+    "both crops share a detail-preserving reaction immediately");
   f.timers.at(-1)!.callback();
   assert(!left.tintFill && !right.tintFill, "both palms return to their original painted light after the flash");
   const before = corners(left); hands.destroy();
@@ -452,8 +461,8 @@ await suite("Wren received props: typing preserves the receiving palm until the 
   f.prop.destroy();
   exports.playWrenFocus(f.sprite as never);
   assertEqual(f.sprite.texture.key, "wren-front", "releasing one item cannot release another item's palm");
-  other.destroy(); exports.playWrenFocus(f.sprite as never);
-  assertEqual(f.sprite.texture.key, "wren-walk", "ordinary feedback returns after the last received item is stowed");
+  other.destroy(); exports.playWrenFocus(f.sprite as never, { faceLeft: true });
+  assertEqual(f.sprite.texture.key, "wren-profile", "turning towards another character returns after the last received item is stowed");
 });
 
 await suite("Wren received props: repeat attachment, destruction and scene shutdown remove every extra layer and update listener", () => {
@@ -476,4 +485,59 @@ await suite("Wren received props: repeat attachment, destruction and scene shutd
   assert(!hand.scene, "chapter shutdown releases its remaining cropped hand");
   assertEqual([f.scene.events.listenerCount("postupdate"), next.listenerCount("destroy")], [0, 0], "no old scene tick or stale prop callback survives restart");
   next.destroy();
+});
+
+await suite("Wren turns: only the current speaker owns the gaze and it never replaces the carry or crouch", () => {
+  for (const reduced of [false, true]) {
+    const f = fixture("SkyIslandScene", reduced);
+    const actor = Object.assign(f.image, { getWorldTransformMatrix: () => ({ a: f.image.scaleX, tx: 960 }) });
+    exports.listenToSpeaker(actor, 520);
+    assertEqual([actor.texture.key, actor.scaleX < 0], ["wren-profile", true], "Wren looks to Etta on the left");
+    exports.listenToSpeaker(actor, 1480);
+    assert(actor.scaleX > 0, "the next speaker draws Wren's gaze across the stage");
+    exports.listenToSpeaker(actor, null);
+    assertEqual(actor.texture.key, "wren-front", "the conversation releases Wren");
+    exports.setWrenPose(actor, "listen");
+    exports.listenToSpeaker(actor, null);
+    assertEqual(actor.texture.key, "wren-profile", "a narrator caption cannot cancel the shelf pose");
+    for (const pose of ["carry", "duck"]) {
+      exports.setWrenPose(actor, pose, true);
+      const key = actor.texture.key;
+      exports.listenToSpeaker(actor, 1480);
+      assert(!exports.beginWrenStride(actor, false, false), "contact effects do not cancel a planted action");
+      assertEqual([actor.texture.key, actor.scaleX < 0, actor.scaleY * actor.height],
+        [key, true, pose === "carry" ? 240 : 156], "the active pose retains its size and facing");
+    }
+    if (reduced) assert(!f.active.length, "reduced motion turns without animated flourishes");
+  }
+});
+
+await suite("Wren travel: a hit during a step cannot strand a walk, and late steps cannot clear a new pose", () => {
+  const f = fixture();
+  exports.setWrenPose(f.image, "front");
+  const end = exports.beginWrenStride(f.image, true, false);
+  assertEqual(f.image.texture.key, "wren-walk", "a walk is visible on land");
+  exports.playWrenHurt(f.image, { onComplete() {} });
+  end?.();
+  f.timers.at(-1)!.callback();
+  assertEqual([f.image.texture.key, f.image.scaleX > 0], ["wren-front", true], "a hit returns to the actual resting pose");
+  const swim = exports.beginWrenStride(f.image, true, true);
+  assertEqual(f.image.texture.key, "wren-profile", "swimming avoids the boots-on-ground pose");
+  exports.setWrenPose(f.image, "carry");
+  swim?.();
+  assertEqual(f.image.texture.key, "wren-carry", "a superseded movement cannot dismiss a held item");
+});
+
+await suite("Painted light: old releases cannot steal a new glint or restore yesterday's direction", () => {
+  const { image, scene } = fixture("SkyIslandScene");
+  actorLighting.applySceneActorLighting(scene as never, image);
+  const [a, b, c, d] = image.cornerLight;
+  const first = actorLighting.catchActorLight(image, 0xc2b691, "above", .45);
+  const second = actorLighting.catchActorLight(image, 0xff9077, "right", .5);
+  const highlight = [...image.cornerLight];
+  first();
+  assertEqual(image.cornerLight, highlight, "ending an old reaction preserves the current light");
+  image.scaleX *= -1;
+  second();
+  assertEqual(image.cornerLight, [b, a, d, c], "light returns to its original world direction");
 });

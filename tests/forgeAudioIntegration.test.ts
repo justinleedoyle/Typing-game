@@ -17,7 +17,7 @@ const constants = source.statements.filter(ts.isVariableStatement).map(statement
 const code = ts.transpileModule(`${constants}\nclass Forge { ${names.map(name => owner.members.find(member => member.name?.getText(source) === name)!.getText(source)).join("\n")} }`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
 const noop = () => {};
 const globals = { forgeSoundscapeMood, forgePassageIndex, rememberRealmFork, resolveRealmFork,
-  playWrenAction: noop, playWrenFocus: noop, playBodyImpact: noop, playActorAttention: noop,
+  setWrenPose: (sprite: any, pose: string) => { sprite.pose = pose; }, playWrenAction: noop, playWrenFocus: noop, playBodyImpact: noop, playActorAttention: noop,
   playPortalArrivalWake: noop, reducedFlashes: () => false, PALETTE_HEX: { brass: 0xc6a267, ember: 0xe9a965 } };
 const Forge = new Function(...Object.keys(globals), `${code}; return Forge;`)(...Object.values(globals));
 const targetSource = ts.createSourceFile("wordTarget.ts", readFileSync(new URL("../src/game/wordTarget.ts", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true);
@@ -43,7 +43,7 @@ function fixture(saved?: SaveState["checkpoint"], first: "forn" | "cabal" | null
     scale: { width: 1920, height: 1080 }, wrenContainer: { x: 960, y: 820 }, wrenSprite: {}, activeTargets: [],
     band: { setObjective: noop }, setNarrator: noop,
     catwalkCueX: () => 600, catwalkWordPosition: () => ({ x: 600, y: 330 }), catwalkWrenX: () => 700,
-    showCatwalkCue: noop, walkWrenAlongCatwalk: noop, pulseCatwalkCue: noop, releaseCatwalkCueWordAnchor: noop,
+    resetWrenToFront: noop, showCatwalkCue: noop, walkWrenAlongCatwalk: noop, pulseCatwalkCue: noop, releaseCatwalkCueWordAnchor: noop,
     attachCatwalkCueWordAnchor: noop, clearPeacefulGuards: noop,
     dismissForgeChoiceCue: noop, hideApprenticeSprite: noop, hideFornSprite: noop, approachForgeWork: noop,
     dismissBellowsWorkstation: noop, showApprenticeSprite: noop, pulseForgeChoiceCue: noop,

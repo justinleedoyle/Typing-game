@@ -31,7 +31,7 @@ export class WinterFoxCareStage {
   private readonly kneeling: Phaser.GameObjects.Image;
   private readonly footprints: Phaser.GameObjects.Graphics;
   private readonly warmth: Phaser.GameObjects.Container;
-  private readonly wrenStart: { x: number; y: number; visible: boolean };
+  private readonly wrenStart: { x: number; y: number; visible: boolean; alpha: number };
   private generation = 0;
   private ended = false;
   private readonly onShutdown = (): void => this.destroy();
@@ -42,7 +42,7 @@ export class WinterFoxCareStage {
     fox: Phaser.GameObjects.Container;
   }) {
     const { wren } = actors;
-    this.wrenStart = { x: wren.x, y: wren.y, visible: wren.visible };
+    this.wrenStart = { x: wren.x, y: wren.y, visible: wren.visible, alpha: wren.alpha };
     this.owner = scene.add.container(wren.x, wren.y).setDepth(61).setVisible(false);
     this.owner.add(addLocalGroundShadow(scene, 164, 22, { x: -14, y: 3, alpha: 0.24 }));
     this.kneeling = scene.add.image(0, 0, "wren-kneel-right").setOrigin(0.5, 1);
@@ -50,12 +50,14 @@ export class WinterFoxCareStage {
     applySceneActorLighting(scene, this.kneeling);
     this.owner.add(this.kneeling);
     this.footprints = scene.add.graphics().setDepth(42);
-    this.warmth = scene.add.container(0, 0).setDepth(60).setVisible(false);
+    this.warmth = scene.add.container(0, 0).setDepth(62).setVisible(false);
     // The warm point belongs to the open palm; its illumination reaches the
     // snow below rather than floating as a disconnected interface effect.
-    this.warmth.add(addSoftLocalLight(scene, 46, 42, 0xffd58a, 0.42));
-    this.warmth.add(scene.add.graphics().fillStyle(0xffe6b0, 0.95).fillCircle(0, 0, 3));
-    this.warmth.add(addSoftLocalLight(scene, 170, 24, 0xf4c779, 0.15).setPosition(12, 52));
+    this.warmth.add(addSoftLocalLight(scene, 64, 56, 0xffbc64, 0.62));
+    this.warmth.add(scene.add.graphics().fillStyle(0xffefb7, 0.98).fillCircle(1, -5, 4.5));
+    this.warmth.add(addSoftLocalLight(scene, 170, 24, 0xf4c779, 0.29).setPosition(12, 52));
+    this.warmth.add(addSoftLocalLight(scene, 24, 26, 0xffd27a, 0.84).setPosition(1, -5));
+    this.warmth.add(addSoftLocalLight(scene, 134, 88, 0xffb457, 0.14).setPosition(24, -6));
     scene.events.once("shutdown", this.onShutdown);
   }
 
@@ -76,15 +78,21 @@ export class WinterFoxCareStage {
     actors.fox.setAlpha(1).setVisible(true).setScale(1);
     this.owner.setPosition(x, this.wrenStart.y).setScale(1);
     this.warmth.setPosition(x + 93.5, this.wrenStart.y - 54.7).setVisible(approach === "light");
-    this.kneeling.setTint(approach === "light" ? 0xe9e0c3 : 0xd7e5ee,
-      0xc8dae8, 0xc9d7df, 0xbdcddc);
+    if (approach === "light") this.kneeling.setTint(0xd7e5ee, 0xffebca, 0xc9d7df, 0xffdfaf);
+    else applySceneActorLighting(scene, this.kneeling);
     this.footprints.clear();
-    for (let index = 0; index < 3; index++) {
-      const along = this.wrenStart.x + (x - this.wrenStart.x) * ((index + 1) / 4);
-      this.footprints.fillStyle(0x7e99ac, 0.21).fillEllipse(along, this.wrenStart.y + (index % 2 ? 5 : -3), 14, 5);
-    }
+    const steps = Math.max(1, Math.round(Math.abs(x - this.wrenStart.x) / 47));
+    let step = 0;
+    const tracks = (travel: number): void => {
+      while (step < steps && travel >= (step + .5) / steps) {
+        const along = this.wrenStart.x + (x - this.wrenStart.x) * (step / steps);
+        this.footprints.fillStyle(0x7e99ac, 0.28).fillEllipse(along, this.wrenStart.y + (step % 2 ? 5 : -3), 18, 6);
+        step++;
+      }
+    };
     const finish = (): void => {
       if (this.ended || token !== this.generation) return;
+      tracks(1);
       this.owner.setVisible(true).setAlpha(1);
       this.warmth.setVisible(approach === "light").setAlpha(1);
       actors.wren.setVisible(false);
@@ -95,17 +103,30 @@ export class WinterFoxCareStage {
     this.owner.setVisible(false);
     this.warmth.setVisible(false);
     setWrenPose(actors.sprite, "walk", approach === "space");
-    scene.tweens.add({ targets: actors.wren, x, duration: 440, ease: "Sine.easeInOut", onComplete: () => {
-      if (this.ended || token !== this.generation) return;
-      actors.wren.setVisible(false);
-      this.owner.setVisible(true).setAlpha(0);
-      this.warmth.setVisible(approach === "light").setAlpha(0);
-      scene.tweens.add({ targets: [this.owner, this.warmth], alpha: 1, duration: 240 });
-      // The fox closes the remaining distance herself; Wren does not pull or
-      // touch an injured animal. Both approaches leave her room to withdraw.
-      scene.tweens.add({ targets: actors.fox, x: foxX, y: this.wrenStart.y,
-        duration: 640, ease: "Sine.easeInOut", onComplete: finish });
-    } });
+    scene.tweens.add({ targets: actors.wren, x, duration: 440, ease: "Sine.easeInOut",
+      onUpdate: () => {
+        if (!this.ended && token === this.generation) tracks((actors.wren.x - this.wrenStart.x) / (x - this.wrenStart.x || 1));
+      },
+      onComplete: () => {
+        if (this.ended || token !== this.generation) return;
+        tracks(1);
+        this.owner.setVisible(true).setAlpha(0);
+        scene.tweens.add({ targets: actors.wren, alpha: 0, duration: 170, onComplete: () => {
+          if (!this.ended && token === this.generation) actors.wren.setVisible(false).setAlpha(this.wrenStart.alpha);
+        } });
+        this.warmth.setVisible(approach === "light").setAlpha(0);
+        scene.tweens.add({ targets: this.owner, alpha: 1, duration: 145, ease: "Sine.easeOut" });
+        scene.tweens.add({ targets: this.warmth, alpha: 1, duration: 240 });
+        if (approach === "light") {
+          this.warmth.setScale(.78);
+          scene.tweens.add({ targets: this.warmth, scale: 1, duration: 630, ease: "Sine.easeOut" });
+        }
+        // The fox closes the remaining distance herself; Wren does not pull or
+        // touch an injured animal. Both approaches leave her room to withdraw.
+        scene.tweens.add({ targets: actors.fox, x: foxX, y: this.wrenStart.y,
+          duration: 640, ease: "Sine.easeInOut", onComplete: finish });
+      },
+    });
   }
 
   destroy(): void {
@@ -118,7 +139,7 @@ export class WinterFoxCareStage {
     this.warmth.destroy();
     this.footprints.destroy();
     if (this.actors.wren.scene) {
-      this.actors.wren.setPosition(this.wrenStart.x, this.wrenStart.y).setVisible(this.wrenStart.visible);
+      this.actors.wren.setPosition(this.wrenStart.x, this.wrenStart.y).setVisible(this.wrenStart.visible).setAlpha(this.wrenStart.alpha);
       setWrenPose(this.actors.sprite, "front");
     }
   }

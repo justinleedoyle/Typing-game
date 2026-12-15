@@ -37,6 +37,7 @@ await import("./winterFoxStage.test.ts");
 await import("./winterReturnRoute.test.ts");
 await import("./winterRetry.test.ts");
 await import("./wrenReactions.test.ts");
+await import("./realmFooting.test.ts");
 await import("./finaleFacets.test.ts");
 await import("./saveState.test.ts");
 await import("./desktopFileStorage.test.ts");

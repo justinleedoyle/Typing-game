@@ -51,7 +51,7 @@ function prop(x = 0, y = 0): any {
     setTexture(key:string) { this.texture={key};return this; }, setOrigin() {return this;}, setName(name:string) {this.name=name;return this;},
     setDisplaySize(width:number,height:number) {this.displayWidth=width;this.displayHeight=height;return this;},
     add(child:any) {this.children.push(...(Array.isArray(child)?child:[child]));return this;},
-    setAngle(n: number) { this.angle = n; return this; }, setActive(active:boolean) {this.active=active;return this;}, setDepth() { return this; }, setVisible() { return this; }, setTint() { return this; },
+    setRotation(n: number) { this.rotation = n; return this; }, setAngle(n: number) { this.angle = n; return this; }, setActive(active:boolean) {this.active=active;return this;}, setDepth() { return this; }, setVisible() { return this; }, setTint() { return this; },
     getAt() { return prop(); }, getByName() { return this.paper ??= prop(); }, once: noop, destroy() { this.scene = false; } };
 }
 function fixture(initial?: SaveState, reduced = false) {
@@ -61,7 +61,7 @@ function fixture(initial?: SaveState, reduced = false) {
   const scene = new Sky(), stats = new SessionStats();
   const updateListeners: Array<{fn:Function, context:any}> = [], carryHandBuilds:any[] = [], images:any[] = [];
   const sprite=prop();sprite.texture={key:"wren-front"};sprite.setScale(.24);
-  sprite.getWorldTransformMatrix=()=>({tx:scene.wrenContainer.x+sprite.x,ty:scene.wrenContainer.y+sprite.y,a:sprite.scaleX,d:sprite.scaleY,
+  sprite.getWorldTransformMatrix=()=>({tx:scene.wrenContainer.x+sprite.x,ty:scene.wrenContainer.y+sprite.y,a:sprite.scaleX,b:0,c:0,d:sprite.scaleY,
     transformPoint(x:number,y:number){return {x:this.tx+x*this.a,y:this.ty+y*this.d};}});
   const targets: any[] = [], gates: Array<() => void> = [], timers: Array<{ delay: number; callback: () => void }> = [], captions: string[] = [], tweens: any[] = [], entered: string[] = [];
   Object.assign(scene, {
@@ -313,6 +313,7 @@ await suite("Sky book: interrupted transfers settle the one book before the held
       assertEqual(resumed.scene.ettaBookMoving, false, "restored input is not held by a stale transfer");
       if (stage === "place") assertEqual(resumed.targets.at(-1).word, "place it gently", "completed lift never repeats");
       if (stage === "shelved") {
+        assertEqual([resumed.scene.wrenContainer.x, resumed.scene.wrenSprite.texture.key], [1126, "wren-listen"], "the restored gaze and stance match the shelf handoff");
         assertEqual(resumed.store.get().almanacLore, ["scholar-ettas-last-volume"], "restored final placement earns the original lore exactly once");
         const twice = await resumed.reload(); twice.scene.resumeSky();
         assertEqual(twice.store.get().almanacLore, ["scholar-ettas-last-volume"], "repeated reward reading cannot duplicate lore");
@@ -529,7 +530,7 @@ await suite("Sky carrying: one bounded volume follows the painted carrying pose 
     assert(shelfEntrance.cancelled,"restoration cancels the shelf entrance before it can later overwrite the settled pose");
     f.scene.setEttaCarryPose(true);
     assertEqual([f.carryHandBuilds.length,f.updateListeners.length],[1,1],"repeated restoration reuses one foreground grip and one update handler");
-    f.scene.wrenSprite.getWorldTransformMatrix=()=>({tx:1008,ty:803,a:.27,d:.21,transformPoint(x:number,y:number){return {x:this.tx+x*this.a,y:this.ty+y*this.d};}});
+    f.scene.wrenSprite.getWorldTransformMatrix=()=>({tx:1008,ty:803,a:.27,b:0,c:0,d:.21,transformPoint(x:number,y:number){return {x:this.tx+x*this.a,y:this.ty+y*this.d};}});
     f.updateListeners[0].fn.call(f.updateListeners[0].context);
     assertEqual([book.x,book.y,hands.x,hands.y,hands.scaleX,hands.scaleY],[1008,712,1008,803,.27,.21],"book and finger layer follow actual world translation and nonuniform typing/breathing scale");
     f.scene.ettaBookMoving=true;

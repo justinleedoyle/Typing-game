@@ -79,6 +79,7 @@ function fixture(reduced = false) {
     const destroyCallbacks: Array<() => void> = [];
     return { x, y, key, ...art, alpha: 1, scaleX: 1, scaleY: 1, originX: .5, originY: .5,
       angle: 0, scene: true, active: true, children: [] as any[], lines: [] as number[][],
+      setPosition(x: number, y: number) { this.x = x; this.y = y; return this; },
       setDepth(value: number) { this.depth = value; return this; }, setAlpha(value: number) { this.alpha = value; return this; },
       setScale(value: number) { this.scaleX = this.scaleY = value; return this; },
       setOrigin(x: number, y: number) { this.originX = x; this.originY = y; return this; },
@@ -95,7 +96,8 @@ function fixture(reduced = false) {
   const globals: Record<string, unknown> = {
     // Artwork failure lifecycle is covered by assetLoadRecovery.test; this fixture isolates staging.
     beginAssetLoad: noop, assetLoadBlocked: () => false,
-    Phaser: { GameObjects: { Events: { DESTROY: "destroy" } } },
+    addSoftLocalLight: () => node(0, 0),
+    Phaser: { Scenes: { Events: { POST_UPDATE: "postupdate" } }, GameObjects: { Events: { DESTROY: "destroy" } } },
     reducedMotion: () => save.reducedMotion, decorativeTween,
     resolveRealmFork: () => null, resolveCompanionDecision: () => null,
     PALETTE_HEX: { brass: 0xbaa463 }, preloadSatchelIcons: noop, preloadWren: noop,
@@ -184,7 +186,7 @@ await suite("Sky hanging lantern: the real painted eye stays attached to the old
     assertClose((image.originX * image.width), bounds.x + bounds.width / 2, .001, "the eye's true horizontal center owns the hanging pivot");
     assertClose(image.originY * image.height, bounds.y, .001, "transparent top padding never becomes a gap beneath the rope");
     assertEqual([cue.x + image.x, cue.y + image.y], [982, 585], "the real hanging eye meets the unchanged rope endpoint");
-    assert(cue.children[0].lines.some((line: number[]) => JSON.stringify(line) === JSON.stringify([0, -250, 0, -55])), "the existing rope still reaches that same physical pivot");
+    assert(cue.children[0].lines.some((line: number[]) => JSON.stringify(line) === JSON.stringify([29, -303, 0, -55])), "the overhead wire reaches the same physical pivot through the new tie");
     const target = f.scene.makePathWord({ word: "lantern", ...f.scene.pathWordPosition("lantern"), onComplete: noop });
     target.onClaim({}); target.onAdvance(1, 7); f.scene.pulsePathCue(false);
     assert(!f.attentions.includes(cue), "neither claim nor completion swells the lantern or its attached rope");

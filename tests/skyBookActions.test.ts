@@ -9,10 +9,10 @@ const names = ["startEttaHelp", "showEttaBookCue", "moveEttaBook", "restoreEttaB
 const code = ts.transpileModule(`class Sky { ${names.map(name => owner.members.find(m => m.name?.getText(source) === name)!.getText(source)).join("\n")} }`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
 const noop = () => {};
 function prop(x = 0, y = 0, key = "") {
-  return { x, y, key, texture:{key}, scaleX:1, scaleY:1, scene: true, width: 1536, height: 1024, alpha: 1, angle: 0, depth: 0, children: [] as any[],
+  return { x, y, key, texture:{key}, scaleX:1, scaleY:1, scene: true, width: 1536, height: 1024, alpha: 1, angle: 0, rotation: 0, depth: 0, children: [] as any[],
     setDepth(n: number) { this.depth = n; return this; }, setAlpha(n: number) { this.alpha = n; return this; },
     setPosition(x: number, y: number) { this.x = x; this.y = y; return this; },
-    setAngle(n: number) { this.angle = n; return this; }, setOrigin() { return this; },
+    setRotation(n: number) { this.rotation = n; return this; }, setAngle(n: number) { this.angle = n; return this; }, setOrigin() { return this; },
     setTexture(value: string) { this.key = value; this.texture={key:value}; return this; },
     setScale(value: number, y=value) { this.displayHeight = this.height * y; this.scaleX=value;this.scaleY=y;return this; },
     setDisplaySize(w: number, h: number) { this.displayWidth=w;this.displayHeight=h;return this; }, add(p: any) { this.children.push(p); return this; },
@@ -20,7 +20,7 @@ function prop(x = 0, y = 0, key = "") {
   };
 }
 const globals = {
-  ETTA_BOOK_WIDTH:112, ETTA_BOOK_CARRY_Y:-104,
+  SKY_WREN_STAGE_X:960, ETTA_SHELF_REACH:134, addIdleBreath:noop, ETTA_BOOK_WIDTH:112, ETTA_BOOK_CARRY_Y:-104,
   Phaser:{Scenes:{Events:{UPDATE:"update"}}},
   setWrenPose:(sprite:any,pose:string)=>{sprite.setTexture(`wren-${pose}`);sprite.setScale(240/sprite.height);}, makeWrenCarryHands:()=>prop(),
   ETTA_CHAIN_1: "lift the book", ETTA_CHAIN_2: "place it gently", ETTA_BOOK_WORD_Y: 500, ETTA_SPRITE_HEIGHT: 280,
@@ -35,7 +35,7 @@ function fixture(reduced = false) {
   const save = { realms: {} as Record<string, any>, almanacLore: [] as string[] };
   let task = "", hides = 0;
   const sprite=prop(0,0,"wren-front"),listeners:Array<{fn:Function,context:any}>=[];sprite.setScale(240/sprite.height);
-  Object.assign(sprite,{getWorldTransformMatrix:()=>({tx:s.wrenContainer.x,ty:s.wrenContainer.y,a:sprite.scaleX,d:sprite.scaleY,
+  Object.assign(sprite,{getWorldTransformMatrix:()=>({tx:s.wrenContainer.x,ty:s.wrenContainer.y,a:sprite.scaleX,b:0,c:0,d:sprite.scaleY,
     transformPoint(x:number,y:number){return {x:this.tx+x*this.a,y:this.ty+y*this.d};}})});
   Object.assign(s, {
     checkpoint() {}, savedStageData() { return {}; },
@@ -55,7 +55,7 @@ function fixture(reduced = false) {
   return { s, save, gates, targets, tweens, captions, entered, keys, killed, listeners, task: () => task, hides: () => hides,
     next() { const next = gates.shift(); assert(next, "the real scene offers Continue"); next!(); },
     settle() { const tween = tweens.findLast(t => t.duration === 520); assert(tween, "semantic book action exists");
-      tween.targets.setPosition(tween.x, tween.y).setAngle(tween.angle); tween.onComplete(); return tween; },
+      tween.onUpdate({progress:1}); tween.onComplete(); return tween; },
   };
 }
 
@@ -67,7 +67,7 @@ await suite("Sky book: actual native actions reach carried and shelved states be
     assertEqual([f.s.ettaSprite.key, f.s.ettaSprite.displayHeight], ["etta-empty", 280], "Etta has empty hands at the same actor height when the single world volume appears");
     assertEqual(book.children[0].key, "etta-volume", "book uses the new painted world prop");
     assertEqual(book.children[0].displayWidth,112,"the same volume fits the carrying hands instead of covering the hood");
-    assertEqual(shelf.children[1].key, "etta-shelf", "the destination is visibly present before lifting");
+    assertEqual(shelf.children.at(-1).key, "etta-shelf", "the destination is visibly present before lifting");
     assertEqual(f.targets[0].word, "lift the book", "the native lift phrase is unchanged");
     f.targets[0].onAdvance(13, 13);
     f.s.onKeyDown({ key: " ", preventDefault: noop });
@@ -88,9 +88,19 @@ await suite("Sky book: actual native actions reach carried and shelved states be
     f.s.onKeyDown({ key: "a", preventDefault: noop });
     assertEqual([f.s.ettaBookMoving, f.keys], [true, []], "placement also guards the completion fade before movement begins");
     f.targets[1].onComplete();
-    if (!reduced) { assertEqual(f.save.almanacLore, [], "memory waits until the book reaches the shelf"); f.settle(); }
+    if (!reduced) {
+      assertEqual(f.save.almanacLore, [], "memory waits until the book reaches the shelf");
+      const placement = f.tweens.findLast(t => t.duration === 520);
+      placement.onUpdate({ progress: .46 });
+      assert(f.s.wrenContainer.x > 1030, "Wren steps up to the shelf");
+      assertEqual([book.x, f.s.ettaCarryHands.x], [f.s.wrenContainer.x, book.x], "fingers carry the book throughout the approach");
+      placement.onUpdate({ progress: .84 });
+      assert(book.x > f.s.wrenContainer.x && book.x < shelf.x && book.y < shelf.y - 94, "short final reach clears the shelf lip");
+      f.settle();
+    }
+    assertEqual(f.s.wrenContainer.x, 1126, "the shelf edge stays clear of Wren on both motion settings");
     assertEqual([book.x, book.y, book.angle], [shelf.x, shelf.y - 94, 0], "the placed book settles on its visible shelf");
-    assertEqual([f.s.wrenSprite.key,f.s.ettaCarryHands,f.listeners.length],["wren-front",null,0],"placement releases the fingers and update owner before the reward reading");
+    assertEqual([f.s.wrenSprite.key,f.s.ettaCarryHands,f.listeners.length],["wren-listen",null,0],"placement releases the fingers and update owner before the reward reading");
     assertEqual(f.save.almanacLore, ["scholar-ettas-last-volume"], "the original memory is earned once");
     assertEqual(f.save.realms["sky-island"].choices.ettaHelped, "yes", "the original help flag remains durable");
     assertEqual([f.hides(), f.entered.length], [0, 0], "Etta and the shelved book remain through reward reading"); f.next();

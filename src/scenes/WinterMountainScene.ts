@@ -2,7 +2,8 @@ import { spellLetter } from "../mobileInput";
 import { chapterReadout, type PlayReadout } from "../game/ui/playReadout";
 import { beginAssetLoad, assetLoadBlocked } from "../game/assetLoadRecovery";
 import Phaser from "phaser";
-import { applySceneActorLighting, restoreSceneActorLighting } from "../game/actorLighting";
+import { stageRealmFooting } from "../game/realmFooting";
+import { applySceneActorLighting } from "../game/actorLighting";
 import { type SceneSoundscape, installSoundscape } from "../audio/soundscapes";
 import { winterSoundscapeMood } from "../audio/winterSoundscape";
 import { playChime } from "../audio/chime";
@@ -90,6 +91,7 @@ import {
   playWrenAction,
   playWrenFocus,
   playWrenHurt,
+  listenToSpeaker,
   preloadWren,
   setWrenPose,
 } from "../game/wren";
@@ -437,7 +439,7 @@ export class WinterMountainScene extends Phaser.Scene {
     this.load.image("winter-aftermath-cairn", winterAftermathCairn);
     this.load.image("winter-aftermath-pelt", winterAftermathPelt);
     this.load.image("band-portrait-runa", runaPortrait);
-    preloadWren(this, { kneel: true });
+    preloadWren(this, { profile: true, kneel: true });
     preloadWolves(this);
     preloadWinterNpcs(this);
     preloadSatchelIcons(this, ["hunters-horn", "firefly-lantern"]);
@@ -1171,8 +1173,7 @@ export class WinterMountainScene extends Phaser.Scene {
       return;
     }
     this.band.setObjective(beat === "step" ? "Wren crosses the ice carefully." : "Wren ducks beneath the pine bough.");
-    setWrenPose(this.wrenSprite, "walk");
-    if (beat === "duck") this.wrenSprite.scaleY *= 0.62;
+    setWrenPose(this.wrenSprite, beat === "duck" ? "duck" : "walk");
     const destination = beat === "step"
       ? { x: 1240, y: WINTER_TRAIL_FEET_Y }
       : { x: 1540, y: 800 };
@@ -1346,8 +1347,7 @@ export class WinterMountainScene extends Phaser.Scene {
     this.narration.say("winter_heldur_eyes_open");
     this.band.setObjective("Act I · The wayshrine wakes; keep Wren's candles lit.");
     if (this.heldurSprite) {
-      this.heldurSprite.setTintFill(0xffd277);
-      this.time.delayedCall(180, () => { if (this.heldurSprite) restoreSceneActorLighting(this.heldurSprite); });
+      playActorAttention(this, this.heldurSprite, { tint: 0xffe5a2, lightFrom: "below", durationMs: 490 });
     }
     this.readThen(() => this.onHeldurSpoken());
   }
@@ -2185,8 +2185,7 @@ export class WinterMountainScene extends Phaser.Scene {
     this.triggerSnowDrift(() => {
       this.narration.say("winter_boss_rise");
       if (this.bossBodySprite) {
-        this.bossBodySprite.setTintFill(0xffd277);
-        this.time.delayedCall(140, () => { if (this.bossBodySprite) restoreSceneActorLighting(this.bossBodySprite); });
+        playActorAttention(this, this.bossBodySprite, { tint: 0xffdf91, lightFrom: "above", durationMs: 360 });
       }
       this.band.setObjective("Type the Old One, STIRRING. Match capitals and punctuation; Shift is free required typing here.");
       playBodyImpact(this, boss.container, {
@@ -3999,15 +3998,12 @@ export class WinterMountainScene extends Phaser.Scene {
 
   private attendSpeaker(speakerName: string | null): void {
     this.setBandSpeaker(speakerName);
-    if (speakerName === "Heldur") {
-      playActorAttention(this, this.heldurSprite, {
-        tint: PALETTE_HEX.frost,
-      });
-    } else if (speakerName === "Huntress") {
-      playActorAttention(this, this.huntressSprite, {
-        tint: PALETTE_HEX.frost,
-      });
-    }
+    const speaker = speakerName === "Heldur" ? this.heldurSprite
+      : speakerName === "Huntress" ? this.huntressSprite : null;
+    listenToSpeaker(this.wrenSprite, speaker?.scene ? speaker.getWorldTransformMatrix().tx : null);
+    if (speaker?.scene) playActorAttention(this, speaker, {
+      towardX: this.wrenContainer.x, lightFrom: "above", tint: PALETTE_HEX.frost,
+    });
   }
 
   private setBandSpeaker(speakerName: string | null): void {
@@ -4149,20 +4145,7 @@ export class WinterMountainScene extends Phaser.Scene {
       breathDy: -4,
       breathMs: 2100,
     });
-    addContainerWake(this, c, {
-      kind: "snow",
-      intervalMs: 420,
-      spreadX: 34,
-      spreadY: 12,
-      offsetY: -82,
-      color: PALETTE_HEX.frost,
-      alpha: 0.28,
-      size: 3.2,
-      depth: -0.2,
-      driftX: -36,
-      driftY: 22,
-      durationMs: 980,
-    });
+    stageRealmFooting(this, c, this.wrenSprite, "snow");
     return c;
   }
 

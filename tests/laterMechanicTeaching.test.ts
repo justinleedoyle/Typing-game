@@ -373,6 +373,7 @@ await suite("Later realm arrivals: the held introduction always has a visible ne
 await suite("Later realm traversal: instructions precede actions and success waits for completion", () => {
   const noop = () => {};
   const CatwalkAnswer = actualMethod(forge, "showCatwalkAnswer", {
+    setWrenPose: noop,
     CATWALK_RESPONSES: stringArray(forge, "CATWALK_RESPONSES"),
   });
   const cases = [
@@ -406,7 +407,7 @@ await suite("Later realm traversal: instructions precede actions and success wai
       registerActiveTarget: noop, clearActiveTargets: noop,
       checkpoint: noop, showCatwalkAnswer: CatwalkAnswer.prototype.showCatwalkAnswer,
       catwalkCueX: () => 0, catwalkWordPosition: point, catwalkWrenX: () => 0,
-      showCatwalkCue: noop, walkWrenAlongCatwalk: noop, pulseCatwalkCue: noop,
+      resetWrenToFront: noop, showCatwalkCue: noop, walkWrenAlongCatwalk: noop, pulseCatwalkCue: noop,
       releaseCatwalkCueWordAnchor: noop, attachCatwalkCueWordAnchor: noop,
       showPathCue: noop, pathWordPosition: point, pathWrenPosition: point,
       walkWrenToPathBeat: noop, pulsePathCue: noop,

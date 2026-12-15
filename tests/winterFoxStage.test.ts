@@ -121,9 +121,11 @@ await suite("Winter fox stage: normal approach waits for Wren's movement and the
     f.tick(439);
     assertEqual([f.wren.visible, settled], [true, 0], "early reading cannot arrive during the approach");
     f.tick(1);
-    assertEqual([f.wren.visible, f.stage.owner.visible, f.stage.owner.alpha, f.stage.warmth.visible, settled], [false, true, 0, approach === "light", 0], "the standing actor yields to the kneeling pose before the fox moves herself");
+    assertEqual([f.wren.visible, f.stage.owner.visible, f.stage.owner.alpha, f.stage.warmth.visible, settled], [true, true, 0, approach === "light", 0], "the standing figure stays visible at the start of the crossfade, with no empty frame");
     assertEqual(f.tweens.at(-1)!.targets, f.fox, "the second movement belongs to the fox, not a hand pulling her");
-    f.tick(240);
+    f.tick(145);
+    assertEqual([f.stage.owner.alpha, f.wren.visible], [1, true], "a painted figure stays present before the standing one retires");
+    f.tick(95);
     assertEqual([f.stage.owner.alpha, f.stage.warmth.alpha, settled], [1, 1, 0], "the pose and local illumination settle before reassurance");
     f.tick(399);
     assertEqual(settled, 0, "the full intended fox approach must finish before the callback");
@@ -158,11 +160,11 @@ await suite("Winter fox stage: palm glow and reflected warmth remain attached to
     assertClose(warmth.x - owner.x, 93.5, 0.0001, "the warm point stays on the measured open-palm x anchor");
     assertClose(warmth.y - owner.y, -54.7, 0.0001, "the warm point stays on the measured open-palm y anchor");
     const [palm, spark, snow] = warmth.children;
-    assertEqual([palm.kind, palm.width, palm.height, spark.shapes[0].radius], ["local-light", 46, 42, 3], "a small local light and compact physical spark occupy the palm");
+    assertEqual([palm.kind, palm.width, palm.height, spark.shapes[0].radius], ["local-light", 64, 56, 4.5], "a small local light and compact physical spark occupy the palm");
     assertEqual([snow.kind, snow.width, snow.height, snow.x, snow.y], ["local-light", 170, 24, 12, 52], "the reflected light spreads across snow below the hand");
     assertClose(warmth.y + snow.y - owner.y, -2.7, 0.0001, "the reflection is at the same ground plane as the actor's feet");
     assertEqual(warmth.visible, approach === "light", "giving space never displays an invented light");
-    assertEqual(footprints.shapes.length, 3, "the approach leaves one finite trail of footprints");
+    assertEqual(footprints.shapes.length, approach === "light" ? 1 : 3, "the approach leaves one finite trail of footprints");
     assert(owner.children.includes(kneeling), "the kneeling art belongs to its one staged body container");
     f.stage.destroy();
     assert([owner, warmth, footprints, kneeling, palm, spark, snow].every(body => body.destroys === 1), "all transient art and illumination are released together");

@@ -8,6 +8,7 @@ import { rememberRealmFork, resolveRealmFork, resolveCompanionDecision, remember
 import { ChapterReading } from "../game/ui/chapterReading";
 import { decorativeTween, reducedFlashes, reducedMotion } from "../game/presentation";
 import Phaser from "phaser";
+import { stageRealmFooting } from "../game/realmFooting";
 import { installSoundscape, type SceneSoundscape } from "../audio/soundscapes";
 import { forgeSoundscapeMood } from "../audio/forgeSoundscape";
 import { playChime } from "../audio/chime";
@@ -57,6 +58,7 @@ import {
   dismissCompanionCameo,
   fadeOutStagedSprite,
   addLocalGroundShadow,
+  addSoftLocalLight,
   addLivingLight,
   playBodyContactCue,
   playBodyImpact,
@@ -85,6 +87,7 @@ import {
   playWrenAction,
   playWrenFocus,
   playWrenHurt,
+  listenToSpeaker,
   preloadWren,
   setWrenPose,
 } from "../game/wren";
@@ -366,7 +369,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
     this.load.image("band-portrait-runa", runaPortrait);
     preloadSatchelIcons(this, this.store.get().satchel ?? []);
     preloadSatchelIcons(this, ["bellows-hammer", "sabotage-wrench", "master-key", "golem-heart"]);
-    preloadWren(this);
+    preloadWren(this, { profile: true, kneel: true });
   }
 
   create(): void {
@@ -975,6 +978,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
   }
 
   private startCatwalkBeats(idx: number): void {
+    if (idx === 2) this.resetWrenToFront();
     if (idx >= CATWALK_WORDS.length) {
       this.dismissCatwalkCue();
       this.walkWrenAlongCatwalk(this.scale.width / 2, () => {
@@ -1021,6 +1025,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
   }
 
   private showCatwalkAnswer(idx: number): void {
+    if (idx === 1) setWrenPose(this.wrenSprite, "duck");
     this.checkpoint("catwalk-answer", { index: idx });
     this.setNarrator(CATWALK_RESPONSES[idx]);
     this.band.setObjective("Obstacle cleared. Press Enter or Space to continue.");
@@ -2880,6 +2885,32 @@ export class ClockworkForgeScene extends Phaser.Scene {
     };
   }
 
+  /** The painted nozzle is 147px right and 80px above the foot of the
+   * bellows. The blast escapes there; the second phrase closes the seam. */
+  private workBellows(seal: boolean): void {
+    const station = this.bellowsWorkstation;
+    if (!station?.scene) return;
+    const x = seal ? 6 : 147;
+    const y = FOUNDRY_GROUND_Y - station.y - (seal ? 100 : 80);
+    const glow = addSoftLocalLight(this, seal ? 126 : 92, seal ? 25 : 74, 0xff872f, reducedFlashes(this) ? .18 : .5)
+      .setPosition(x, y);
+    const spill = addSoftLocalLight(this, 265, 44, 0xff9633, .27).setPosition(x + 22, y + (seal ? 101 : 81));
+    station.add([spill, glow]);
+    this.tweens.add({ targets: [glow, spill], alpha: 0, delay: 155, duration: 830, ease: "Sine.easeInOut",
+      onComplete: () => { glow.destroy(); spill.destroy(); } });
+    if (reducedMotion(this) || reducedFlashes(this)) return;
+    for (let i = 0; i < 11; i++) {
+      const start = seal ? x - 54 + i * 10 : x;
+      const dy = (i * 13 % 47) - 26;
+      const spark = this.add.graphics().setPosition(start, y + (seal ? i * 1.85 : 0));
+      spark.lineStyle(1.7, i % 3 ? 0xffab32 : 0xffedc0, .94).lineBetween(0, 0, seal ? -2 : -8, 2);
+      station.add(spark);
+      this.tweens.add({ targets: spark, x: start + (seal ? 18 : 58 + i * 6),
+        y: y + dy - (seal ? 26 : 8), alpha: 0, duration: 350 + i * 31, delay: i * 19,
+        ease: "Quad.easeOut", onComplete: () => spark.destroy() });
+    }
+  }
+
   private approachForgeWork(x: number): void {
     const actor = this.wrenContainer;
     if (!actor?.scene) return;
@@ -3033,7 +3064,11 @@ export class ClockworkForgeScene extends Phaser.Scene {
           if (checkpointStep === "forn" && step === 0) this.soundscape?.cue("forge-flame");
           else if (checkpointStep === "forn" && step === 1) this.soundscape?.cue("forge-gear");
           else if (checkpointStep === "cabal" && step === 0) this.soundscape?.cue("forge-wheel");
-          if (!this.keepsakeSprite?.scene) playWrenAction(this.wrenSprite);
+          if (!this.keepsakeSprite?.scene) playWrenAction(this.wrenSprite, {
+            faceLeft: owner === "forn" ? step >= 2 : owner === "apprentices" ? false : undefined,
+            cast: !!trueNameSeal,
+          });
+          if (owner === "forn" && step < 2 && this.bellowsWorkstation?.scene) this.workBellows(step === 1);
           if (trueNameSeal?.scene) {
             playBodyImpact(this, trueNameSeal, {
               kind: "ember",
@@ -3048,14 +3083,6 @@ export class ClockworkForgeScene extends Phaser.Scene {
               tint: PALETTE_HEX.ember,
             });
           }
-          playBodyImpact(this, this.wrenContainer, {
-            kind: "ember",
-            color: PALETTE_HEX.ember,
-            offsetY: -104,
-            ringRadius: 30,
-            count: 7,
-            depth: 58,
-          });
           const line = narratorLines[step] ?? "";
           if (checkpointStep) this.checkpoint(checkpointStep, { index: line ? step : step + 1, reading: !!line });
           step++;
@@ -3147,12 +3174,22 @@ export class ClockworkForgeScene extends Phaser.Scene {
       scale: 1.012,
       durationMs: 220,
     });
+    this.tweens.killTweensOf(this.wrenContainer);
+    this.wrenContainer.setAlpha(1).setY(CATWALK_SURFACE_Y);
+    if (reducedMotion(this)) {
+      this.wrenContainer.x = x;
+      onComplete?.();
+      return;
+    }
     this.tweens.add({
       targets: this.wrenContainer,
       x,
       duration: Phaser.Math.Clamp(distance * 2.2, 280, 620),
       ease: "Sine.easeInOut",
-      onComplete,
+      onComplete: () => {
+        addIdleBreath(this, this.wrenContainer, { dy: -3, durationMs: 1900 });
+        onComplete?.();
+      },
     });
   }
 
@@ -3422,10 +3459,13 @@ export class ClockworkForgeScene extends Phaser.Scene {
   private drawSteamPipeCue(x: number): Phaser.GameObjects.Container {
     const c = this.add.container(x, CATWALK_Y - 36).setDepth(-2).setAlpha(0);
     const pipe = this.add.graphics();
+    // Bring the overhead section above Wren's lowered hood. The bottom of
+    // the cross pipe settles at 287, the crouched head at 304.
+    pipe.y = -37;
     // The right elbow returns into a riser bolted onto the actual catwalk.
     // The entrance lifts this container 5px, so place its foot at the
     // settled deck height used by Wren and the painted catwalk.
-    const footY = CATWALK_SURFACE_Y - (c.y - 5);
+    const footY = CATWALK_SURFACE_Y - (c.y - 5) - pipe.y;
     pipe.lineStyle(20, 0x090706, 0.46);
     pipe.lineBetween(126, -84, 126, footY - 6);
     pipe.lineStyle(14, 0x1a1411, 0.96);
@@ -3440,7 +3480,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
     pipe.fillCircle(115, footY - 4, 1.8);
     pipe.fillCircle(137, footY - 4, 1.8);
     pipe.fillStyle(0x060403, 0.32);
-    pipe.fillEllipse(98, 54, 126, 13);
+    pipe.fillEllipse(98, footY - 3, 126, 13);
     pipe.lineStyle(18, 0x090706, 0.46);
     pipe.lineBetween(-142, -86, 124, -86);
     pipe.lineStyle(14, 0x1a1411, 0.96);
@@ -3465,7 +3505,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
     pipe.lineBetween(110, -111, 125, -119);
     c.add(pipe);
 
-    const steam = this.add.graphics();
+    const steam = this.add.graphics().setPosition(0, pipe.y);
     // Keep the jet as loose vapor strokes instead of a filled column; a solid
     // oval reads like selection UI against the painted forge.
     steam.lineStyle(5, 0xf3dfbd, 0.18);
@@ -3497,16 +3537,16 @@ export class ClockworkForgeScene extends Phaser.Scene {
     deckCue.fillCircle(125, 48, 2.8);
     c.add(deckCue);
 
-    this.tweens.add({
+    decorativeTween(this, this.tweens.add({
       targets: steam,
       x: { from: -4, to: 5 },
-      y: -8,
+      y: pipe.y - 8,
       alpha: 0.64,
       duration: 680,
       yoyo: true,
       repeat: -1,
       ease: "Sine.easeInOut",
-    });
+    }));
     return c;
   }
 
@@ -3565,11 +3605,16 @@ export class ClockworkForgeScene extends Phaser.Scene {
 
   private pulseCatwalkCue(completion: boolean): void {
     if (!this.catwalkCue?.scene) return;
-    playActorAttention(this, this.catwalkCue, {
-      scale: completion ? 1.035 : 1.018,
-      durationMs: completion ? 250 : 170,
-      tint: PALETTE_HEX.ember,
-    });
+    if (this.catwalkCueIndex === 1) {
+      if (completion && !reducedMotion(this)) {
+        const steam = addSoftLocalLight(this, 80, 35, 0xffebb9, .24).setPosition(87, -100);
+        this.catwalkCue.add(steam);
+        this.tweens.add({ targets: steam, x: 104, y: 0, alpha: 0, scaleX: 1.6, scaleY: 2.4,
+          duration: 640, ease: "Sine.easeOut", onComplete: () => steam.destroy() });
+      }
+      return;
+    }
+    if (this.catwalkCueIndex === 2 && completion) this.tweens.killTweensOf(this.catwalkCue);
     playBodyImpact(this, this.catwalkCue, {
       kind: "ember",
       color: PALETTE_HEX.ember,
@@ -3687,25 +3732,13 @@ export class ClockworkForgeScene extends Phaser.Scene {
 
   private attendSpeaker(speakerName: string | null): void {
     this.setBandSpeaker(speakerName);
-    if (speakerName === "Forn") {
-      playActorAttention(this, this.fornSprite, {
-        tint: PALETTE_HEX.ember,
-        scale: 1.025,
-        durationMs: 220,
-      });
-    } else if (speakerName === "Old Gregor") {
-      playActorAttention(this, this.gregorSprite, {
-        tint: PALETTE_HEX.ember,
-        scale: 1.02,
-        durationMs: 220,
-      });
-    } else if (speakerName === "Apprentice") {
-      playActorAttention(this, this.apprenticeSprite, {
-        tint: PALETTE_HEX.ember,
-        scale: 1.02,
-        durationMs: 220,
-      });
-    }
+    const speaker = speakerName === "Forn" ? this.fornSprite
+      : speakerName === "Old Gregor" ? this.gregorSprite
+      : speakerName === "Apprentice" ? this.apprenticeSprite : null;
+    listenToSpeaker(this.wrenSprite, speaker?.scene ? speaker.getWorldTransformMatrix().tx : null);
+    if (speaker?.scene) playActorAttention(this, speaker, {
+      towardX: this.wrenContainer.x, lightFrom: "below", tint: PALETTE_HEX.ember,
+    });
   }
 
   private setBandSpeaker(speakerName: string | null): void {
@@ -4615,20 +4648,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
       breathDy: -3,
       breathMs: 1900,
     });
-    addContainerWake(this, c, {
-      kind: "ember",
-      intervalMs: 380,
-      spreadX: 28,
-      spreadY: 10,
-      offsetY: -78,
-      color: PALETTE_HEX.ember,
-      alpha: 0.24,
-      size: 2.9,
-      depth: 0.35,
-      driftX: 36,
-      driftY: -34,
-      durationMs: 840,
-    });
+    stageRealmFooting(this, c, this.wrenSprite, "iron");
   }
 
   private makeCatwalkFootLock(): Phaser.GameObjects.Graphics {

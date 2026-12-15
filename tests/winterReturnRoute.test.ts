@@ -404,6 +404,7 @@ await suite("Winter return stage: normal crossing waits for all three real movem
     const f = stageFixture(reduced); f.stage.present("crossing", "return", 0); let settled = 0;
     f.stage.perform("cross", () => settled++);
     if (!reduced) {
+      assertEqual(f.stage.footprints.marks.length, 0, "the crossing has no footprints before the first step");
       assertEqual([settled, f.tweens.length], [0, 1], "the response cannot appear before Wren steps onto the prepared log");
       for (const [index, position] of [[1230, 667], [750, 682], [610, 810]].entries()) {
         f.complete(f.tweens[index]);
@@ -429,7 +430,7 @@ await suite("Winter return stage: re-present, replacement and shutdown invalidat
   assert(old.cancelled, "re-present cancels the abandoned physical tween");
   f.stage.perform("duck", () => newSettled++);
   const duck = f.tweens.at(-1);
-  assert(f.sprite.scaleY < 1, "the live bank action visibly ducks under the bough before settlement");
+  assertEqual([f.sprite.pose, f.sprite.scaleY], ["duck", 1], "the bank action uses an undistorted crouch before settlement");
   const shutdown = [...f.listeners][0]; shutdown();
   const before = [f.wren.x, f.wren.y, f.wren.visible, f.sprite.scaleY, f.wren.depth, f.tweens.length];
   duck.onComplete(); old.onComplete(); f.stage.perform("cross", () => newSettled++); f.stage.destroy(); shutdown();

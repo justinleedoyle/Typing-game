@@ -42,7 +42,8 @@ const wren = pngSize("../art/wren/wren-front.png");
 const wrenSource = ts.createSourceFile("wren.ts", readFileSync(new URL("../src/game/wren.ts", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true);
 const wrenConstants = wrenSource.statements.filter(ts.isVariableStatement).filter(node => node.declarationList.declarations.some(decl => ["WREN_DISPLAY_HEIGHT", "TEXTURE"].includes(decl.name.getText(wrenSource))));
 const makeWren = wrenSource.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === "makeWrenSprite")!;
-const makeWrenSprite = new Function("applySceneActorLighting", ts.transpileModule(`${wrenConstants.map(node => node.getText(wrenSource)).join("\n")}\n${makeWren.getText(wrenSource).replace(/^export /, "")}\nreturn makeWrenSprite;`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText)(() => {});
+const poseHeight = wrenSource.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === "poseHeight")!;
+const makeWrenSprite = new Function("applySceneActorLighting", ts.transpileModule(`${wrenConstants.map(node => node.getText(wrenSource)).join("\n")}\n${poseHeight.getText(wrenSource)}\n${makeWren.getText(wrenSource).replace(/^export /, "")}\nreturn makeWrenSprite;`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText)(() => {});
 const noop = () => {};
 // Independent Iowan Old Style regular advances measured from the shipped macOS
 // font at 1000px. These constrain neighboring nameplates, not just their centers.

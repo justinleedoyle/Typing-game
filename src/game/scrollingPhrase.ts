@@ -30,6 +30,8 @@ export interface ScrollingPhraseOptions {
   delayMs?: number;
   /** Called when the painted parchment can take its first keystroke. */
   onReady?: () => void;
+  /** Last letter accepted, before the ink and parchment finish dissolving. */
+  onSettled?: () => void;
   /** Called when the phrase is fully typed before the banner exits. */
   onComplete?: () => void;
   /** Called when the banner exits the far side without being typed. */
@@ -202,6 +204,7 @@ export class ScrollingPhrase {
       outline: true,
       onClaim: () => this.playClaimLine(),
       onAdvance: () => this.playTypedBodyPulse(),
+      onSettled: this.opts.onSettled,
       onComplete: () => this.handleComplete(),
     });
     this.opts.typingInput.register(this.target);

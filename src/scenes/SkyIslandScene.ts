@@ -19,6 +19,7 @@ import { playSparkZap } from "../audio/sparkZap";
 import { flashDamageVignette } from "../game/vfx";
 import {
   isOffensiveOneShot,
+  scrollRelicCue,
   type OffensiveOneShot,
 } from "../game/oneShotInvocation";
 import { OneShotInvoker, type OneShotThreat } from "../game/oneShotInvoker";
@@ -604,7 +605,10 @@ export class SkyIslandScene extends Phaser.Scene {
       getThreats: () => this.liveBannerThreats(),
       applyEffect: (effect, targets) => this.applyOneShot(effect, targets),
       isActive: () => this.activePhrases.some((p) => p.isReady() && !p.isFrozen()),
-      announce: (text) => this.band.showNotice(text, { label: "one-shot" }),
+      announce: (_text, effect, phase) => {
+        const unspent = offensiveOneShots.filter(item => !this.usedOneShots.includes(item));
+        this.band.showNotice(scrollRelicCue(effect, phase, unspent), { label: "one-shot" });
+      },
       slots: band.oneShotSlots,
       compact: true,
     });
@@ -1642,17 +1646,17 @@ export class SkyIslandScene extends Phaser.Scene {
     }
 
     const templeNames = [
-      "The first gate. Read ahead before the lantern beams hide the untyped letters.",
-      "The second gate. Two scrolls now, on different winds. Save what you can.",
+      "First gate. Read ahead.",
+      "Second gate. Two scrolls.",
       "The third scroll trial. Two scrolls at once now.", // unused — idx 2 is the sealed scroll
-      "Fourth trial. Three scrolls, one after another on the wind.",
-      "Final trial. Catch all three scrolls before they fly away.",
+      "Fourth trial. Three scrolls.",
+      "Final trial. Catch three scrolls.",
     ];
     this.setNarrator(templeNames[idx] ?? "");
-    this.band.setObjective("Watch for the writing on the scroll.");
+    this.band.setObjective("Watch for the first scroll.");
     const scrollTask = cfg.count === 1
-      ? "Copy the whole scroll, including spaces. Dots hide letters. Finish before it leaves."
-      : "Copy each scroll, including spaces. Dots hide letters.";
+      ? "Copy the scroll with spaces. Dots hide letters."
+      : "Copy each scroll with spaces. Dots hide letters.";
 
     // Pick `cfg.count` distinct phrases from the long-phrase bank.
     const phrases = shuffleArr(
@@ -1679,7 +1683,17 @@ export class SkyIslandScene extends Phaser.Scene {
         }),
         claimLineColor: 0xf5c842,
         onReady: () => {
-          if (this.activePhrases.includes(phraseObj)) this.band.setObjective(scrollTask);
+          if (!this.activePhrases.includes(phraseObj)) return;
+          this.band.setObjective(scrollTask);
+          this.oneShotInvoker?.poll();
+        },
+        onSettled: () => {
+          if (!this.activePhrases.includes(phraseObj)) return;
+          this.oneShotInvoker?.poll();
+          if (!this.activePhrases.some(p => p.isReady())) {
+            this.band.setObjective(this.templePhrasesRemaining > 1
+              ? "Watch for the next scroll." : "The last scroll settles.");
+          }
         },
         onComplete: () => this.onPhraseResolved(true),
         onMissCue: (source) => this.playPhraseMissCue(source),
@@ -1755,7 +1769,10 @@ export class SkyIslandScene extends Phaser.Scene {
         ? this.scrollsSaved + (this.scrollsSaved === 1 ? " scroll saved. " : " scrolls saved. ") + "The gate opens."
         : "The wind took the scrolls. The gate still opens.");
       this.onTempleCleared();
+    } else if (!this.activePhrases.some(p => p.isReady())) {
+      this.band.setObjective("Watch for the next scroll.");
     }
+    this.oneShotInvoker?.poll();
   }
 
   private playPhraseMissCue(source: Phaser.GameObjects.Container): void {

@@ -15,7 +15,7 @@ const source = ts.createSourceFile(url.pathname, readFileSync(url, "utf8"), ts.S
 const owner = source.statements.find(ts.isClassDeclaration)!;
 const methods = ["init", "checkpoint", "savedStageData", "resumeSky", "settleResumedActor", "resumePath", "resumeBoss", "stageSkyRevisitAftermath", "restoreEttaBookPose", "setEttaCarryPose", "updateEttaBookCarry", "showEttaBookCue", "clearEttaBookCue", "resumeEttaBook", "finishRestoredEttaBook",
   "runPathBeats", "startLanternLighter", "onLighterConvoComplete", "startFirstSpiritEncounter", "beginFirstSpiritEncounter", "startFirstSpiritEncounterFixed", "defeatSpirit", "onFirstEncounterCleared",
-  "startAct2", "startTemple", "quietLordIntrusionAnchor", "onTempleCleared", "startSealedScrollTemple", "startEttaEncounter", "startEttaHelp", "moveEttaBook", "startFork1", "startFork1HelpEtta", "setEttaHelpBeaconBright", "startFork1StealFlame", "startAct3",
+  "startAct2", "startTemple", "onPhraseResolved", "quietLordIntrusionAnchor", "onTempleCleared", "startSealedScrollTemple", "startEttaEncounter", "startEttaHelp", "moveEttaBook", "startFork1", "startFork1HelpEtta", "setEttaHelpBeaconBright", "startFork1StealFlame", "startAct3",
   "startBossPhase1", "startBossPhase2", "startBossPhase3", "onBossDefeated", "startFork2", "startFork2KindEnding", "startFork2CutTether", "releaseFork2Spirit", "startLanternMothGate", "showMothAnswer", "restoreMothPerch",
   "startTrueNamePassage", "startEnding", "commitFork", "runPassageChain", "applyOneShot",
   "onKeyDown", "readThen", "lockChoice", "settleForkChoice", "settleMothChoice", "registerActiveTarget", "clearActiveTargets",
@@ -243,6 +243,29 @@ await suite("Sky encounters: restart uses entry resources and preserves complete
   restored.scene.usedOneShots.push("jam-foe"); restored.scene.onTempleCleared();
   assertEqual(restored.store.get().checkpoint?.data.usedOneShots, "toll-strike,jam-foe", "a cleared encounter commits charge consumption at its next safe boundary");
   await restored.flush();
+});
+
+await suite("Sky scrolls: stop offering a copy in the gap but preserve a second live scroll", async () => {
+  const f = fixture();
+  let task = "", polls = 0;
+  f.scene.band.setObjective = (text: string) => { task = text; };
+  f.scene.oneShotInvoker = { getSpent: () => [], poll: () => polls++ };
+  f.scene.startTemple(3);
+  const [first, second, third] = f.scene.activePhrases;
+  const live = new Set();
+  for (const p of [first, second, third]) p.isReady = () => live.has(p);
+  assertEqual(task, "Watch for the first scroll.", "no action during entry");
+  live.add(first); first.onReady();
+  const copy = task;
+  assert(copy.startsWith("Copy each"), "a ready scroll teaches the real task");
+  live.delete(first); first.onSettled();
+  assertEqual(task, "Watch for the next scroll.", "retire the prompt on the final key");
+  live.add(second); second.onReady(); first.onComplete();
+  assertEqual(task, copy, "the first fade cannot interrupt the second arrival");
+  live.add(third); third.onReady(); live.delete(second); second.onSettled(); second.onComplete();
+  assertEqual(task, copy, "the last visible scroll can still be typed");
+  assert(polls >= 5, "the relic cards follow readiness without waiting for the periodic poll");
+  await f.flush();
 });
 
 await suite("Sky intrusion: the actual second gate keeps its scar clear of both scrolls and Wren", async () => {

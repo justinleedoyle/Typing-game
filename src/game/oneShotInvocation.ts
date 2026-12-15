@@ -26,6 +26,21 @@ export const OFFENSIVE_ONE_SHOTS = [
 
 export type OffensiveOneShot = (typeof OFFENSIVE_ONE_SHOTS)[number];
 
+/** Sky is a scroll-copying trial. Stopping the wind still leaves the text to type. */
+export function scrollRelicCue(
+  effect: OffensiveOneShot,
+  phase: "ready" | "spent",
+  remaining: readonly OffensiveOneShot[],
+): string {
+  if (phase === "spent") {
+    return effect === "jam-foe" ? "Scroll held. Keep typing." : "Toll saved a scroll.";
+  }
+  if (remaining.includes("toll-strike") && remaining.includes("jam-foe")) {
+    return "toll saves a scroll. jam holds it still.";
+  }
+  return effect === "jam-foe" ? "Type jam to hold a scroll still." : "Type toll to save one scroll.";
+}
+
 /** Narrow a CombatEffectId to the offensive-one-shot subset (so a scene can
  *  filter `loadout.oneShots` down to the ones this module fires). */
 export function isOffensiveOneShot(

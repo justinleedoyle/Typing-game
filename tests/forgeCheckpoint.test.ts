@@ -475,6 +475,7 @@ await suite("Forge checkpoints: actual one-shot fire records its spent charge be
     spendSoul: (cost: number) => f.stats.spendSoul(cost),
     applyEffect: (effect: string, targets: unknown[]) => f.scene.applyOneShot(effect, targets) };
   invoker.markSpent = () => { widget.state = "spent"; };
+  invoker.poll = () => assertEqual(widget.state, "spent", "charge is recorded before refreshing other cards");
   invoker.fire(widget);
   assertEqual(f.store.get().checkpoint!.data.statsSoul, 50, "the immediate next boundary saves the already-paid Soul cost");
   assertEqual(f.store.get().checkpoint!.data.spentOneShots, "toll-strike", "the same boundary cannot silently recharge the paid one-shot");

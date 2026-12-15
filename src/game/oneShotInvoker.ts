@@ -59,7 +59,7 @@ export interface OneShotInvokerConfig<E> {
   /** True only while a combat wave is live — widgets hide between waves/dialogue. */
   isActive: () => boolean;
   /** Optional one-line cue on charge / spend (the realm's narrator). */
-  announce?: (text: string) => void;
+  announce?: (text: string, effect: OffensiveOneShot, phase: "ready" | "spent") => void;
   /** Widget baseline Y (default: 150px up from the bottom). Words sit above it. */
   baseY?: number;
   /** Absolute screen slots for each widget (the console band's card positions).
@@ -261,7 +261,8 @@ export class OneShotInvoker<E> {
 
   // ── poll loop ────────────────────────────────────────────────────────────────
 
-  private poll(): void {
+  /** Also refresh on the exact frame a wave gains or loses a playable target. */
+  poll(): void {
     const active = this.cfg.isActive();
     const soul = this.cfg.getSoul();
     const threats = this.cfg.getThreats();
@@ -399,7 +400,7 @@ export class OneShotInvoker<E> {
 
     if (!w.announcedReady) {
       w.announcedReady = true;
-      this.cfg.announce?.(inv.readyCue);
+      this.cfg.announce?.(inv.readyCue, w.effect, "ready");
     }
   }
 
@@ -487,6 +488,7 @@ export class OneShotInvoker<E> {
 
     this.cfg.applyEffect(w.effect, targets);
     this.markSpent(w);
+    this.poll();
   }
 
   private markSpent(w: Widget, restoring = false): void {
@@ -506,7 +508,7 @@ export class OneShotInvoker<E> {
     w.barBg.clear();
     if (!restoring) {
       this.pulseCard(w, "spent");
-      this.cfg.announce?.(inv.spentCue);
+      this.cfg.announce?.(inv.spentCue, w.effect, "spent");
     }
   }
 }

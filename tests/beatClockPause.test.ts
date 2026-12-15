@@ -86,3 +86,26 @@ await suite("Beat clock pause: tempo changes preserve elapsed phase without fabr
   f.pause(5000); f.frame(0); f.beat.start();
   assert(f.beat.isInWindow(), "a restarted clock still gives the original immediate toll");
 });
+
+await suite("Beat clock: a visible countdown follows the actual blue or orange opening without advancing it", () => {
+  const f = fixture();
+  assertEqual(f.beat.untilWindow(false), 0, "stopped clock never predicts another toll");
+  f.beat.start();
+  assertEqual(f.beat.untilWindow(false), 0, "first toll is immediate");
+  f.frame(500);
+  assertEqual(f.beat.untilWindow(false), 0.75, "the next blue gate is 1500 ms away");
+  assertEqual(f.beat.untilWindow(true), 325 / 2000, "the next orange gate opens before the midpoint");
+  f.pause(70_000); f.frame(0);
+  assertEqual(f.beat.untilWindow(true), 325 / 2000, "switching apps does not advance the cue");
+  f.frame(325);
+  assertEqual(f.beat.untilWindow(true), 0, "the approach line ends when the answer starts");
+  f.frame(351);
+  assertEqual(f.beat.untilWindow(true), (824 + 825) / 2000, "a missed answer points at the next one");
+  f.beat.setTempo(1000);
+  assertEqual(f.beat.untilWindow(false), 1, "new beat schedule keeps a full tempo before the first new toll");
+  f.frame(950);
+  assertEqual(f.beat.untilWindow(false), .05, "a full approach line does not open the early gate");
+  assert(!f.beat.isInWindow(), "early keys still miss");
+  f.frame(50);
+  assertEqual(f.beat.untilWindow(false), 0, "the next blue pulse owns the key");
+});

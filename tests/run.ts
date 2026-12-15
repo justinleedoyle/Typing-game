@@ -96,6 +96,7 @@ await import("./hubSceneIntegration.test.ts");
 await import("./hubArrival.test.ts");
 await import("./hubNewJourney.test.ts");
 await import("./resetSave.test.ts");
+await import("./settingsRecovery.test.ts");
 await import("./saveChoice.test.ts");
 await import("./titleSaveSafety.test.ts");
 await import("./titleRecovery.test.ts");

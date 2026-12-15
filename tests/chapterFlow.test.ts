@@ -258,10 +258,22 @@ for (const [sceneName, feetY, passages] of [
   ["WinterMountainScene", 842, [
     ["the", "old", "one", "rests", "now"],
     ["the", "snow", "keeps", "the", "quiet"],
+    ["cold,", "and", "still,", "and", "clean"],
+  ]],
+  ["SunkenBellScene", 820, [
+    ["the", "deep", "is", "listening"],
+    ["silence", "holds", "its", "shape"],
+    ["the", "bell", "remembers", "still"],
+  ]],
+  ["SkyIslandScene", 826, [
+    ["the", "lanterns", "hold", "the", "dark"],
+    ["the", "sky", "is", "wide", "and", "open"],
+    ["golden", "and", "still", "and", "far"],
   ]],
   ["HauntedWoodScene", 826, [
     ["the", "remembered", "rest", "now"],
     ["we", "are", "not", "forgotten"],
+    ["the", "quiet", "is", "not", "empty"],
   ]],
 ] as const) {
   const path = new URL(`../src/scenes/${sceneName}.ts`, import.meta.url);
@@ -288,11 +300,12 @@ for (const [sceneName, feetY, passages] of [
       `${sceneName} memory ${word} stays on screen`);
     assert(answer.y - 28 > 360, `${sceneName} memory ${word} clears the reading caption`);
     assert.equal(answer.x, cue.x, "the answer still points to its actual ground memory");
-    if (Math.abs(cue.x - 960) >= 160) assert(answer.y >= 630,
+    if (!overlapsActorX && Math.abs(cue.x - 960) > 160)
+      assert(answer.y >= (sceneName === "SkyIslandScene" ? 610 : 630),
       "outer memories retain their established trail reading lane");
   });
 }
-console.log("chapterFlow: actual Winter and Wood revisit answers clear Wren and the caption");
+console.log("chapterFlow: actual Winter, Bell, Sky and Wood revisit answers clear Wren and the caption");
 
 // Run the offering entry and passage chain, rather than duplicating its chosen
 // side in the test. Removing that choice recreates the photographed hood overlap.

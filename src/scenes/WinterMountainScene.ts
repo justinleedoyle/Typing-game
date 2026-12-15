@@ -1561,7 +1561,7 @@ export class WinterMountainScene extends Phaser.Scene {
     this.setNarrator(opts.retry
       ? "Your candles went out. You are back at the start of the same encounter, with one candle lit."
       : idx === 0
-      ? "One wolf waits ahead. Type its word before it reaches Wren. Candles are your health; Heart shows accuracy. Clean typing fills Soul. When thunder is ready, hold Shift on the first letter to push the pack back. An empty Soul meter still lets you type normally."
+      ? "Type the word before the wolf reaches Wren. Candles show health, Heart shows accuracy. Clean typing fills Soul. For thunder, hold Shift on the first letter. You can always type without it."
       : WAVES[idx].intro);
     this.band.setObjective(opts.retry
       ? "Retry · Press Enter or Space to try this encounter again."

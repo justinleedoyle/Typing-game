@@ -108,6 +108,18 @@ export class BeatClock {
     return windowMsFor(this.tempoMs, this.fixedWindowMs, this.windowFraction);
   }
 
+  /** Time left before the next invitation, as a fraction of one beat.
+   * Use the same paused timer as the toll. A tempo change reschedules the
+   * next real toll even though it preserves the previous acceptance window. */
+  untilWindow(offbeat: boolean): number {
+    if (!this.running || (offbeat ? this.isInOffbeatWindow() : this.isInWindow())) return 0;
+    const untilToll = this.tempoMs - (this.timer?.elapsed ?? 0);
+    if (!offbeat) return untilToll / this.tempoMs;
+    const opensAt = (this.tempoMs - this.getWindowMs()) / 2;
+    const left = opensAt - this.elapsedSinceBeat();
+    return Math.min(1, (left > 0 ? left : untilToll + opensAt) / this.tempoMs);
+  }
+
   /** True if right now is within the on-beat window after the last toll. The
    *  asymmetric "since last beat only" gate matches how players actually
    *  perceive rhythm — you commit just after the beat hits, not before it. */

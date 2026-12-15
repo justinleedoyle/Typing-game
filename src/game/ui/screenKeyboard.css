@@ -114,12 +114,27 @@
   overflow-wrap: anywhere;
 }
 .bell-light:not(:empty) {
+  position: relative;
   text-align: center;
   background: #182d40;
   border-radius: 4px;
   color: #a6daff;
   padding: 2px;
   font-size: .83em;
+}
+.bell-light:not(:empty)::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: var(--approach, 0%);
+  height: 2px;
+  border-radius: 1px;
+  background: currentColor;
+  opacity: .75;
+}
+@media (prefers-reduced-motion: reduce) {
+  .bell-light::after { display: none; }
 }
 .bell-light.ready { color: #10233b; background: #9ae7ff; font-weight: 700; }
 .bell-light.amber { color: #f7cf85; background: #38251b; }
@@ -202,6 +217,17 @@
 .type-key[data-key=Space] { flex: 2; }
 .type-key[data-key=Escape], .type-key[data-key=Enter] { flex: 1.3; }
 .type-key[data-key=Enter], .type-key.lit { border-color: #d5ad5e; color: #ffe5aa; background: #594425; }
+.typewriter.hyphen-boundary .type-key[data-key="-"] {
+  border-color: #ffe5aa;
+  box-shadow: inset 0 0 0 1px #ffe5aa;
+  color: #ffe5aa;
+}
+.typewriter.hyphen-ready .type-key[data-key="-"] {
+  background: #9ae7ff;
+  color: #10233b;
+  border-color: #9ae7ff;
+  box-shadow: none;
+}
 .type-key[aria-pressed=true], .type-key.pressed { background: #ffdfa1; color: #231911; box-shadow: none; }
 @media (orientation: landscape) and (min-aspect-ratio: 6/5) {
   .with-keys {

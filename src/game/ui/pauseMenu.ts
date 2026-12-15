@@ -231,7 +231,9 @@ export function installChapterMenu(scene: Phaser.Scene, options: ChapterMenuOpti
     fontFamily: SERIF, fontSize: "19px", color: UI_CSS.brass,
     backgroundColor: "#111724", padding: { x: 10, y: 5 },
   }).setOrigin(1, 0).setDepth(1950).setVisible(false);
+  let covered = false, usingScreenKeys = false;
   const updateStatus = () => {
+    if (covered) { status.setVisible(false); return; }
     const error = options.store.getLastError();
     const notice = localSaveNotice(scene);
     status.setVisible(error !== null || notice !== null);
@@ -239,7 +241,10 @@ export function installChapterMenu(scene: Phaser.Scene, options: ChapterMenuOpti
     else if (notice) status.setText(notice);
   };
   updateStatus();
-  const moveHint = (toReadout: boolean) => hint.setVisible(!toReadout);
+  const moveHint = (toReadout: boolean) => {
+    usingScreenKeys = toReadout;
+    hint.setVisible(!covered && !usingScreenKeys);
+  };
   scene.events.on("almanac-screen-keys", moveHint);
   const statusTimer = scene.time.addEvent({ delay: 1200, loop: true, callback: updateStatus });
   let destroyed = false;
@@ -259,6 +264,11 @@ export function installChapterMenu(scene: Phaser.Scene, options: ChapterMenuOpti
   };
   scene.events.once("shutdown", destroy);
   return {
+    setCovered(value: boolean) {
+      covered = value;
+      moveHint(usingScreenKeys);
+      updateStatus();
+    },
     handleKey(event: KeyboardEvent): boolean {
       const action = navigationAction(event, "play", options.hasClaim());
       if (action === null || action === "cancel-typing") return false;

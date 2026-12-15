@@ -81,7 +81,8 @@ function chamber(time = clock()) {
     portalWordAnchors: [], stationWordAnchorReleases: [], portalInstructionObjects: [], zoneTargets: [],
     clearPortalFloorCallWake() {}, clearDeskDisplay() {}, clearAccountDisplay() {}, clearShelfDisplay() {},
     walkWrenTo() {}, settleHubArrival() {}, input: { keyboard: { on() {} } },
-    chapterMenu: { handleKey(event: KeyboardEvent) {
+    narration: { clear() {} }, shelfCaptions: [],
+    chapterMenu: { setCovered() {}, handleKey(event: KeyboardEvent) {
       const action = navigationAction(event, "play", input.hasClaim() || input.getTypingBuffer().length > 0);
       if (action === "pause") { pauses += 1; return true; }
       return action === "ignore";

@@ -95,7 +95,8 @@ function encounter(holdIntro = false) {
 await suite("Bell Warden: full verse waits for Continue and beat prompts are readable immediately", () => {
   const fight = encounter(true);
   assert(fight.captions[0]!.includes("i am the bell. i drink the sea."), "the full authored verse can be read before its first deadline");
-  assert(fight.captions[0]!.includes("do not type spaces between prompts"), "one-word prompts teach the otherwise ambiguous space rule");
+  assert(fight.captions[0]!.includes("Type the periods. No spaces."), "one-word prompts teach both punctuation rules");
+  assert(fight.captions[0]!.includes("rest one toll") && fight.captions[0]!.includes("retry that sentence"), "the verse explains how to recover");
   assertEqual(fight.spawned.length, 0, "the instruction card cannot time out an unseen first word");
   assertEqual(fight.pending(), 0, "Continue controls when the first beat callback is armed");
   fight.start();

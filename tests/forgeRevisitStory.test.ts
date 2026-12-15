@@ -52,6 +52,7 @@ await suite("Forge revisit: all four saved routes remember the chosen workers an
       assert(caption.includes("apprentices") && caption.includes("furnace low"), "the apprentices' slower furnace persists");
       assert(!caption.includes("Forn") && !caption.includes("repaired bellows"), "joining the apprentices never claims Forn's repair");
     }
+    assertEqual(caption.match(/furnace/g)?.length ?? 0, fork1 === "cabal" ? 1 : 0, "worker and golem memories describe distinct details");
     assertEqual(caption.includes("Golem Heart"), fork2 === "fought", "only direct combat recalls taking the heart");
     assertEqual(/golems (?:still )?rest/.test(caption), fork2 === "peaceful", "only the peaceful order leaves the last golems resting");
     assertEqual(words, fork2 === "peaceful" ? ["iron", "holds", "the", "heat"]

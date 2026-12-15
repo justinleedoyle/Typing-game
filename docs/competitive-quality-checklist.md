@@ -1,6 +1,6 @@
 # Competitive quality checklist
 
-Updated: 2026-11-09. Owner: Justin and the game team.
+Updated: 2026-12-14. Owner: Justin and the game team.
 
 The target is a beautiful, emotionally memorable typing adventure where words change places and relationships. Touch Type Tale is a benchmark for craft, interesting decisions and a finished product. Player preference and commercial success must be demonstrated; neither follows from a feature count or passing tests.
 
@@ -70,7 +70,8 @@ Opening, the chamber bridge, all five realms, Great Battle, Homecoming and credi
 - [x] Commit story choices at the last letter, before the animation finishes. Keep interrupted guest and account saves recoverable.
 - [x] Carry a reviewed guest journey between the two play addresses using a file. Offer an explicit copy to an empty Google account only.
 - [x] Keep the family dedication warm and anonymous, and leave spoken narration for the last creative pass.
-- [ ] Complete a real signed-in journey transfer on both live addresses without risking a player’s existing progress.
+- [x] Sign in with Google on the new address, find the same existing chapter on both public sites, and verify it again after refreshing.
+- [ ] Test a new signed-in checkpoint writing on one device and continuing on a second, using a dedicated playtest account. Leave existing family progress untouched.
 - [ ] Get a full playthrough on physical phone and tablet hardware. Record any points where the player asks what to type. Keep human difficulty tuning separate.
 
 ### Optional desktop and store work
@@ -99,6 +100,11 @@ New realms, multiplayer, broad localization and an engine rewrite are not the fi
 ## Current work and evidence
 
 ### December 2026 browser edition
+
+- Both [Almanac](https://almanac.justindoyle.io/) and [GitHub Pages](https://justinleedoyle.github.io/Typing-game/) serve the adventure. The [Hearth page](https://justindoyle.io/hearth/typing-game) has a direct Play button and describes naming Bjarn in the opening study.
+- Public guest playthroughs reached both Homecomings with the on-screen keys, including a 320 by 568 layout and an immediate reload after the cairn choice. Real file downloads and imports went in both directions. A two-window save test kept both journeys available for deliberate selection after a refresh.
+- An existing Google journey opened at the same chapter on both addresses. This checked sign-in and reading a save. No signed-in story choices were made.
+- An iPhone simulator reached the study and an iPad simulator kept all keys available through split-view resizing. Full Safari playthroughs and physical-device results remain unverified.
 
 - Keyboard-driven browser tests earned the five seals and both sibling endings. A phone-sized Chrome journey exported into an independent tablet-sized WebKit profile, continued at the Haunted Wood ward lesson and returned to the library after Homecoming.
 - A second journey took the fireflies, bank, forced door, clapper, apprentices, flame, cut tether and bone-flute routes. The repeated rapid-input test exposed a reversed choice during the banner exit. A new browser run kept the cairn decision after typing the other answer immediately and reloading. The first playable instruction on return was to carry the stones.

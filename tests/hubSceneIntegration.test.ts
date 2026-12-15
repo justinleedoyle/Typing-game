@@ -143,7 +143,7 @@ function fixture(satchel: string[] = [], cleared = 0, motionReduced = false) {
   Object.assign(hub, {
     scale: { width: 1920, height: 1080 }, store: { get: () => state }, events, data,
     archGraphics: new Map(), archGlows: new Map(), archSprites: new Map(), portalInstructionObjects: [],
-    shelfDisplayObjects: [], zoneTargets: [], portalWordAnchors: [], stationWordAnchorReleases: [],
+    shelfDisplayObjects: [], shelfCaptions: [], zoneTargets: [], portalWordAnchors: [], stationWordAnchorReleases: [],
     activeZone: "portals", newGameRequest: 0, confirmingNewGame: false, focusedCompletedPortal: null, openingUtilityScene: false, almanacOverlayOpen: false, portalTypingPulseTimes: new Map(),
     typingInput: new TypingInputController(), narration: { currentText: () => "", speaker: () => "", clear: noop, say: noop, clearAfter: noop },
     input: { keyboard: { on(_event: string, fn: unknown) { keyboard.add(fn); }, off(_event: string, fn: unknown) { keyboard.delete(fn); } } },
@@ -170,7 +170,7 @@ function fixture(satchel: string[] = [], cleared = 0, motionReduced = false) {
     focusStation: (station: any) => stationFocus.push(station), pulseStationTyping: noop, showPortalFloorCallGlow: noop, showPortalFloorCallWake: noop,
     onEnterPortal: noop, registerAccountZoneTargets: noop,
     registerDeskZoneTargets() { this.registerDeskAlmanacTarget(); this.registerPortalReturnTarget(70); },
-    chapterMenu: { handleKey: () => false },
+    chapterMenu: { handleKey: () => false, setCovered(value: boolean) { hub.hintsCovered = value; } },
   });
   installPresentation(hub, hub.store);
   return { hub, geometry: Hub.geometry, objects, masks, words, tweens, drifts, breaths, launches, state, keyboard, stationFocus, lights,
@@ -429,9 +429,15 @@ await suite("Hub integration: shelf commands truly type, open the book once and 
     assertEqual([f.hub.almanacReturnZone, f.hub.openingUtilityScene, f.launches.length], [zone, true, 0], "duplicate opens or an early pause-resume cannot redirect the station");
     f.tick(210);
     assertEqual([f.launches.length, f.launches[0].key, f.paused(), f.keyboard.size], [1, "AlmanacScene", true, 0], "the launched overlay takes exclusive typing ownership once");
+    assertEqual([f.hub.zoneTargets.length, f.hub.hintsCovered], [0, true], "room commands and Escape hint cannot show through the margins");
+    if (zone === "shelf") {
+      assert(f.hub.shelfCaptions.length === 2 && f.hub.shelfCaptions.every((t: any) => !t.visible), "hide both shelf instructions");
+      assert(f.hub.shelfTiles[0].visible && !f.hub.shelfNote.visible && !f.hub.shelfMarker.visible, "physical keepsakes remain without the inspection overlay");
+    }
     f.type("portals");
     assertEqual([f.hub.activeZone, f.hub.typingInput.getTypingBuffer()], [zone, ""], "book-overlay keystrokes cannot leak into the paused chamber");
     f.resumeBook();
+    assert(!f.hub.hintsCovered && f.hub.shelfCaptions.every((t: any) => t.visible), "the initiating station gets its controls back");
     assertEqual([f.hub.activeZone, f.hub.openingUtilityScene, f.hub.almanacOverlayOpen, f.keyboard.size], [zone, false, false, 1], "closing restores the initiating desk or shelf and one input listener");
     f.type(zone === "portals" ? "shelf" : "portals"); f.tick(320);
     assertEqual(f.hub.activeZone, zone === "portals" ? "shelf" : "portals", "the first full native navigation command works after closing the book");

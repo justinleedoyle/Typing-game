@@ -739,7 +739,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
           : "The Forge is quiet. Its last golems still rest with lowered arms.";
       words = ["iron", "holds", "the", "heat"];
     } else if (second === "fought") {
-      const aftermath = "The Golem Heart you took left a silence in the furnace.";
+      const aftermath = "Where the Golem Heart once beat, you hear only steam.";
       narratorLine = first === "forn"
         ? `The repaired bellows breathe steadily. ${aftermath}`
         : first === "cabal"

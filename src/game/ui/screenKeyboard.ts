@@ -64,7 +64,7 @@ function makeReadout(toggle: HTMLButtonElement) {
   };
   const overflow = new ResizeObserver(() => { refreshOverflow(copy); refreshOverflow(words); });
   overflow.observe(copy); overflow.observe(words);
-  let lastWords = "", lastCopy = "";
+  let lastWords = "", lastCopy = "", lastFill = "";
   return { panel, destroy: () => overflow.disconnect(), update(scene: string, display: PlayReadout) {
     showText(where, CHAPTERS[scene]);
     showText(status, display.status);
@@ -85,6 +85,13 @@ function makeReadout(toggle: HTMLButtonElement) {
     const cue = display.timing;
     timing.classList.toggle("ready", Boolean(cue?.ready));
     timing.classList.toggle("amber", cue?.color === "amber");
+    // A thin, quiet approach line helps anticipate the pulse. Only the
+    // actual acceptance window lights the full bar and key.
+    const fill = cue?.until !== undefined && !cue.ready ? Math.round((1 - cue.until) * 100) + "%" : "";
+    if (fill !== lastFill) {
+      timing.style.setProperty("--approach", fill);
+      lastFill = fill;
+    }
     const ring = cue?.color === "amber" ? "Orange" : "Blue";
     showText(timing, cue ? (cue.ready ? ring + (cue.boundary ? " · hyphen now" : " · start now")
       : "Wait for " + ring.toLowerCase() + (cue.boundary ? " · hyphen" : "")) : "");
@@ -282,6 +289,8 @@ export function installScreenKeyboard(game: Phaser.Game) {
     const next = active.playReadout();
     if (next.reading && !data.reading) state.reset();
     data = next;
+    strip.classList.toggle("hyphen-boundary", Boolean(data.timing?.boundary));
+    strip.classList.toggle("hyphen-ready", Boolean(data.timing?.boundary && data.timing.ready));
     if (strip.inert !== !!data.automatic) strip.inert = !!data.automatic;
     renderKeys();
     readout.update(name, data);

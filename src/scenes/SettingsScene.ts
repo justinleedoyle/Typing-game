@@ -1,6 +1,6 @@
 import { type PlayReadout } from "../game/ui/playReadout";
 import { beginAssetLoad, assetLoadBlocked } from "../game/assetLoadRecovery";
-import { CloudSaveError, SaveConflictError } from "../game/saveState";
+import { CloudSaveError, SaveConflictError, SaveReloadRequiredError } from "../game/saveState";
 import { installPresentation, PRESENTATION_CHANGED, rememberLocalSaveNotice } from "../game/presentation";
 import { navigationAction } from "../game/ui/navigationPolicy";
 import { SceneRunGuard } from "../game/sceneRunGuard";
@@ -56,13 +56,14 @@ type Mode = "normal" | "renaming" | "confirming-reset";
 const AUDIO_CYCLE: readonly AudioLevel[] = ["loud", "medium", "quiet", "off"] as const;
 const DIFFICULTY_CYCLE: readonly Difficulty[] = ["forgiving", "standard", "purist"] as const;
 const MAX_NAME_LENGTH = 16;
+const RESET_ACTION_Y = 562;
 
 const ROW_X = 960;
-const ROW_START_Y = 290;
+const ROW_START_Y = 322;
 const ROW_SPACING = 84;
-const LABEL_OFFSET_X = -360;
-const VALUE_OFFSET_X = 80;
-const ACTION_OFFSET_Y = 32;
+const LABEL_OFFSET_X = -470;
+const VALUE_OFFSET_X = 38;
+const ACTION_X = ROW_X - 88;
 const PANEL_W = 1180;
 const PANEL_H = 800;
 const PANEL_X = 960;
@@ -73,6 +74,7 @@ export class SettingsScene extends Phaser.Scene {
   private store!: SaveStore;
   private resetApplied = false;
   private saveConflict = false;
+  private actionPending = false;
   private returnTo = "PortalChamberScene";
   private typingInput!: TypingInputController;
   private mode: Mode = "normal";
@@ -103,14 +105,21 @@ export class SettingsScene extends Phaser.Scene {
 
   playReadout(): PlayReadout {
     const s = this.store.get();
+    if (this.saveConflict) return {
+      caption: this.narrator.text.replace("Press T", "Tap Title"), back: "Title", large: s.textScale === "large",
+    };
+    if (this.actionPending && this.mode === "confirming-reset") {
+      return { caption: this.narrator.text, back: "Cancel", large: s.textScale === "large" };
+    }
+    if (this.actionPending || this.closing) return { automatic: true, caption: this.narrator.text, large: s.textScale === "large" };
     const display: PlayReadout = {
       caption: this.narrator.text
         .replace("Esc cancels typing, then goes back.", "Release clears a word. Back closes settings.")
         .replace("Type back or press Esc to retry.", "Use Back to retry."),
       words: this.typingInput.visibleWords(),
-      task: this.mode === "renaming" ? "Type a name, then Enter to save." : this.mode === "normal"
+      task: this.mode === "renaming" ? "Enter saves. Back cancels." : this.mode === "normal"
         ? `${difficultyLabel(s.difficulty)} · ${s.audioLevel} sound · ${s.textScale} text\nMotion ${s.reducedMotion ? "reduced" : "full"} · Flashes ${s.reducedFlashes ? "reduced" : "full"} · ${s.profileName}`
-        : "Confirm reset or cancel to keep playing.",
+        : this.resetApplied ? "Keep this window open until the save succeeds." : "All progress and settings will be erased.",
       selected: this.mode === "renaming" ? this.renameBuffer + "▏" : undefined,
       back: this.typingInput.hasPendingInput() ? "Release" : "Back",
     };
@@ -126,6 +135,7 @@ export class SettingsScene extends Phaser.Scene {
     this.run.begin();
     this.resetApplied = false;
     this.saveConflict = false;
+    this.actionPending = false;
     this.store = data.store;
     this.returnTo = data.returnTo ?? "PortalChamberScene";
     this.mode = "normal";
@@ -232,7 +242,10 @@ export class SettingsScene extends Phaser.Scene {
       .setOrigin(0.5);
     this.redrawNarratorPlate();
     this.narrator.on("pointerdown", () => {
-      if (this.saveConflict && !this.closing) this.scene.start("TitleScene");
+      if (this.saveConflict && !this.closing) {
+        this.closing = true;
+        this.scene.start("TitleScene");
+      }
     });
 
     this.typingInput = new TypingInputController(this.store);
@@ -330,9 +343,9 @@ export class SettingsScene extends Phaser.Scene {
       .setPosition(PANEL_X, PANEL_Y);
 
     const titleW = 520;
-    const titleH = 102;
+    const titleH = 98;
     const titleX = this.scale.width / 2;
-    const titleY = 138;
+    const titleY = 110;
     const titlePlate = this.add.graphics();
     titlePlate.fillStyle(UI_HEX.parchment, 0.96);
     titlePlate.fillRoundedRect(
@@ -407,7 +420,18 @@ export class SettingsScene extends Phaser.Scene {
     this.drawAction(7, "back", () => { void this.handleBack(); }, -2);
   }
 
+  // Seal the row on its last letter. A second command must not land while
+  // the first banner is fading. Escape may still withdraw a pending reset.
+  private settleAction(): void {
+    this.actionPending = true;
+    for (const item of this.menuTargets) {
+      this.typingInput.unregister(item);
+      if (!item.isComplete()) item.setDimmed(true);
+    }
+  }
+
   private clearMenu(): void {
+    this.actionPending = false;
     this.clearFocusMarks();
     for (const release of [...this.menuAnchorReleases]) {
       release();
@@ -427,8 +451,8 @@ export class SettingsScene extends Phaser.Scene {
     const rowRule = this.add.graphics();
     rowRule.lineStyle(1, UI_HEX.brass, 0.22);
     rowRule.beginPath();
-    rowRule.moveTo(ROW_X + LABEL_OFFSET_X, y + 58);
-    rowRule.lineTo(ROW_X + 420, y + 58);
+    rowRule.moveTo(ROW_X + LABEL_OFFSET_X, y + ROW_SPACING / 2);
+    rowRule.lineTo(ROW_X + 470, y + ROW_SPACING / 2);
     rowRule.strokePath();
     this.rowTexts.push(rowRule);
     this.stageLedgerObject(rowRule, 35 + index * 34, { offsetY: 5 });
@@ -452,6 +476,8 @@ export class SettingsScene extends Phaser.Scene {
           color: UI_CSS.brass,
         })
         .setOrigin(0, 0.5);
+      // A long profile name still belongs inside the right-hand column.
+      if (valueText.width > 458) valueText.setScale(458 / valueText.width);
       this.rowTexts.push(valueText);
       this.stageLedgerObject(valueText, 65 + index * 34);
     }
@@ -529,11 +555,11 @@ export class SettingsScene extends Phaser.Scene {
     onComplete: () => void,
     priority = 0,
   ): void {
-    const y = ROW_START_Y + index * ROW_SPACING + ACTION_OFFSET_Y;
+    const y = ROW_START_Y + index * ROW_SPACING;
     const target = new TextWordTarget({
       scene: this,
       word,
-      x: ROW_X,
+      x: ACTION_X,
       y,
       fontSize: 22,
       outline: true,
@@ -541,7 +567,12 @@ export class SettingsScene extends Phaser.Scene {
       priority,
       onClaim: () => this.pulseMenuRow(index),
       onAdvance: () => this.pulseMenuRowTyping(index),
-      onComplete,
+      onSettled: () => this.settleAction(),
+      onComplete: () => {
+        if (!this.menuTargets.includes(target)) return;
+        this.actionPending = false;
+        onComplete();
+      },
     });
     this.attachActionAnchor(target, index);
     this.typingInput.register(target);
@@ -560,9 +591,9 @@ export class SettingsScene extends Phaser.Scene {
 
   private attachActionAnchor(target: TextWordTarget, index: number): void {
     const y = ROW_START_Y + index * ROW_SPACING;
-    this.attachTargetAnchor(target, ROW_X + VALUE_OFFSET_X - 20, y + 12, {
+    this.attachTargetAnchor(target, ROW_X + VALUE_OFFSET_X - 20, y, {
       alpha: 0.11,
-      targetOffsetY: -14,
+      targetOffsetY: 0,
     });
   }
 
@@ -570,7 +601,7 @@ export class SettingsScene extends Phaser.Scene {
     target: TextWordTarget,
     xOffset: number,
   ): void {
-    this.attachTargetAnchor(target, this.scale.width / 2 + xOffset, 478, {
+    this.attachTargetAnchor(target, this.scale.width / 2 + xOffset, RESET_ACTION_Y - 40, {
       alpha: 0.12,
       targetOffsetY: -16,
     });
@@ -610,13 +641,13 @@ export class SettingsScene extends Phaser.Scene {
 
   private pulseMenuRow(index: number): void {
     const y = ROW_START_Y + index * ROW_SPACING;
-    this.pulseFocusBox(ROW_X + 30, y + 28, 940, 92);
+    this.pulseFocusBox(ROW_X, y, 984, 74);
   }
 
   private pulseMenuRowTyping(index: number): void {
     if (!this.shouldPlayTypingPulse(`row-${index}`)) return;
     const y = ROW_START_Y + index * ROW_SPACING;
-    this.pulseTypingBox(ROW_X + 30, y + 28, 940, 92);
+    this.pulseTypingBox(ROW_X, y, 984, 74);
   }
 
   private shouldPlayTypingPulse(key: string): boolean {
@@ -703,10 +734,10 @@ export class SettingsScene extends Phaser.Scene {
       for (let i = 0; i < 8; i += 1) {
         this.time.delayedCall(90 + i * 55, () => {
           this.pulseTypingBox(
-            ROW_X + 30,
-            ROW_START_Y + i * ROW_SPACING + 28,
-            940,
-            92,
+            ROW_X,
+            ROW_START_Y + i * ROW_SPACING,
+            984,
+            74,
           );
         });
       }
@@ -733,12 +764,12 @@ export class SettingsScene extends Phaser.Scene {
 
     for (let i = 0; i < 8; i += 1) {
       this.time.delayedCall(i * 28, () => {
-        const y = ROW_START_Y + i * ROW_SPACING + 28;
-        const lane = this.add.graphics().setDepth(23).setAlpha(0.4).setPosition(ROW_X + 30, y);
+        const y = ROW_START_Y + i * ROW_SPACING;
+        const lane = this.add.graphics().setDepth(23).setAlpha(0.4).setPosition(ROW_X, y);
         lane.fillStyle(UI_HEX.brass, 0.035);
-        lane.fillRoundedRect(-470, -38, 940, i === 0 ? 92 : 74, 10);
+        lane.fillRoundedRect(-492, -37, 984, 74, 10);
         lane.lineStyle(1, UI_HEX.brass, 0.28);
-        lane.strokeRoundedRect(-470, -38, 940, i === 0 ? 92 : 74, 10);
+        lane.strokeRoundedRect(-492, -37, 984, 74, 10);
         this.tweens.add({
           targets: lane,
           alpha: 0,
@@ -817,6 +848,7 @@ export class SettingsScene extends Phaser.Scene {
 
   private handleRename(): void {
     this.mode = "renaming";
+    this.setNarrator("Choose a profile name of up to 16 characters.");
     this.renameBuffer = this.store.get().profileName;
     this.clearMenu();
 
@@ -885,6 +917,7 @@ export class SettingsScene extends Phaser.Scene {
         color: UI_CSS.ink,
       })
       .setOrigin(0.5);
+    this.refreshRenameField();
     this.stageLedgerObject(this.renameField, 105);
 
     this.renameHint = this.add
@@ -944,22 +977,25 @@ export class SettingsScene extends Phaser.Scene {
     this.mode = "confirming-reset";
     this.clearMenu();
 
-    this.setNarrator(
-      "This will wipe your save. Type `confirm` to do it, or `back` to keep your progress.",
-    );
+    this.setNarrator(this.resetApplied
+      ? "Saving failed. Type retry or back to keep playing."
+      : "Type confirm to erase this save or back to keep it.");
     this.drawResetConfirmPanel();
 
     const confirmTarget = new TextWordTarget({
       scene: this,
-      word: "confirm",
+      word: this.resetApplied ? "retry" : "confirm",
       x: this.scale.width / 2 - 160,
-      y: 520,
+      y: RESET_ACTION_Y,
       fontSize: 34,
       outline: true,
       frame: "banner",
       onClaim: () => this.pulseResetPanel(),
       onAdvance: () => this.pulseResetPanelTyping(),
-      onComplete: () => { void this.performReset(); },
+      onSettled: () => this.settleAction(),
+      onComplete: () => {
+        if (this.menuTargets.includes(confirmTarget)) void this.performReset();
+      },
     });
     this.attachResetTargetAnchor(confirmTarget, -160);
     this.typingInput.register(confirmTarget);
@@ -971,13 +1007,16 @@ export class SettingsScene extends Phaser.Scene {
       scene: this,
       word: "back",
       x: this.scale.width / 2 + 160,
-      y: 520,
+      y: RESET_ACTION_Y,
       fontSize: 34,
       outline: true,
       frame: "banner",
       onClaim: () => this.pulseResetPanel(),
       onAdvance: () => this.pulseResetPanelTyping(),
-      onComplete: () => this.cancelReset(),
+      onSettled: () => this.settleAction(),
+      onComplete: () => {
+        if (this.menuTargets.includes(cancelTarget)) this.cancelReset();
+      },
     });
     this.attachResetTargetAnchor(cancelTarget, 160);
     this.typingInput.register(cancelTarget);
@@ -1024,14 +1063,14 @@ export class SettingsScene extends Phaser.Scene {
     }).setPosition(panelX, panelY).setAlpha(0.56);
 
     const title = this.add
-      .text(panelX, panelY - 60, "Reset save?", {
+      .text(panelX, panelY - 60, this.resetApplied ? "Save again?" : "Reset save?", {
         fontFamily: SERIF,
         fontSize: "34px",
         color: UI_CSS.cream,
       })
       .setOrigin(0.5);
     const warning = this.add
-      .text(panelX, panelY - 26, "Everything in this run will be erased.", {
+      .text(panelX, panelY - 22, this.resetApplied ? "The fresh start is still here." : "All progress and settings will be erased.", {
         fontFamily: SERIF,
         fontSize: "21px",
         fontStyle: "italic",
@@ -1052,8 +1091,10 @@ export class SettingsScene extends Phaser.Scene {
     this.closing = true;
     this.clearMenu();
     this.setNarrator("Saving the fresh start…");
-    resetSave(this.store);
-    this.resetApplied = true;
+    if (!this.resetApplied) {
+      resetSave(this.store);
+      this.resetApplied = true;
+    }
     try {
       // A title reload must never race the old cloud snapshot.
       await this.store.flush();
@@ -1068,18 +1109,25 @@ export class SettingsScene extends Phaser.Scene {
     } catch (error) {
       if (!this.run.isCurrent(token)) return;
       this.closing = false;
-      this.handleReset();
-      this.saveConflict = error instanceof SaveConflictError;
-      if (this.saveConflict) this.narrator.setInteractive({ useHandCursor: true });
-      this.setNarrator(this.saveConflict
-        ? `${error instanceof Error ? error.message : "Saving needs attention."} Press T or click here to choose a save at the title.`
-        : "Could not finish saving the reset. Type confirm to retry, or back to continue this fresh session.");
+      if (!this.showSaveChoice(error)) this.handleReset();
     }
+  }
+
+  private showSaveChoice(error: unknown): boolean {
+    if (!(error instanceof SaveConflictError || error instanceof SaveReloadRequiredError)) return false;
+    this.clearMenu();
+    this.saveConflict = true;
+    this.narrator.setInteractive({ useHandCursor: true });
+    this.setNarrator(error instanceof SaveConflictError
+      ? "Both saves are kept. Press T to review them."
+      : "An account save is ready. Press T to open it.");
+    return true;
   }
 
   private cancelReset(): void {
     this.mode = "normal";
-    this.setNarrator(this.resetApplied ? "The fresh session is kept." : "Save kept. Nothing changed.");
+    this.setNarrator(this.resetApplied ? "This fresh start still needs saving. Use back to try again." : "Save kept. Nothing changed.");
+    this.resetApplied = false;
     this.renderMenu();
   }
 
@@ -1093,11 +1141,8 @@ export class SettingsScene extends Phaser.Scene {
       if (error instanceof CloudSaveError) rememberLocalSaveNotice(this);
       else {
         this.closing = false;
-        this.saveConflict = error instanceof SaveConflictError;
-        if (this.saveConflict) this.narrator.setInteractive({ useHandCursor: true });
-        this.setNarrator(this.saveConflict
-          ? `${error instanceof Error ? error.message : "Saving needs attention."} Press T or click here to choose a save at the title.`
-          : "Could not finish saving. Your changes are still here. Type back or press Esc to retry.");
+        if (this.showSaveChoice(error)) return;
+        this.setNarrator("Could not finish saving. Your changes are still here. Type back or press Esc to retry.");
         this.renderMenu();
         return;
       }
@@ -1121,9 +1166,19 @@ export class SettingsScene extends Phaser.Scene {
 
   private onKeyDown(event: KeyboardEvent): void {
     if (this.closing || event.ctrlKey || event.metaKey || event.altKey) return;
-    if (this.saveConflict && event.key.toLowerCase() === "t" && !event.repeat) {
-      event.preventDefault();
-      this.scene.start("TitleScene");
+    if (this.saveConflict) {
+      if (!event.repeat && (event.key.toLowerCase() === "t" || event.key === "Escape")) {
+        event.preventDefault();
+        this.closing = true;
+        this.scene.start("TitleScene");
+      }
+      return;
+    }
+    if (this.actionPending) {
+      if (this.mode === "confirming-reset" && event.key === "Escape" && !event.repeat) {
+        event.preventDefault();
+        this.cancelReset();
+      }
       return;
     }
     if (this.mode === "renaming") {
@@ -1155,7 +1210,7 @@ export class SettingsScene extends Phaser.Scene {
       if (this.renameBuffer.length > 0) {
         this.renameBuffer = this.renameBuffer.slice(0, -1);
         playClack();
-        this.renameField?.setText(this.renameBuffer || " ");
+        this.refreshRenameField();
         this.pulseRenameField();
       }
       return;
@@ -1166,10 +1221,16 @@ export class SettingsScene extends Phaser.Scene {
       if (code >= 0x20 && code <= 0x7e) {
         this.renameBuffer += event.key;
         playClack();
-        this.renameField?.setText(this.renameBuffer);
+        this.refreshRenameField();
         this.pulseRenameField();
       }
     }
+  }
+
+  private refreshRenameField(): void {
+    if (!this.renameField) return;
+    this.renameField.setText(this.renameBuffer || " ");
+    this.renameField.setScale(Math.min(1, 462 / Math.max(1, this.renameField.width)));
   }
 
   private pulseRenameField(): void {

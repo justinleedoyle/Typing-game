@@ -13,7 +13,7 @@ export interface PlayReadout {
   revisits?: readonly string[];
   reading?: "continue" | "replay";
   status?: string;
-  timing?: { color: "blue" | "amber"; ready: boolean; boundary: boolean };
+  timing?: { color: "blue" | "amber"; ready: boolean; boundary: boolean; until?: number };
   arrows?: "page" | "shelf" | "menu";
   selected?: string;
   large?: boolean;

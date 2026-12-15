@@ -133,7 +133,7 @@ const OPENING_LINES: readonly RunaLine[] = [
     id: "opening_beat6_almanac_speech",
     scene: "opening",
     trigger: "OpeningScene.beat6() — Quiet Lord foreshadow + Almanac reveal",
-    text: "The Quiet Lord has been waking for some time. Across the Realms Beyond he gathers an army that hates language and loves silence. He will come here — soon. This is the Almanac. It remembers every place you go, every soul you save, everything you carry home. It is yours now.",
+    text: "The Quiet Lord is gathering an army. Soon he’ll come to silence us, too. Here, Wren. This Almanac is yours. It remembers where you go, who you save and what you bring home.",
     tone: "reading",
   },
   {
@@ -900,7 +900,7 @@ const FORGE_LINES: readonly RunaLine[] = [
     id: "forge_wave1_intro",
     scene: "forge",
     trigger: "ClockworkForgeScene.startWave1() — first golems advance (wired)",
-    text: "Three golems stir. Each name turns from soft to SHOUTED — hold Shift through the capitals, or the brass won't heed you.",
+    text: "Three golems stir. Their names begin in a whisper and end in a SHOUT.",
     tone: "urgent",
     isNew: true,
   },

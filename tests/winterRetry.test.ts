@@ -67,7 +67,7 @@ function fixture(index: number, reduced = false) {
 
 await suite("Winter retry clarity: first-entry wave cards retain their existing teaching and single Continue", () => {
   const expectedCaptions = [
-    "One wolf waits ahead. Type its word before it reaches Wren. Candles are your health; Heart shows accuracy. Clean typing fills Soul. When thunder is ready, hold Shift on the first letter to push the pack back. An empty Soul meter still lets you type normally.",
+    "Type the word before the wolf reaches Wren. Candles show health, Heart shows accuracy. Clean typing fills Soul. For thunder, hold Shift on the first letter. You can always type without it.",
     "two more — together, this time. they come as a pair.",
     "the pack closes. something larger watches from behind them.",
   ];

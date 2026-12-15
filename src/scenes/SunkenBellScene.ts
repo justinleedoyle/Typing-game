@@ -210,6 +210,9 @@ export class SunkenBellScene extends Phaser.Scene {
   //    the beat) for the Warden's Phase 2.
   private beatPhase: "on" | "off" | "free" = "free";
   private beatLocked = false;
+  // The Warden keeps the selected word but wipes its letters after a missed
+  // hyphen. Leave a reason visible until the player restarts or releases it.
+  private retryHyphen = false;
   private rhythmPracticeActive = false;
   private rhythmPracticeTarget: TextWordTarget | null = null;
   private rhythmPracticeCoach: Phaser.GameObjects.Text | null = null;
@@ -265,7 +268,7 @@ export class SunkenBellScene extends Phaser.Scene {
       if (this.beatLocked) {
         display.caption = "";
         display.speaker = "";
-        display.task = "Start each word and hyphen on blue.";
+        if (!this.retryHyphen) display.task = "Start each word and hyphen on blue.";
       }
       const hasClaim = this.typingInput.hasTypedPrefix();
       const nextChar = this.typingInput.peekClaimedNext();
@@ -274,6 +277,7 @@ export class SunkenBellScene extends Phaser.Scene {
         const off = this.beatPhase === "off";
         display.timing = { color: off ? "amber" : "blue", boundary: gated === "desync",
           ready: off ? this.beatClock.isInOffbeatWindow() : this.beatClock.isInWindow() };
+        if (!reducedMotion(this)) display.timing.until = this.beatClock.untilWindow(off);
       }
     }
     display.large = this.store.get().textScale === "large";
@@ -306,6 +310,7 @@ export class SunkenBellScene extends Phaser.Scene {
     this.revisitMemoryWordAnchor = null;
     this.beatPhase = "free";
     this.beatLocked = false;
+    this.retryHyphen = false;
     this.rhythmPracticeActive = false;
     this.rhythmPracticeTarget = null;
     this.rhythmPracticeCoach = null;
@@ -842,7 +847,12 @@ export class SunkenBellScene extends Phaser.Scene {
 
   private revisitMemoryWordPosition(idx: number, total: number): { x: number; y: number } {
     const cue = this.revisitMemoryCuePosition(idx, total);
-    return { x: cue.x, y: cue.y - 108 };
+    // Older journeys can lack a remembered door. Wren then stands at the
+    // centre of the nave, between the two middle ripples.
+    const y = Math.abs(cue.x - this.wrenContainer.x) < 160
+      ? Math.min(cue.y - 108, this.wrenContainer.y - 280)
+      : cue.y - 108;
+    return { x: cue.x, y };
   }
 
   private attachRevisitMemoryWordAnchor(target: TextWordTarget): void {
@@ -1349,6 +1359,9 @@ export class SunkenBellScene extends Phaser.Scene {
     // Backspace / Escape always flow through — reverse or abort, never gated.
     if (key === "Backspace" || key === "Escape") {
       this.typingInput.handleChar(key);
+      if (this.retryHyphen && !this.typingInput.hasPendingInput()) {
+        this.setHyphenRetry(false);
+      }
       return;
     }
     // Ignore bare modifiers / navigation keys (Shift on its own, arrows, etc.)
@@ -1389,6 +1402,9 @@ export class SunkenBellScene extends Phaser.Scene {
 
     if (decision === "accept") {
       this.typingInput.handleChar(key);
+      if (this.retryHyphen && (this.typingInput.hasTypedPrefix() || !this.typingInput.hasPendingInput())) {
+        this.setHyphenRetry(false);
+      }
       return;
     }
 
@@ -1399,6 +1415,13 @@ export class SunkenBellScene extends Phaser.Scene {
       return;
     }
     this.registerStumble(decision === "desync");
+    if (decision === "desync") this.setHyphenRetry(true);
+  }
+
+  private setHyphenRetry(retry: boolean): void {
+    this.retryHyphen = retry;
+    this.band.setObjective(retry ? "Missed the hyphen. Restart this word on blue."
+      : "Start on blue. Wait for blue at each hyphen.");
   }
 
   /** Off-beat / de-sync penalty: Wren flinches, the camera shakes, the combo
@@ -2739,7 +2762,7 @@ export class SunkenBellScene extends Phaser.Scene {
     this.beatLocked = true;
 
     this.narration.say("sunken_warden_phase2");
-    this.band.setObjective("Start on blue. Wait for blue at each hyphen.");
+    this.setHyphenRetry(false);
     this.playWardenStagePulse(wardenSprite, true);
 
     const phrases = ["tide-and-toll", "deep-and-dark", "still-and-stir"];
@@ -2798,7 +2821,7 @@ export class SunkenBellScene extends Phaser.Scene {
     this.checkpoint("warden3");
     const passage = "i am the bell. i drink the sea.";
     const words = passage.split(" ");
-    this.setNarrator(`The Warden's verse: ${passage}\n\nEight words, one per toll. Start each on the blue pulse and finish before the next toll. Include punctuation; do not type spaces between prompts. A missed word restarts its sentence after one rest toll.`);
+    this.setNarrator(`${passage}\nStart each word on blue. Finish before the next toll. Type the periods. No spaces. Miss a word and you’ll rest one toll, then retry that sentence.`);
     this.setStoryObjective("Read the full verse, then continue. Eight words; include punctuation, with no spaces between prompts.");
     this.playWardenStagePulse(wardenSprite, true);
     let wordIndex = 0;
@@ -4670,6 +4693,7 @@ export class SunkenBellScene extends Phaser.Scene {
   private setStoryObjective(text: string): void {
     this.beatPhase = "free";
     this.beatLocked = false;
+    this.retryHyphen = false;
     this.band.setObjective(text);
     this.tweens.killTweensOf(this.beatRing);
     this.tweens.killTweensOf(this.offbeatRing);

@@ -10,8 +10,9 @@ import { assert, assertEqual, suite } from "./_assert";
 const url = new URL("../src/scenes/SunkenBellScene.ts", import.meta.url);
 const source = ts.createSourceFile(url.pathname, readFileSync(url, "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
 const owner = source.statements.find(ts.isClassDeclaration)!;
-const method = owner.members.find((member) => member.name?.getText(source) === "onKeyDown")!;
-const code = ts.transpileModule(`class Harness { ${method.getText(source)} }`, {
+const methods = owner.members.filter(member => ["onKeyDown", "setHyphenRetry"].includes(member.name?.getText(source) ?? ""))
+  .map(member => member.getText(source)).join("\n");
+const code = ts.transpileModule(`class Harness { ${methods} }`, {
   compilerOptions: { target: ts.ScriptTarget.ES2022 },
 }).outputText;
 const Bell = new Function("decideBeatGate", "isPuristToggleKey", "playClack", `${code}; return Harness;`)(
@@ -40,7 +41,9 @@ function encounter(words: string[], metered = false, phase = "on") {
   targets.forEach((target) => input.register(target));
   const stumbles: boolean[] = [];
   const bell = new Bell();
+  const tasks: string[] = [];
   Object.assign(bell, {
+    band: { setObjective: (task: string) => tasks.push(task) },
     typingInput: input, reading: { handleKey: () => false }, beatPhase: phase, beatLocked: metered,
     beatClock: {
       isInWindow: () => isOnBeat(now % 2000, 350),
@@ -48,7 +51,7 @@ function encounter(words: string[], metered = false, phase = "on") {
     },
     registerStumble(desync: boolean) { stumbles.push(desync); if (desync) input.resetClaimedProgress(); },
   });
-  return { input, targets, stumbles, type(char: string, at: number) {
+  return { input, targets, stumbles, tasks, type(char: string, at: number) {
     now = at;
     bell.onKeyDown({ key: char, ctrlKey: false, metaKey: false, repeat: false });
   } };
@@ -90,12 +93,21 @@ await suite("Bell rhythm: pending-input ownership preserves metered hyphens and 
   assertEqual(fight.stumbles, [true], "hyphen outside the toll still desynchronizes");
   assertEqual(fight.targets[0].cursor, 0, "desync wipes the metered word");
   assert(fight.input.hasPendingInput() && !fight.input.hasTypedPrefix(), "a failed word is still selected, with zero written letters");
+  assertEqual(fight.tasks.at(-1), "Missed the hyphen. Restart this word on blue.", "explain why accepted letters vanished");
   fight.type("t", 670);
+  assertEqual(fight.tasks.length, 1, "an early retry does not erase the recovery instruction");
   assertEqual([fight.stumbles, fight.targets[0].cursor], [[true, false], 0], "a retry cannot start between beats");
   fight.type("t", 2090);
   assertEqual(fight.targets[0].cursor, 1, "the next blue beat starts the same word");
+  assertEqual(fight.tasks.at(-1), "Start on blue. Wait for blue at each hyphen.", "correct restart restores the rule");
   fight.type("Escape", 2200);
   assert(!fight.input.hasPendingInput(), "Escape releases metered ownership");
+  for (const release of ["Escape", "Backspace"]) {
+    const again = encounter(["tide-and-toll"], true);
+    for (const [i, letter] of [..."tide"].entries()) again.type(letter, i * 60);
+    again.type("-", 610); again.type(release, 760);
+    assertEqual(again.tasks.at(-1), "Start on blue. Wait for blue at each hyphen.", "releasing the word ends the retry prompt");
+  }
   const shared = encounter(["salt", "still"]);
   shared.type("s", 340);
   shared.type("Backspace", 400);

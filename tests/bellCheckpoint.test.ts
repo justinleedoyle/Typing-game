@@ -476,6 +476,10 @@ await suite("Bell checkpoints: choir and Warden completion boundaries skip defea
   assertEqual([cue.caption, cue.speaker, cue.task, cue.words.length, cue.timing],
     ["", "", "Start each word and hyphen on blue.", 3, { color: "blue", boundary: false, ready: true }],
     "the phone shows one timing rule, three targets and the actual pulse after the reading pause");
+  resumed.scene.setHyphenRetry(true);
+  assertEqual(resumed.scene.playReadout().task, "Missed the hyphen. Restart this word on blue.", "small screens keep the reason beside the word");
+  resumed.scene.setStoryObjective("Keep walking");
+  assert(!resumed.scene.retryHyphen, "the rhythm lesson cannot follow Wren into a story passage");
   const defeat = fixture(chosen("chant", null)); defeat.scene.onWardenDefeated(node());
   const freed = await defeat.reload(); freed.scene.resumeBell();
   assert(freed.hasGate() && freed.scene.activeTargets.length === 0 && !freed.scene.beatClock.running, "defeat response resumes with no combat or targets");

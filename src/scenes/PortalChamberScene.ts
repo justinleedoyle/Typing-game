@@ -19,7 +19,7 @@ import { RELICS } from "../game/relics";
 import { resolveRealmFork } from "../game/realmChoices";
 import { quietLordFragment } from "../game/realmLore";
 import { winterReturnRoute } from "../game/winterReturnRoute";
-import type { Difficulty, SaveStore } from "../game/saveState";
+import { type Difficulty, type SaveStore, SaveConflictError, SaveReloadRequiredError } from "../game/saveState";
 import { currentUserDisplayName } from "../game/supabaseClient";
 import { watchSaveOwner } from "../game/saveOwner";
 import { showCloudSaves } from "../game/ui/cloudSaves";
@@ -241,6 +241,7 @@ export class PortalChamberScene extends Phaser.Scene {
   private shelfNote: Phaser.GameObjects.Container | null = null;
   private shelfMarker: Phaser.GameObjects.Graphics | null = null;
   private shelfTiles: Phaser.GameObjects.Container[] = [];
+  private shelfCaptions: Phaser.GameObjects.Text[] = [];
   private shelfDisplayObjects: Phaser.GameObjects.GameObject[] = [];
   private accountDisplayObjects: Phaser.GameObjects.GameObject[] = [];
   private difficultyNotice?: Phaser.GameObjects.Container;
@@ -268,9 +269,14 @@ export class PortalChamberScene extends Phaser.Scene {
   private confirmingNewGame = false;
   private newGameRequest = 0;
   private newGamePrepared = false;
+  private newGameReview = false;
   private newGameLifetime = 0;
 
   playReadout(): PlayReadout {
+    if (this.newGameReview) {
+      return { caption: this.narration.currentText().replace("Press T", "Tap Title"), back: "Title", large: this.store.get().textScale === "large" };
+    }
+    if (this.restartingNewGame) return { caption: "Saving your new journey…", automatic: true, large: this.store.get().textScale === "large" };
     if (this.zoneActionPending && !this.confirmingNewGame) {
       return { task: this.travellingTo, automatic: true, large: this.store.get().textScale === "large" };
     }
@@ -278,6 +284,7 @@ export class PortalChamberScene extends Phaser.Scene {
     if (!this.typingInput.hasPendingInput() && this.activeZone !== "portals") {
       display.back = this.confirmingNewGame ? "Cancel" : "Portals";
     }
+    if (this.newGamePrepared) display.back = this.typingInput.hasPendingInput() ? "Release" : "Pause";
     if (this.activeZone === "shelf") {
       const items = this.shelfItems();
       const note = keepsakeNotes(items[this.shelfIndex]);
@@ -319,6 +326,7 @@ export class PortalChamberScene extends Phaser.Scene {
     this.stationWordAnchorReleases = [];
     this.persistentStationWordAnchorReleases = [];
     this.deskDisplayObjects = [];
+    this.shelfCaptions = [];
     this.shelfDisplayObjects = [];
     this.shelfTiles = [];
     this.shelfIndex = 0;
@@ -344,6 +352,7 @@ export class PortalChamberScene extends Phaser.Scene {
     this.confirmingNewGame = false;
     this.newGameRequest += 1;
     this.newGamePrepared = false;
+    this.newGameReview = false;
   }
 
   preload(): void {
@@ -372,7 +381,7 @@ export class PortalChamberScene extends Phaser.Scene {
     this.chapterMenu = installChapterMenu(this, {
       store: this.store,
       hasClaim: () => !!this.typingInput && (this.typingInput.hasClaim() || this.typingInput.getTypingBuffer().length > 0),
-      escapeHint: () => this.confirmingNewGame ? "Esc · keep journey" : this.newGamePrepared ? "Save retry" : this.activeZone === "portals" ? "Esc · pause" : "Esc · portals",
+      escapeHint: () => this.confirmingNewGame ? "Esc · keep journey" : this.newGameReview ? "Esc · title" : this.newGamePrepared ? "Esc · pause" : this.activeZone === "portals" ? "Esc · pause" : "Esc · portals",
       onLeave: () => this.scene.start("TitleScene"),
       leaveLabel: "Save & return to title",
       leaveHint: "Save & return checks your latest saved place. Continue from the title to resume there.",
@@ -1858,7 +1867,15 @@ export class PortalChamberScene extends Phaser.Scene {
       this.typingInput.reset();
       this.input.keyboard?.off("keydown", this.onKeyDown, this);
       this.almanacOverlayOpen = true;
+      // Keep the room and physical keepsakes in the margins. Only the
+      // open book should be giving instructions or showing commands.
+      this.clearZoneTargets();
+      this.narration.clear();
+      this.chapterMenu?.setCovered(true);
+      for (const text of this.shelfCaptions) text.setVisible(false);
+      for (const object of this.portalInstructionObjects) object.setVisible(false);
       this.shelfNote?.setVisible(false);
+      this.shelfMarker?.setVisible(false);
       this.scene.launch("AlmanacScene", { store: this.store, overlay: true });
       this.scene.pause();
     });
@@ -1871,6 +1888,7 @@ export class PortalChamberScene extends Phaser.Scene {
     this.almanacOverlayOpen = false;
     this.openingUtilityScene = false;
     this.input.keyboard?.on("keydown", this.onKeyDown, this);
+    this.chapterMenu?.setCovered(false);
     // Rebuild the initiating station after its completed word is gone.
     this.enterZone(this.almanacReturnZone ?? "desk", false);
   }
@@ -1880,9 +1898,20 @@ export class PortalChamberScene extends Phaser.Scene {
   private onKeyDown(event: KeyboardEvent): void {
     if (this.restartingNewGame) return;
     if (this.zoneActionPending && !(this.confirmingNewGame && event.key === "Escape")) return;
-    // Once a confirmed reset is prepared, only its save retry is available.
+    if (this.newGameReview) {
+      if (!event.ctrlKey && !event.metaKey && !event.altKey && !event.repeat &&
+          (event.key === "Escape" || event.key.toLowerCase() === "t")) {
+        event.preventDefault();
+        this.restartingNewGame = true;
+        this.newGameReview = false;
+        this.scene.start("TitleScene");
+      }
+      return;
+    }
+    // A retry belongs to the fresh journey, never to the old room commands.
     if (this.newGamePrepared) {
-      if (!event.ctrlKey && !event.metaKey) this.typingInput.handleChar(event.key);
+      if (this.chapterMenu?.handleKey(event)) return;
+      if (!event.ctrlKey && !event.metaKey && !event.altKey) this.typingInput.handleChar(event.key);
       return;
     }
     if (this.confirmingNewGame) {
@@ -3223,6 +3252,7 @@ export class PortalChamberScene extends Phaser.Scene {
         fontFamily: SERIF, fontSize: "15px", fontStyle: "italic", color: PALETTE.cream,
         align: "center", stroke: "#0b0a0f", strokeThickness: 3,
       }).setOrigin(0.5).setDepth(1);
+    this.shelfCaptions = [label, hint];
     this.shelfDisplayObjects.push(label, hint);
     this.stageShelfObject(label, 35);
     this.stageShelfObject(hint, 35);
@@ -3263,6 +3293,7 @@ export class PortalChamberScene extends Phaser.Scene {
     this.shelfMarker = null;
     this.shelfNote = null;
     this.shelfTiles = [];
+    this.shelfCaptions = [];
     for (const obj of this.shelfDisplayObjects) {
       this.tweens.killTweensOf(obj);
       obj.destroy();
@@ -3383,10 +3414,19 @@ export class PortalChamberScene extends Phaser.Scene {
     }
     try {
       await store.flush();
-    } catch {
+    } catch (error) {
       if (!ownsScene()) return;
       this.restartingNewGame = false;
       this.clearZoneTargets();
+      // An informed choice is required. Repeating the same write cannot
+      // resolve two different journeys or load a newly available account.
+      if (error instanceof SaveConflictError || error instanceof SaveReloadRequiredError) {
+        this.newGameReview = true;
+        this.narration.sayRaw(error instanceof SaveConflictError
+          ? "Both journeys are kept. Press T to review them."
+          : "An account journey is ready. Press T to open it.");
+        return;
+      }
       this.narration.sayRaw("Your new journey is ready, but could not be saved. Type retry to save it before continuing.");
       const retry = new TextWordTarget({
         scene: this, word: "retry", x: this.scale.width / 2, y: PORTAL_CALL_WORD_Y,

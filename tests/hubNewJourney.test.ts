@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import ts from "typescript";
 import EventEmitter from "eventemitter3";
 import { TypingInputController, type WordTarget } from "../src/game/typingInput";
-import { SaveStore, emptySave, type SaveState } from "../src/game/saveState";
+import { SaveStore, emptySave, SaveConflictError, SaveReloadRequiredError, type SaveState } from "../src/game/saveState";
 import { resetSave } from "../src/game/resetSave";
 import { navigationAction } from "../src/game/ui/navigationPolicy";
 import { assert, assertEqual, suite } from "./_assert";
@@ -40,7 +40,7 @@ const progress = (state: Readonly<SaveState>) => {
 };
 
 function fixture() {
-  let now = 0, active = true, paused = false, resetCalls = 0, startCalls = 0, failSave = false, holdSave = false;
+  let now = 0, active = true, paused = false, resetCalls = 0, startCalls = 0, failSave: boolean | Error = false, holdSave = false;
   const pending: { at: number; next: () => void }[] = [];
   const saveHolds: { resolve: () => void; reject: () => void }[] = [];
   const targets: Target[] = [], objects: any[] = [], auth: { resolve: (name: string | null) => void }[] = [];
@@ -83,11 +83,11 @@ function fixture() {
   initial.textScale = "large"; initial.audioLevel = "quiet"; initial.reducedMotion = true;
   const store = new SaveStore({ load: async () => initial, save: async state => {
     if (holdSave) await new Promise<void>((resolve, reject) => saveHolds.push({ resolve, reject: () => reject(new Error("fixture delayed disk failure")) }));
-    if (failSave) throw new Error("fixture disk failure");
+    if (failSave) throw failSave instanceof Error ? failSave : new Error("fixture disk failure");
     writes.push(structuredClone(state));
   } }, initial, { saveDelayMs: 60_000 });
   const globals = {
-    REALM_GLYPHS,
+    REALM_GLYPHS, SaveConflictError, SaveReloadRequiredError,
     TextWordTarget: Target, navigationAction, resetSave: (value: SaveStore, again: boolean) => { resetCalls++; resetSave(value, again); },
     currentUserDisplayName: () => new Promise<string | null>(resolve => auth.push({ resolve })), desktopBridge: () => null,
     signInWithGoogle: noop, signOut: noop, isPuristToggleKey: () => false, playClack: noop, playChime: noop,
@@ -99,7 +99,7 @@ function fixture() {
   const hub = new Hub(), keyboard = new Set([hub.onKeyDown]), camera = new EventEmitter();
   Object.assign(hub, {
     store, scale: { width: 1920, height: 1080 }, activeZone: "portals", zoneTargets: [],
-    portalInstructionObjects: [], portalWordAnchors: [], stationWordAnchorReleases: [], accountDisplayObjects: [],
+    shelfCaptions: [], portalInstructionObjects: [], portalWordAnchors: [], stationWordAnchorReleases: [], accountDisplayObjects: [],
     narration: { clear: noop, say: noop, sayRaw: noop, clearAfter: noop },
     typingInput: new TypingInputController(store),
     clearDeskDisplay: noop, clearShelfDisplay: noop, drawDisplayShelf: noop, walkWrenTo: noop, settleHubArrival: noop,
@@ -108,7 +108,7 @@ function fixture() {
     playPortalClaimLine: noop, focusPortalForScene: noop, setCompletedPortalFocus: noop, pulsePortalTyping: noop,
     attachPortalWordAnchor: () => noop, attachStationWordAnchor: () => noop,
     stageHubTarget: noop, drawAccountStationPanel: noop, playAccountPanelWake: noop, stageAccountObject: noop,
-    playUtilityStationExitWake: noop, playBeginAgainWake: noop, enterSettings: noop, chapterMenu: { handleKey: () => false, destroy: noop },
+    playUtilityStationExitWake: noop, playBeginAgainWake: noop, enterSettings: noop, chapterMenu: { handleKey: () => false, setCovered: noop, destroy: noop },
     events: new EventEmitter(), clearPersistentStationWordAnchors: noop,
     input: { keyboard: { on(_name: string, fn: any) { keyboard.add(fn); }, off(_name: string, fn: any) { keyboard.delete(fn); } } },
     scene: { isActive: () => active, isPaused: () => paused, start: (...args: any[]) => starts.push(args),
@@ -127,7 +127,7 @@ function fixture() {
   const type = (word: string) => { if (active && keyboard.has(hub.onKeyDown)) for (const char of word) hub.onKeyDown(key(char)); };
   const live = (word: string) => hub.zoneTargets.find((target: Target) => !target.destroyed && target.opts.word === word) as Target | undefined;
   return { hub, store, targets, objects, auth, starts, launches, fades, writes, camera, keyboard, tick, type, live, pending, saveHolds,
-    resetCalls: () => resetCalls, startCalls: () => startCalls, failSave: (value: boolean) => { failSave = value; },
+    resetCalls: () => resetCalls, startCalls: () => startCalls, failSave: (value: boolean | Error) => { failSave = value; },
     settle: async () => { await Promise.all(inFlight); await microtasks(); },
     holdSaves: (value: boolean) => { holdSave = value; },
     pause: () => { active = false; paused = true; }, resume: () => { active = true; paused = false; hub.events.emit("resume"); },
@@ -366,4 +366,22 @@ await suite("Chamber: a second station cannot steal the room during the first wo
   f.type("portals"); f.tick(320);
   assertEqual(f.hub.activeZone, "portals", "navigation works immediately after closing");
   await f.store.flush();
+});
+
+await suite("New journey: another saved copy requires a review at the title, never an endless reset retry", async () => {
+  for (const [failure, action] of [[new SaveConflictError(), "Escape"], [new SaveReloadRequiredError(), "t"]] as const) {
+    const f = fixture();
+    f.failSave(failure);
+    f.hub.enterZone("account", false);
+    f.hub.requestNewGame();
+    f.type("confirm new journey"); f.tick(320); await f.settle();
+    assert(f.hub.newGameReview && !f.live("retry"), "a choice cannot be replaced by a blind write");
+    f.hub.onKeyDown({ ...key(action), repeat: true });
+    f.type("profile");
+    assertEqual(f.starts, [], "held keys and old account commands cannot leave this review");
+    f.hub.onKeyDown(key(action));
+    assertEqual(f.starts.map(args => args[0]), ["TitleScene"], "the review opens the title with the preserved copies");
+    assertEqual(f.resetCalls(), 1, "only one fresh run is prepared");
+    f.failSave(false); await f.store.flush();
+  }
 });

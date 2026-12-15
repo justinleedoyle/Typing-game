@@ -149,7 +149,7 @@ function withHidden(hidden: boolean, work: () => void): void {
 }
 
 function text(value = "") {
-  return { text: value, updates: 0, setOrigin() { return this; }, setDepth() { return this; }, setVisible() { return this; },
+  return { text: value, updates: 0, visible: true, setOrigin() { return this; }, setDepth() { return this; }, setVisible(value: boolean) { this.visible = value; return this; },
     setText(value: string) { this.text = value; this.updates++; return this; }, destroy() {} };
 }
 function fixture(escapeHint?: () => string) {
@@ -485,6 +485,13 @@ await suite("pause hint: room navigation stays truthful and typing cancellation 
   const hint = f.texts[0]!;
   f.sceneEvents.emit("postupdate");
   assertEqual(hint.text, "Esc · portals", "a room station names its actual back destination");
+  f.menu.setCovered(true);
+  assert(!hint.visible, "the open book owns Escape");
+  f.sceneEvents.emit("almanac-screen-keys", true);
+  f.menu.setCovered(false);
+  assert(!hint.visible, "the touch keyboard still owns Escape after closing the book");
+  f.sceneEvents.emit("almanac-screen-keys", false);
+  assert(hint.visible, "returning to hardware keys restores the chamber hint");
   f.state.claim = true;
   f.sceneEvents.emit("postupdate");
   assertEqual(hint.text, "Esc · release word", "a partial command releases before leaving its station");

@@ -1036,7 +1036,11 @@ export class SkyIslandScene extends Phaser.Scene {
 
   private revisitMemoryWordPosition(idx: number, total: number): { x: number; y: number } {
     const cue = this.revisitMemoryCuePosition(idx, total);
-    return { x: cue.x, y: cue.y - 110 };
+    // The middle lantern passes behind Wren. Keep its word above the hood.
+    const y = Math.abs(cue.x - this.wrenContainer.x) <= 160
+      ? Math.min(cue.y - 110, this.wrenContainer.y - 280)
+      : cue.y - 110;
+    return { x: cue.x, y };
   }
 
   private attachRevisitMemoryWordAnchor(target: TextWordTarget): void {

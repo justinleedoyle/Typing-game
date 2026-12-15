@@ -1,5 +1,5 @@
 import Phaser from "phaser";
-import { CloudSaveError, SaveConflictError, SaveReloadRequiredError, type AudioLevel, type Difficulty, type SaveStore } from "../saveState";
+import { CloudSaveError, SaveConflictError, SaveReloadRequiredError, type AudioLevel, type Difficulty, type SaveState, type SaveStore } from "../saveState";
 import { setAudioLevel } from "../../audio/context";
 import { installPresentation, PRESENTATION_CHANGED, rememberLocalSaveNotice, localSaveNotice } from "../presentation";
 import { SERIF } from "../palette";
@@ -16,7 +16,8 @@ interface ChapterMenuOptions {
   escapeHint?: () => string;
   onLeave: () => void;
   leaveLabel?: string;
-  leaveHint?: string;
+  /** A realm can be completed while this menu is installed. Resolve its hint on pause. */
+  leaveHint?: string | ((state: Readonly<SaveState>) => string);
 }
 interface PauseData extends ChapterMenuOptions { owner: Phaser.Scene }
 const KEY = "ChapterPauseMenu";
@@ -119,10 +120,11 @@ class ChapterPauseMenu extends Phaser.Scene {
   private render(): void {
     const s = this.config.store.get();
     const needsRetry = this.config.store.getLastError() !== null;
+    const hint = this.config.leaveHint;
     this.saveHint.setText(needsRetry
       ? "Saving needs attention. Resume retries saving; Save & return checks it before leaving."
-      : this.config.leaveHint ?? "Leaving saves the latest chapter checkpoint. An unfinished fight restarts safely.");
-    const labels = [needsRetry ? "Retry save & resume" : "Resume", this.config.leaveLabel ?? (this.config.owner.scene.key === "OpeningScene" ? "Save & return to title" : "Save & return to chamber"),
+      : (typeof hint === "function" ? hint(s) : hint) ?? "Leaving saves the latest chapter checkpoint. An unfinished fight restarts safely.");
+    const labels = [needsRetry ? "Retry save & resume" : "Resume", this.config.leaveLabel ?? (this.config.owner.scene.key === "OpeningScene" ? "Save & return to title" : "Save & return to library"),
       `Difficulty: ${difficultyLabel(s.difficulty)}`, `Sound: ${s.audioLevel}`, `Dialogue text: ${s.textScale}`,
       `Reduced decorative motion: ${s.reducedMotion ? "on" : "off"}`,
       `Reduced flashes: ${s.reducedFlashes ? "on" : "off"}`];

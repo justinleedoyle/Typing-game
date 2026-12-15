@@ -29,6 +29,7 @@ await suite("save choice: journey summaries distinguish chapter checkpoints and 
   const state = emptySave("Example player");
   assert(saveJourneySummary(state).includes("Opening in progress"), "fresh/unfinished opening is recognizable");
   state.typewriterAwakened = true;
+  assert(saveJourneySummary(state).includes("At the portal library"), "save transfers use the same place name as the title");
   state.checkpoint = { scene: "WinterMountainScene", step: "heldur-answer", data: { index: 1 } };
   assert(saveJourneySummary(state).includes("Winter Mountain in progress"), "checkpoint has a player-facing location");
   assert(!saveJourneySummary(state).includes("heldur-answer"), "internal checkpoint key is not displayed");
@@ -36,7 +37,7 @@ await suite("save choice: journey summaries distinguish chapter checkpoints and 
     ["SkyIslandScene", "Sky Island"], ["HauntedWoodScene", "Haunted Wood"]] as const) {
     state.checkpoint = { scene, step: "fork1", data: {} } satisfies SaveCheckpoint;
     const chapter = saveJourneySummary(state);
-    assert(chapter.includes(`${label} in progress`) && !chapter.includes("At the Portal Chamber"), "later chapter recovery identifies the real location");
+    assert(chapter.includes(`${label} in progress`) && !chapter.includes("At the portal library"), "later chapter recovery identifies the real location");
     assert(!chapter.includes("fork1"), "internal stage names remain outside the recovery screen");
   }
   state.checkpoint = null;

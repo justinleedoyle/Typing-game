@@ -2,6 +2,7 @@ import { spellLetter } from "../mobileInput";
 import { chapterReadout, type PlayReadout } from "../game/ui/playReadout";
 import { beginAssetLoad, assetLoadBlocked } from "../game/assetLoadRecovery";
 import { installChapterMenu } from "../game/ui/pauseMenu";
+import { realmExitHint } from "../game/ui/navigationPolicy";
 import { checkpointIndex } from "../game/chapterFlow";
 import { forgePassageIndex, forgeStep, type ForgeStep } from "../game/forgeCheckpoint";
 import { rememberRealmFork, resolveRealmFork, resolveCompanionDecision, rememberCompanionDecision, type RealmFork } from "../game/realmChoices";
@@ -378,9 +379,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
       store: this.store,
       hasClaim: () => !!this.typingInput && (this.typingInput.hasClaim() || this.typingInput.getTypingBuffer().length > 0),
       onLeave: () => this.scene.start("PortalChamberScene", { store: this.store }),
-      leaveHint: this.revisit
-        ? "This memory can be replayed from the beginning. Your saved journey and collected keepsakes stay saved."
-        : "Your last completed beat is saved. Returning here restarts the current encounter or unfinished phrase; your choices and collected keepsakes stay saved.",
+      leaveHint: state => realmExitHint("Clockwork Forge", this.revisit || !!state.realms["clockwork-forge"]?.cleared),
     });
     this.cameras.main.fadeIn(600, 26, 16, 8);
     this.add
@@ -759,7 +758,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
     }
 
     this.setNarrator(narratorLine);
-    this.band.setObjective("Type the forge memory to return to the Portal Chamber.");
+    this.band.setObjective("Type the forge memory to return to the library.");
     this.readThen(() => this.deliverRevisitPassage(words));
   }
 
@@ -2478,7 +2477,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
   private startEnding(): void {
     this.clearActiveTargets();
     this.setNarrator("You return to the portal. The Almanac stamps a new page.");
-    this.band.setObjective("Forge journey complete. Press Enter or Space to return to the chamber.");
+    this.band.setObjective("Forge journey complete. Press Enter or Space to return to the library.");
 
     // Determine ending key for almanac lore
     const fork1 = this.fork1Choice ?? "forn";

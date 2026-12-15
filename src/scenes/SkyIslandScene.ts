@@ -1,6 +1,7 @@
 import { chapterReadout, type PlayReadout } from "../game/ui/playReadout";
 import { beginAssetLoad, assetLoadBlocked } from "../game/assetLoadRecovery";
 import { installChapterMenu } from "../game/ui/pauseMenu";
+import { realmExitHint } from "../game/ui/navigationPolicy";
 import { rememberRealmFork, resolveRealmFork, resolveCompanionDecision, rememberCompanionDecision, type RealmFork } from "../game/realmChoices";
 import { ChapterReading } from "../game/ui/chapterReading";
 import { decorativeTween, reducedFlashes, reducedMotion } from "../game/presentation";
@@ -426,7 +427,7 @@ export class SkyIslandScene extends Phaser.Scene {
       store: this.store,
       hasClaim: () => !!this.typingInput && (this.typingInput.hasClaim() || this.typingInput.getTypingBuffer().length > 0),
       onLeave: () => this.scene.start("PortalChamberScene", { store: this.store }),
-      leaveHint: "Your progress is saved here. Returning to the chamber resumes the current encounter or unfinished phrase.",
+      leaveHint: state => realmExitHint("Sky Island", this.revisit || !!state.realms["sky-island"]?.cleared),
     });
     this.cameras.main.fadeIn(600, 26, 16, 8);
     this.add
@@ -919,7 +920,7 @@ export class SkyIslandScene extends Phaser.Scene {
     }
 
     this.setNarrator(narratorLine);
-    this.band.setObjective("Type the sky memory to return to the Portal Chamber.");
+    this.band.setObjective("Type the sky memory to return to the library.");
     this.readThen(() => this.deliverRevisitPassage(words));
   }
 
@@ -3269,7 +3270,7 @@ export class SkyIslandScene extends Phaser.Scene {
     this.setTempleBeamsActive(false);
     this.clearActiveTargets();
     this.narration.say("sky_almanac_stamp");
-    this.band.setObjective("Keepsakes collected. Press Enter or Space to return to the chamber.");
+    this.band.setObjective("Keepsakes collected. Press Enter or Space to return to the library.");
 
     this.store.update((s) => {
       if (this.fork1Choice) rememberRealmFork(s, "sky-island", "fork1", this.fork1Choice);

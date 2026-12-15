@@ -503,6 +503,28 @@ await suite("Hub phone readout keeps the next arch separate from earned visits a
   assertEqual(f.hub.playReadout().task, "Entering Winter Mountain…", "the quiet arch still accepts its full name");
 });
 
+await suite("Library: only the active arch with a saved place promises to resume", () => {
+  for (let cleared = 0; cleared < 5; cleared++) {
+    for (const saved of [false, true]) {
+      const f = fixture([], cleared);
+      const next = f.geometry.ARCHES[cleared];
+      const other = f.geometry.ARCHES[(cleared + 4) % 5];
+      Object.assign(f.state, { checkpoint: { scene: (saved ? next : other).sceneKey, step: "arrival", data: {} } });
+      f.hub.enterZone("portals", false);
+      f.hub.drawArchLabels();
+      const verb = saved ? "resume" : "enter";
+      assertEqual(f.objects.filter(o => o.text?.startsWith("type to ")).map(o => [o.x, o.text]),
+        [[next.x, "type to " + verb]], "the plaque stays inside the matching arch");
+      const display = f.hub.playReadout();
+      assertEqual(display.task, "Type " + next.label + " to " + verb + ".", "the phone makes the same promise");
+      assertEqual(display.words[0].remaining, next.label, "the player types the name, never the verb");
+      f.type(next.label.toLowerCase());
+      assertEqual(f.hub.playReadout().task, (saved ? "Resuming " : "Entering ") + next.label + "…",
+        "the same destination survives the fade");
+    }
+  }
+});
+
 await suite("Hub account changes close any overlay before starting the title, once", () => {
   const { hub } = fixture();
   hub.almanacOverlayOpen = true;

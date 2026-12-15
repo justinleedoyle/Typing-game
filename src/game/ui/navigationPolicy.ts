@@ -9,6 +9,13 @@ export interface NavigationKey {
 export type NavigationSurface = "play" | "hub" | "hub-zone" | "settings" | "book";
 export type NavigationAction = "cancel-typing" | "pause" | "back" | "close" | "previous-page" | "next-page" | "ignore";
 
+/** Revisits replay a memory and preserve the unfinished chapter's checkpoint. */
+export function realmExitHint(realm: string, revisit: boolean): string {
+  return revisit
+    ? "You keep your progress. Type " + realm + " in the library to replay the memory from the start."
+    : "In the library, type " + realm + " to resume at your last checkpoint. Unfinished fights restart.";
+}
+
 export function navigationAction(
   event: NavigationKey,
   surface: NavigationSurface,

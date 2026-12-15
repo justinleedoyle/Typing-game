@@ -1,5 +1,13 @@
 import { assertEqual, suite } from "./_assert";
-import { navigationAction, cyclePreference, type NavigationSurface } from "../src/game/ui/navigationPolicy";
+import { navigationAction, cyclePreference, realmExitHint, type NavigationSurface } from "../src/game/ui/navigationPolicy";
+
+await suite("navigation: leaving a realm explains what the player types next", () => {
+  for (const name of ["Winter Mountain", "Sunken Bell", "Clockwork Forge", "Sky Island", "Haunted Wood"]) {
+    assertEqual(realmExitHint(name, false).includes("type " + name + " to resume at your last checkpoint"), true, "new visit keeps a checkpoint");
+    assertEqual(realmExitHint(name, true).includes("Type " + name + " in the library to replay the memory"), true, "return visit replays the memory");
+    assertEqual(realmExitHint(name, true).includes("resume"), false, "a finished memory has no resume marker");
+  }
+});
 
 await suite("navigation: Esc cancels typing before performing a surface action", () => {
   const surfaces: NavigationSurface[] = ["play", "hub", "hub-zone", "settings", "book"];

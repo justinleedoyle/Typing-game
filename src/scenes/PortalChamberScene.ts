@@ -1,3 +1,4 @@
+import { titleAction } from "../game/titleResume";
 import { keepsakeNotes } from "../game/keepsakeNotes";
 import { REALM_GLYPHS, drawRealmGlyph, type RealmGlyph } from "../game/ui/realmGlyph";
 import { chapterReadout, panelText, type PlayReadout } from "../game/ui/playReadout";
@@ -302,7 +303,7 @@ export class PortalChamberScene extends Phaser.Scene {
       const state = this.store.get();
       const next = ARCHES.find(arch => !state.realms[arch.id]?.cleared);
       display.revisits = RETURN_PATHS[next ? ARCHES.indexOf(next) : ARCHES.length];
-      display.task = next ? "Type " + next.label + " to enter."
+      display.task = next ? "Type " + next.label + (state.checkpoint?.scene === next.sceneKey ? " to resume." : " to enter.")
         : display.caption ? ""
         : state.realms["great-battle"]?.cleared ? "Type a realm or almanac."
         : "Type defend holdfast.";
@@ -387,7 +388,9 @@ export class PortalChamberScene extends Phaser.Scene {
       escapeHint: () => this.confirmingNewGame ? "Esc · keep journey" : this.newGameReview ? "Esc · title" : this.newGamePrepared ? "Esc · pause" : this.activeZone === "portals" ? "Esc · pause" : "Esc · portals",
       onLeave: () => this.scene.start("TitleScene"),
       leaveLabel: "Save & return to title",
-      leaveHint: "Save & return checks your latest saved place. Continue from the title to resume there.",
+      leaveHint: state => titleAction(state).action === "Visit the library"
+        ? "Choose Visit the library on the title screen to come back."
+        : "Choose Continue on the title screen to return to your saved place.",
     });
     if (!this.anims.exists("portal-spin")) {
       this.anims.create({
@@ -697,7 +700,10 @@ export class PortalChamberScene extends Phaser.Scene {
         if (revisit) this.setCompletedPortalFocus(arch, false);
       },
       onAdvance: () => this.pulsePortalTyping(arch.sceneKey),
-      onSettled: () => this.commitZoneAction("Entering " + arch.label + "…"),
+      onSettled: () => {
+        const resume = !revisit && this.store.get().checkpoint?.scene === arch.sceneKey;
+        this.commitZoneAction((resume ? "Resuming " : "Entering ") + arch.label + "…");
+      },
       onComplete: () => {
         releaseAnchor();
         this.onEnterPortal(arch.sceneKey, revisit);
@@ -2190,7 +2196,8 @@ export class PortalChamberScene extends Phaser.Scene {
       this.drawArchKeystone(arch, isCleared ? "cleared" : isNext ? "next" : "locked");
 
       if (isNext) {
-        this.drawArchStatusPlaque(arch, "type to enter", "", "next");
+        const resume = state.checkpoint?.scene === arch.sceneKey;
+        this.drawArchStatusPlaque(arch, resume ? "type to resume" : "type to enter", "", "next");
       }
     });
   }

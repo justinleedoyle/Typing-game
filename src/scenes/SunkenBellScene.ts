@@ -1,6 +1,7 @@
 import { chapterReadout, type PlayReadout } from "../game/ui/playReadout";
 import { beginAssetLoad, assetLoadBlocked } from "../game/assetLoadRecovery";
 import { installChapterMenu } from "../game/ui/pauseMenu";
+import { realmExitHint } from "../game/ui/navigationPolicy";
 import { rememberRealmFork, resolveRealmFork, resolveCompanionDecision, rememberCompanionDecision, type RealmFork } from "../game/realmChoices";
 import { ChapterReading } from "../game/ui/chapterReading";
 import { decorativeTween, reducedFlashes, reducedMotion } from "../game/presentation";
@@ -365,9 +366,7 @@ export class SunkenBellScene extends Phaser.Scene {
       store: this.store,
       hasClaim: () => !!this.typingInput && (this.typingInput.hasClaim() || this.typingInput.getTypingBuffer().length > 0),
       onLeave: () => this.scene.start("PortalChamberScene", { store: this.store }),
-      leaveHint: this.revisit
-        ? "Return to the chamber whenever you like. Your completed journey stays saved."
-        : "Your place is saved at story and encounter boundaries. Returning resumes there; an unfinished encounter starts again.",
+      leaveHint: state => realmExitHint("Sunken Bell", this.revisit || !!state.realms["sunken-bell"]?.cleared),
     });
     this.cameras.main.fadeIn(600, 8, 24, 32);
     this.add
@@ -748,7 +747,7 @@ export class SunkenBellScene extends Phaser.Scene {
     }
 
     this.setNarrator(narratorLine);
-    this.band.setObjective("Type the bell memory to return to the Portal Chamber.");
+    this.band.setObjective("Type the bell memory to return to the library.");
     this.readThen(() => this.deliverRevisitPassage(words));
   }
 
@@ -3452,7 +3451,7 @@ export class SunkenBellScene extends Phaser.Scene {
 
     this.showAlmanacStamp(() => {
       this.setNarrator("The Sunken Bell rests in the Almanac. The way back to Holdfast is open.");
-      this.setStoryObjective("The Sunken Bell is remembered. Continue to return to the chamber.");
+      this.setStoryObjective("The Sunken Bell is remembered. Continue to return to the library.");
       this.readThen(() => {
         playRealmReturnDeparture(this, this.wrenContainer, {
           kind: "bubble",

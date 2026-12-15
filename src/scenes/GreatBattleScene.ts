@@ -670,7 +670,7 @@ export class GreatBattleScene extends Phaser.Scene {
       hasClaim: () => !!this.typingInput && (this.typingInput.hasClaim() || this.typingInput.getTypingBuffer().length > 0),
       onLeave: () => this.leaveBattle(),
       leaveLabel: "Save & leave battle",
-      leaveHint: "An unfinished battle restarts from the chamber. A sealed victory continues home; your realms and satchel stay saved.",
+      leaveHint: "An unfinished battle restarts from the library. A sealed victory continues home. You keep your satchel.",
     });
     this.cameras.main.fadeIn(700, 11, 10, 15);
 

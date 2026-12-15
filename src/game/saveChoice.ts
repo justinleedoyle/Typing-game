@@ -70,7 +70,7 @@ export function saveJourneySummary(state: Readonly<SaveState>, other?: Readonly<
   const stage = titleHomecoming(state) ? "Homecoming" :
     state.realms["great-battle"]?.cleared ? "Final battle complete" :
     checkpoint ? CHAPTERS[checkpoint.scene] + " in progress" :
-    !state.typewriterAwakened ? "Opening in progress" : "At the Portal Chamber";
+    !state.typewriterAwakened ? "Opening in progress" : "At the portal library";
   const name = state.profileName.length > 36 ? state.profileName.slice(0, 35) + "…" : state.profileName;
   const sibling = state.wrenGender === "boy" ? "Saga" : state.wrenGender === "girl" ? "Magnus" : "";
   const identity = sibling ? name + " · " + sibling : name;

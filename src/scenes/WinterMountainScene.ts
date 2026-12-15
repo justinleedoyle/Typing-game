@@ -25,6 +25,7 @@ import { winterReturnRoute, winterReturnPending, winterRouteActions, winterRoute
 import { WinterReturnStage } from "../game/winterReturnStage";
 import { ChapterReading } from "../game/ui/chapterReading";
 import { installChapterMenu } from "../game/ui/pauseMenu";
+import { realmExitHint } from "../game/ui/navigationPolicy";
 import { decorativeTween, reducedMotion, reducedFlashes } from "../game/presentation";
 import { showAlmanacStampCard } from "../game/ui/almanacStamp";
 import { ConsoleBand } from "../game/ui/consoleBand";
@@ -452,6 +453,7 @@ export class WinterMountainScene extends Phaser.Scene {
       store: this.store,
       hasClaim: () => !!this.typingInput && (this.typingInput.hasClaim() || this.typingInput.getTypingBuffer().length > 0),
       onLeave: () => this.scene.start("PortalChamberScene", { store: this.store }),
+      leaveHint: state => realmExitHint("Winter Mountain", this.revisit || !!state.realms["winter-mountain"]?.cleared),
     });
     this.cameras.main.fadeIn(500, 11, 10, 15);
     this.add
@@ -830,7 +832,7 @@ export class WinterMountainScene extends Phaser.Scene {
     }
 
     this.setNarrator(narratorLine);
-    this.band.setObjective("Type the mountain memory to return to the Portal Chamber.");
+    this.band.setObjective("Type the mountain memory to return to the library.");
     this.readThen(() => this.deliverRevisitPassage(words));
   }
 

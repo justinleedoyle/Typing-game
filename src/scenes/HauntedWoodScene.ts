@@ -1,6 +1,7 @@
 import { chapterReadout, type PlayReadout } from "../game/ui/playReadout";
 import { beginAssetLoad, assetLoadBlocked } from "../game/assetLoadRecovery";
 import { installChapterMenu } from "../game/ui/pauseMenu";
+import { realmExitHint } from "../game/ui/navigationPolicy";
 import { applySceneActorLighting } from "../game/actorLighting";
 import { rememberRealmFork, resolveRealmFork, resolveCompanionDecision, rememberCompanionDecision, type RealmFork } from "../game/realmChoices";
 import { ChapterReading } from "../game/ui/chapterReading";
@@ -332,7 +333,7 @@ export class HauntedWoodScene extends Phaser.Scene {
       store: this.store,
       hasClaim: () => !!this.typingInput && (this.typingInput.hasClaim() || this.typingInput.getTypingBuffer().length > 0),
       onLeave: () => this.scene.start("PortalChamberScene", { store: this.store }),
-      leaveHint: "Your progress is saved. Returning resumes this part of the journey; an unfinished encounter restarts from its entry state.",
+      leaveHint: state => realmExitHint("Haunted Wood", this.revisit || !!state.realms["haunted-wood"]?.cleared),
     });
     this.cameras.main.fadeIn(600, 14, 18, 14);
     // The painted floor and its rooted props share one fixed physical frame.
@@ -695,7 +696,7 @@ export class HauntedWoodScene extends Phaser.Scene {
     }
 
     this.setNarrator(narratorLine);
-    this.band.setObjective("Type the wood memory to return to the Portal Chamber.");
+    this.band.setObjective("Type the wood memory to return to the library.");
     this.readThen(() => this.deliverRevisitPassage(words));
   }
 
@@ -2415,7 +2416,7 @@ export class HauntedWoodScene extends Phaser.Scene {
   private startEnding(): void {
     this.clearActiveTargets();
     this.narration.say("wood_almanac_stamp");
-    this.band.setObjective("Wood journey complete. Press Enter or Space to return to the chamber.");
+    this.band.setObjective("Wood journey complete. Press Enter or Space to return to the library.");
 
     this.store.update((s) => {
       if (this.fork1Choice) rememberRealmFork(s, "haunted-wood", "fork1", this.fork1Choice);

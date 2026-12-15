@@ -143,7 +143,7 @@ export async function runTransferSmoke(options: { window: BrowserWindow; backend
   requireValue(stable(decodeJourneyTransfer(await readFile(transferSmokePaths(profile).output, "utf8"))) === stable(expected.original),
     "Native export did not keep the current original journey");
   await sendDesktopSmokeKey(window, "i");
-  await screen(window, "Review the journey before importing", "On this computer");
+  await screen(window, "Review the journey before importing", "Saved here");
   await screen(window, "Review the journey before importing", "From the journey file");
   const comparison = await window.webContents.executeJavaScript(`(() => {
     const text = Array.from(document.querySelectorAll('[data-recovery-dialog]')).at(-1)?.textContent ?? '';
@@ -168,7 +168,7 @@ export async function runTransferSmoke(options: { window: BrowserWindow; backend
   await sendDesktopSmokeKey(window, "i");
   await screen(window, "Review the journey before importing", "From the journey file");
   await sendDesktopSmokeKey(window, "i");
-  await screen(window, "The journey is ready on this computer");
+  await screen(window, "Your journey is ready");
   await capture("success");
   const current = await backend.load();
   requireValue(current, "Confirmed transfer left no durable journey");

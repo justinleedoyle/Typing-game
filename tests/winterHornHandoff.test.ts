@@ -15,7 +15,7 @@ import { assert, assertClose, assertEqual, suite } from "./_assert";
 const url = new URL("../src/scenes/WinterMountainScene.ts", import.meta.url);
 const source = ts.createSourceFile(url.pathname, readFileSync(url, "utf8"), ts.ScriptTarget.Latest, true);
 const owner = source.statements.find(ts.isClassDeclaration)!;
-const names = ["init", "preload", "checkpoint", "savedStageData", "hasSavedPassage", "startHuntressBranch",
+const names = ["init", "preload", "updateWrenGlow", "checkpoint", "savedStageData", "hasSavedPassage", "startHuntressBranch",
   "choiceCallbacks", "clearActiveTargets", "showCompanionAnswer", "registerActiveTarget", "resumeWinter",
   "runPassageChain", "winterPassageOwnerBinding", "winterPassageWordPosition", "fadeOutHuntress",
   "clearHuntressHorn", "transferHuntressHorn", "holdWinterProp", "presentWinterPassageReaction", "clearWinterForkCues", "onKeyDown", "makeWinterForkWord",
@@ -57,6 +57,8 @@ const globals = {
   winterBackdrop: "fixture-backdrop", runaPortrait: "fixture-runa", snowFoxSprite: "fixture-fox",
   winterTrailBackdrop: "fixture-trail", fallenPineSprite: "fixture-pine",
   winterAftermathCairn: "fixture-cairn", winterAftermathPelt: "fixture-pelt",
+  isWrenHurtPlaying: () => false,
+  setWrenPose: (sprite: any, pose: string, left = false) => Object.assign(sprite, { pose, left, texture: {key: "wren-" + pose} }),
   playWrenAction: noop, playWrenFocus: noop, playActorAttention: noop, playBodyImpact: noop,
   playClaimLine: noop, playBodyTypePulse: (_scene: unknown, body: unknown) => bodyPulses.push(body),
   attachWordBodyAnchor: () => ({ destroy: noop }),
@@ -393,7 +395,10 @@ function aftermathFixture(reduced = false) {
     huntressHornTransferToken: 0, huntressHornTransferPending: false, forkChoiceWordAnchors: [],
     fork1Choice: "huntress", fork2Choice: null, foxDecided: true, foxSpared: true, candles: 3,
     resumeCheckpoint: null, activeTargets: [], scale: { width: 1920, height: 1080 },
-    wrenContainer: { x: 960, y: 842, scene: true, children: [] as any[], getIndex(child: any) { return this.children.indexOf(child); }, addAt(child: any, index: number) { this.children.splice(index, 0, child); child.parentContainer = this; } }, wrenSprite: {},
+    moveWrenTo(x: number, y: number, opts: any) { s.wrenContainer.setPosition(x, y); opts.onComplete(); },
+    resetWrenToWinterStage() { s.wrenContainer.setPosition(960, 842); },
+    wrenContainer: { x: 960, y: 842, scene: true, children: [] as any[],
+      setPosition(x: number, y: number) { Object.assign(this, {x, y}); return this; }, setAlpha() { return this; }, getIndex(child: any) { return this.children.indexOf(child); }, addAt(child: any, index: number) { this.children.splice(index, 0, child); child.parentContainer = this; } }, wrenSprite: {},
     typingInput: { getStats: () => stats },
     store: { get: () => state, update: (fn: (state: any) => void) => fn(state), setCheckpoint: (value: any) => { state.checkpoint = structuredClone(value); } },
     narration: { say: noop, bottom: () => 300 }, setNarrator: noop, band: { setObjective: (text: string) => tasks.push(text) },
@@ -626,6 +631,14 @@ await suite("Winter painted aftermath: both exact choices, passage responses and
     const selection = f.targets[choice === "bury" ? 0 : 1];
     selection.onSettled(); selection.onComplete();
     assertEqual(unused.destroyed, 1, "selecting releases the unchosen physical object");
+    assertEqual([f.s.wrenContainer.x, f.s.wrenSprite.pose, f.s.wrenSprite.left],
+      choice === "bury" ? [796, "duck", true] : [1126, "duck", false], "Wren kneels within reach of the selected subject");
+    f.s.wrenGlow = { setAlpha() {} };
+    f.s.waveActive = false;
+    f.s.shiftHeld = true;
+    f.s.updateWrenGlow();
+    assertEqual(f.s.wrenSprite.pose, "duck", "refreshing charged spells in a passage cannot cancel the kneel");
+    f.s.shiftHeld = false;
     const phrases = choice === "bury" ? ["carry the stones", "let him rest here"] : ["claim the pelt", "carry it home"];
     for (const [index, word] of phrases.entries()) {
       const target = f.targets.at(-1);
@@ -641,6 +654,7 @@ await suite("Winter painted aftermath: both exact choices, passage responses and
     }
     assertEqual([f.state.realms["winter-mountain"].choices.fork2, f.state.checkpoint.step], [choice, "fox-gate"], "durable choice and next stable checkpoint are unchanged");
     assertEqual(f.tasks.at(-1), "", "the completed cairn or pelt passage never asks for more typing during the handoff");
+    assertEqual([f.s.wrenSprite.pose, f.s.wrenContainer.x], ["front", 960], "Wren rises during the existing interval before the fox returns");
     const keys: string[] = [], paused: string[] = [];
     f.s.chapterMenu = { handleKey: ({ key }: { key: string }) => {
       if (key !== "Escape") return false;
@@ -673,6 +687,7 @@ await suite("Winter aftermath: the first answer replaces the fork question on bo
       resumed.s.resumeCheckpoint = { step: choice, data: { index, reading: false } };
       resumed.s.startAftermathPassage(choice);
       assertEqual(restored, [lines.at(-1)], "a reload displays the same caption above the next phrase");
+      assertEqual([resumed.s.wrenSprite.pose, resumed.s.wrenContainer.x], ["duck", choice === "bury" ? 796 : 1126], "a reload also restores Wren at the chosen object");
       assertEqual(resumed.targets.at(-1).word, f.targets.at(-1).word, "the expected next phrase is unchanged");
       if (index === 0) { f.targets.at(-1).onComplete(); f.next(); }
     }

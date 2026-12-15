@@ -542,14 +542,14 @@ const WINTER_LINES: readonly RunaLine[] = [
     id: "winter_fox_offer_light",
     scene: "winter",
     trigger: "WinterMountainScene — Wren offers light to the wounded fox",
-    text: "You kneel and cup a little light in your palm. She edges toward its warmth. Let her come to you — tell her you mean no harm.",
+    text: "You cup a little light in your palm. The fox takes one step toward its warmth, then waits.",
     tone: "tender",
   },
   {
     id: "winter_fox_give_space",
     scene: "winter",
     trigger: "WinterMountainScene — Wren gives the wounded fox room",
-    text: "You step back and kneel. With room to turn away, she chooses a step toward you. Stay low — tell her you mean no harm.",
+    text: "You step back and kneel. With room to turn away, the fox takes a step toward you.",
     tone: "tender",
   },
   {

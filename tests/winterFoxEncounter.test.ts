@@ -184,7 +184,9 @@ await suite("Winter fox care: final approach character is durable before any sta
     choice.onComplete();
     assertEqual(f.stageInstances.at(-1)!.presented.map(value => [value.approach, value.restored]), [[approach, false]], "normal completion starts the original visual staging path");
     assertEqual([f.active(), f.scene.foxCareTransitionPending, f.waves], [[], true, []], "no live reassurance or wolf arrives during staging");
+    assertEqual(f.tasks.at(-1), "Give her a moment.", "nothing invites typing before the fox reaches Wren");
     f.settleStage();
+    assertEqual(f.tasks.at(-1), "Reassure her or move on.", "the invitation and the two live answers appear together");
     assertEqual(f.active().map(target => target.word), ["i don't have time", "i mean no harm"], "only a settled stage releases the visible reassurance commands");
   }
 });

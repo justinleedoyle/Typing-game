@@ -1209,7 +1209,7 @@ export class WinterMountainScene extends Phaser.Scene {
     // Traversal can replace the arrival tween before it has faded in. Always
     // finish that visibility state when taking ownership of Wren's movement.
     this.wrenContainer.setAlpha(1);
-    if (this.trailBackdrop?.scene && reducedMotion(this)) {
+    if (reducedMotion(this)) {
       this.wrenContainer.setPosition(x, y);
       opts.onComplete?.();
       return;
@@ -2379,7 +2379,7 @@ export class WinterMountainScene extends Phaser.Scene {
     this.checkpoint("fox", winterFoxCareData(approach));
     this.showFoxCompanion({ x: 1250, y: WINTER_WREN_STAGE_Y, startX: 1250, height: 118, shadowWidth: 96 });
     this.narration.say(approach === "light" ? "winter_fox_offer_light" : "winter_fox_give_space");
-    this.band.setObjective(approach === "light" ? "Wren lowers a small light. The fox chooses how close to come." : "Wren steps back and kneels. The fox has room to choose.");
+    this.band.setObjective("Give her a moment.");
     this.foxCareStage = new WinterFoxCareStage(this, { wren: this.wrenContainer, sprite: this.wrenSprite, fox: this.foxCompanion! });
     this.foxCareStage.present(approach, restored, () => {
       if (generation !== this.foxCareGeneration || this.foxDecided) return;
@@ -3227,7 +3227,6 @@ export class WinterMountainScene extends Phaser.Scene {
     this.readThen(() => this.startFork2());
   }
 
-  /** Renders a brief strikethrough-text flash in the centre of the screen */
   /** Fork 2 — Aftermath: bury under cairn stones OR take the pelt */
   private startFork2(): void {
     if (this.fork2Choice) { this.startAftermathPassage(this.fork2Choice); return; }
@@ -3275,7 +3274,24 @@ export class WinterMountainScene extends Phaser.Scene {
       unusedCue.destroy();
     }
     if (bury) this.peltCue = null; else this.cairnCue = null;
-    if (bury) this.showCairnCue(); else this.showPeltCue();
+    const subject = bury ? this.showCairnCue() : this.showPeltCue();
+    // Kneel beside the stones or the folded fur, close enough for the hand
+    // to reach the painted edge. The instruction remains playable in motion.
+    const x = subject.x + (bury ? 146 : -144);
+    const y = subject.y + 43;
+    const kneel = () => {
+      if (subject.scene && !this.heldPeltSprite && (this.cairnCue === subject || this.peltCue === subject)) {
+        setWrenPose(this.wrenSprite, "duck", bury);
+      }
+    };
+    if (this.resumeCheckpoint?.step === choice) {
+      this.tweens.killTweensOf(this.wrenContainer);
+      this.wrenContainer.setPosition(x, y).setAlpha(1);
+      kneel();
+      addIdleBreath(this, this.wrenContainer, { dy: -4, durationMs: 2100 });
+    } else {
+      this.moveWrenTo(x, y, { durationMs: 450, quiet: true, onComplete: kneel });
+    }
     this.band.setObjective(bury ? "Type the cairn passage to lay the Pack-Leader down." : "Type the pelt passage to carry the winter home.");
     this.runPassageChain(bury ? BURY_PASSAGES : PELT_PASSAGES, bury ? [
       "Stone by stone, you build the cairn. The mountain is quiet.",
@@ -3347,6 +3363,7 @@ export class WinterMountainScene extends Phaser.Scene {
     }
     this.fitWinterAftermathPainting(pelt, "winter-aftermath-pelt", 80);
     pelt.setDepth(61).setAlpha(1);
+    setWrenPose(this.wrenSprite, "front");
     this.holdWinterProp(pelt, 54, -50);
     this.heldPeltSprite = pelt;
   }
@@ -3737,7 +3754,7 @@ export class WinterMountainScene extends Phaser.Scene {
       // Retire the unanswered question on both live entry and reload.
       // A held response belongs to presentWinterPassageReaction below.
       const first = owner === "cairn"
-        ? "You kneel beside the old wolf. Flat stones lie under the snow."
+        ? "You kneel where the old wolf fell. Flat stones lie under the snow."
         : "You reach for the pelt. A few snowflakes cling to the fur.";
       this.setNarrator(step > 0 ? narratorLines[step - 1] ?? first : first);
     }
@@ -3754,7 +3771,13 @@ export class WinterMountainScene extends Phaser.Scene {
           } else this.checkpoint("ending");
         }
         else if (checkpointStep === "huntress" || checkpointStep === "firefly") this.checkpoint("return-plan", { returnRouteVersion: 1 });
-        else if (checkpointStep === "bury" || checkpointStep === "pelt") this.checkpoint("fox-gate");
+        else if (checkpointStep === "bury" || checkpointStep === "pelt") {
+          this.checkpoint("fox-gate");
+          if (owner === "cairn" || owner === "pelt") {
+            setWrenPose(this.wrenSprite, "front");
+            this.resetWrenToWinterStage();
+          }
+        }
         this.time.delayedCall(900, () => {
           this.passageTransitionPending = false;
           onDone();
@@ -3977,9 +4000,11 @@ export class WinterMountainScene extends Phaser.Scene {
       this.typingInput.getStats().canCast(SPELL_COST) &&
       this.waveActive;
     this.wrenGlow.setAlpha(armed ? 0.55 : 0);
-    // Don't overwrite a hurt pose mid-flash; the timer restores from there.
+    // Soul also changes while reading a passage. A charge redraw may
+    // release the staff, but must never stand Wren up from a crouch.
     if (isWrenHurtPlaying(this.wrenSprite)) return;
-    setWrenPose(this.wrenSprite, armed ? "cast" : "front");
+    const casting = this.wrenSprite.texture.key === "wren-cast";
+    if (casting !== armed) setWrenPose(this.wrenSprite, armed ? "cast" : "front");
   }
 
   /** Briefly flash the hurt pose, then restore the resting pose. */

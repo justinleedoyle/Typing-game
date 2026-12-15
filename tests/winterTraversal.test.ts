@@ -216,9 +216,10 @@ await suite("Winter trail actions: only completed native lift/step/duck changes 
       assert(f.scene.trailBackdrop === plate && log.scene, "the same full world and moved log persist after each action");
       assertEqual(f.breaths, [], "settled trail movement never starts container breathing");
       assertEqual(f.checkpoints.at(-1), index < 2 ? { step: "trail", data: { index: index + 1 } } : { step: "heldur", data: { index: 0, intro: true } }, "the original stable checkpoint timing and payload are unchanged");
+      assert(before.x <= f.wren.x || word === "lift", "traversal progresses through the connected landscape before the vista changes");
       f.tick(80);
-      if (index < 2) assertEqual(f.targets.at(-1).word, ["step", "duck"][index], "the original700ms interval presents the next native word");
-      assert(before.x <= f.wren.x || word === "lift", "traversal progresses through the connected landscape");
+      if (index < 2) assertEqual(f.targets.at(-1).word, ["step", "duck"][index], "the original 700ms interval presents the next native word");
+      else if (reduced) assertEqual(f.wren.x, 960, "reduced motion centers Wren immediately in Heldur's new vista");
     }
     assertEqual(f.scene.trailBackdrop, null, "the trail plate is released before Heldur's original vista");
     assert(!log.scene, "landmarks leave only when the whole trail stage ends");

@@ -259,7 +259,7 @@ export class SunkenBellScene extends Phaser.Scene {
     if (this.breathActive) display.status = `Air ${Math.round(this.breath.getFraction() * 100)}%`;
     if (this.rhythmPracticeActive && this.rhythmPracticeCoach?.text) display.task = this.rhythmPracticeCoach.text;
     if (this.beatPhase !== "free" && !display.reading && display.words?.length) {
-      const hasClaim = this.typingInput.hasPendingInput();
+      const hasClaim = this.typingInput.hasTypedPrefix();
       const nextChar = this.typingInput.peekClaimedNext();
       const gated = decideBeatGate({ hasClaim, inWindow: false, nextChar, metered: this.beatLocked });
       if (gated !== "accept") {
@@ -1371,7 +1371,7 @@ export class SunkenBellScene extends Phaser.Scene {
         : this.beatClock.isInWindow();
 
     const decision = decideBeatGate({
-      hasClaim: this.typingInput.hasPendingInput(),
+      hasClaim: this.typingInput.hasTypedPrefix(),
       inWindow,
       nextChar: this.typingInput.peekClaimedNext(),
       metered: this.beatLocked,
@@ -3404,7 +3404,7 @@ export class SunkenBellScene extends Phaser.Scene {
       color: PALETTE_HEX.frost,
       y: this.scale.height / 2 - 30,
     });
-    showAlmanacStampCard(this, "the sunken bell", onDone, { onReveal: playChime });
+    showAlmanacStampCard(this, "Sunken Bell", onDone, { realm: "sunken-bell", onReveal: playChime });
   }
 
   // ─── Ghost enemies ────────────────────────────────────────────────────────

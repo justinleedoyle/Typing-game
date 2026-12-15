@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import ts from "typescript";
 import EventEmitter from "eventemitter3";
+import { keepsakeNotes } from "../src/game/keepsakeNotes";
+import { REALM_GLYPHS, drawRealmGlyph } from "../src/game/ui/realmGlyph";
 import { RELICS } from "../src/game/relics";
 import { TypingInputController, type WordTarget } from "../src/game/typingInput";
 import { navigationAction } from "../src/game/ui/navigationPolicy";
@@ -13,7 +15,7 @@ const earcut = createRequire(import.meta.url)("phaser/src/geom/polygon/Earcut.js
 const url = new URL("../src/scenes/PortalChamberScene.ts", import.meta.url);
 const source = ts.createSourceFile(url.pathname, readFileSync(url, "utf8"), ts.ScriptTarget.Latest, true);
 const owner = source.statements.find(ts.isClassDeclaration)!;
-const names = ["drawRoom", "drawChairForeground", "drawRuna", "drawWren", "drawArch", "renderArch", "setPortalSpin", "setCompletedPortalFocus", "updateAllArchAppearances", "focusPortalForScene", "pulsePortalTyping", "playHubArrival", "drawPortalGlow", "drawArchLabels", "drawArchKeystone", "drawKeystoneGlyph", "drawArchStatusPlaque", "registerPortalZoneTargets", "registerRealmPortalTarget", "registerShelfZoneTargets", "registerPortalReturnTarget", "registerDeskAlmanacTarget", "registerNavTarget", "stageHubTarget", "drawDisplayShelf", "clearShelfDisplay", "stageShelfObject", "openAlmanac", "resumeAfterAlmanac", "enterZone", "clearZoneTargets", "onKeyDown"];
+const names = ["drawRoom", "drawChairForeground", "drawRuna", "drawWren", "drawArch", "renderArch", "setPortalSpin", "setCompletedPortalFocus", "updateAllArchAppearances", "focusPortalForScene", "pulsePortalTyping", "playHubArrival", "drawPortalGlow", "drawArchLabels", "drawArchKeystone", "drawKeystoneGlyph", "drawArchStatusPlaque", "registerPortalZoneTargets", "registerRealmPortalTarget", "registerShelfZoneTargets", "registerPortalReturnTarget", "registerDeskAlmanacTarget", "registerNavTarget", "stageHubTarget", "shelfItems", "showShelfNote", "moveOnShelf", "drawDisplayShelf", "clearShelfDisplay", "stageShelfObject", "openAlmanac", "resumeAfterAlmanac", "enterZone", "clearZoneTargets", "onKeyDown"];
 const constants = source.statements.filter(ts.isVariableStatement).map(node => node.getText(source)).join("\n");
 const targetY = source.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === "archTargetY")!;
 const create = owner.members.find(node => node.name?.getText(source) === "create") as ts.MethodDeclaration;
@@ -79,6 +81,7 @@ function fixture(satchel: string[] = [], cleared = 0, motionReduced = false) {
     const b: any = { x, y, key, scene: true, active: true, visible: true, alpha: 1, scaleX: 1, scaleY: 1, children: [], ops: [], destroyed: 0,
       frame: { name: "__BASE" }, commandBuffer: [], blendMode: 0,
       tintTopLeft: 0xffffff, tintTopRight: 0xffffff, tintBottomLeft: 0xffffff, tintBottomRight: 0xffffff,
+      setInteractive() { return this; }, on() { return this; },
       setOrigin(x: number, y = x) { this.originX = x; this.originY = y; return this; },
       setDepth(depth: number) { this.depth = depth; return this; }, setAlpha(alpha: number) { this.alpha = alpha; return this; },
       setPosition(x: number, y: number) { this.x = x; this.y = y; return this; }, setVisible(visible: boolean) { this.visible = visible; return this; },
@@ -119,7 +122,7 @@ function fixture(satchel: string[] = [], cleared = 0, motionReduced = false) {
     getAnchorX() { return this.opts.x; } getAnchorY() { return this.opts.y; }
   }
   const globals = {
-    TextWordTarget: Target, RELICS, SERIF: "Iowan Old Style", UI_HEX: { panel: 0, brass: 0xc8a85f, frame: 0 }, PALETTE: { cream: "cream", brass: "brass" }, PALETTE_HEX: { brass: 0xc8a85f },
+    TextWordTarget: Target, keepsakeNotes, REALM_GLYPHS, drawRealmGlyph, RELICS, SERIF: "Iowan Old Style", UI_HEX: { panel: 0, brass: 0xc8a85f, frame: 0 }, PALETTE: { cream: "cream", brass: "brass" }, PALETTE_HEX: { brass: 0xc8a85f },
     Phaser: { Scenes: { Events: { SHUTDOWN: "shutdown", POST_UPDATE: "postupdate" } }, Geom: { Polygon: { Earcut: earcut } } }, navigationAction,
     decorativeTween, reducedMotion, PRESENTATION_CHANGED, playSceneEventPulse: noop,
     isPuristToggleKey: () => false, playClack: noop, playChime: noop,
@@ -389,7 +392,7 @@ await suite("Hub integration: empty and full shelves use the painted cabinet and
     const f = fixture(inventory); f.hub.drawDisplayShelf();
     const count = inventory.filter(id => !!RELICS[id]).length;
     const tiles = f.hub.shelfDisplayObjects.filter((o: any) => o.children.length);
-    assertEqual(tiles.length, Math.min(count, 16), "unknown ids cannot leave gaps or create off-cabinet rows");
+    assertEqual(tiles.length, Math.min(count, 20), "unknown ids cannot leave gaps or create off-cabinet rows");
     for (const tile of tiles) {
       // Actual cabinet door inset and shelf surfaces measured in the source painting.
       const x = tile.x/1920*backdrop.width, y = tile.y/1080*backdrop.height;
@@ -432,4 +435,25 @@ await suite("Hub integration: shelf commands truly type, open the book once and 
     assertEqual(f.hub.activeZone, zone === "portals" ? "shelf" : "portals", "the first full native navigation command works after closing the book");
     assertEqual(f.hub.typingInput.getTypingBuffer(), "", "replacing station targets leaves no invisible shared prefix");
   }
+});
+
+await suite("Shelf inspection follows earned items through the last cabinet row and wraps without touching the save", () => {
+  const ids = Object.keys(RELICS);
+  const f = fixture(ids);
+  const before = JSON.stringify(f.state);
+  f.hub.enterZone("shelf", false);
+  const note = () => f.hub.shelfNote?.children.map((child: any) => child.text).filter(Boolean);
+  for (const id of ids) {
+    const record = keepsakeNotes(id)!;
+    assert(note().includes(record.name) && note().includes(record.flavor) && note().includes(record.use), "each reachable object has a description and a use");
+    f.key("ArrowRight");
+  }
+  assertEqual(f.hub.shelfIndex, 0, "the final item wraps to the first");
+  f.key("ArrowLeft");
+  assertEqual(f.hub.shelfIndex, ids.length - 1, "the first item wraps to the last");
+  f.type("al"); f.key("ArrowRight");
+  assertEqual(f.hub.shelfIndex, ids.length - 1, "arrows cannot steal a half-typed book command");
+  f.key("Escape"); f.key("Escape");
+  assertEqual([f.hub.shelfNote, f.hub.shelfMarker, f.hub.shelfTiles], [null, null, []], "no caption remains after leaving");
+  assertEqual(JSON.stringify(f.state), before, "inspection does not equip, remove or award anything");
 });

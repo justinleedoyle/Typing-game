@@ -97,6 +97,10 @@
 .reader-copy .instruction { font-size: .87em; color: #cee2ec; }
 .reader-copy .line:not(:empty) + .instruction:not(:empty) { margin-top: .42em; }
 .prompt-desk.book .reader-copy { align-content: start; }
+.reader-copy.more, .inscriptions.more {
+  mask-image: linear-gradient(#000 calc(100% - 12px), #0005);
+  scrollbar-color: #daba7e88 transparent;
+}
 .prompt-desk.book .line { font-size: .94em; line-height: 1.48; }
 .current:not(:empty) {
   font-size: 1.03em;
@@ -160,6 +164,7 @@
   min-height: 0;
   gap: clamp(3px, .85vw, 8px);
 }
+.typewriter[inert] { opacity: 0.24; pointer-events: none; }
 .type-key {
   flex: 1;
   min-width: 0;

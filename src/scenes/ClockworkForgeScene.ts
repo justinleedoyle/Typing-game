@@ -2504,11 +2504,12 @@ export class ClockworkForgeScene extends Phaser.Scene {
   }
 
   private showAlmanacStamp(onDone: () => void): void {
+    this.band.setObjective("Clockwork Forge recorded. Returning to Holdfast…");
     playRealmClearResonance(this, {
       color: PALETTE_HEX.brass,
       y: this.scale.height / 2 - 40,
     });
-    showAlmanacStampCard(this, "the clockwork forge", onDone, { onReveal: playChime });
+    showAlmanacStampCard(this, "Clockwork Forge", onDone, { realm: "clockwork-forge", onReveal: playChime });
   }
 
   // ─── Golem spawning ───────────────────────────────────────────────────────────

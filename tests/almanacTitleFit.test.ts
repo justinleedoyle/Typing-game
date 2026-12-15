@@ -7,7 +7,7 @@ import { assert, assertEqual, suite } from "./_assert";
 const url = new URL("../src/scenes/AlmanacScene.ts", import.meta.url);
 const source = ts.createSourceFile(url.pathname, readFileSync(url, "utf8"), ts.ScriptTarget.Latest, true);
 const owner = source.statements.find(ts.isClassDeclaration)!;
-const names = ["addOverviewTitle", "renderOverviewPage"];
+const names = ["addOverviewTitle", "renderOverviewPage", "pendingDiscoveries"];
 const constants = ["BOOK_X", "BOOK_Y", "BOOK_WIDTH", "BOOK_HEIGHT", "LEFT_PAGE_X", "RIGHT_PAGE_X", "TOP_TEXT_Y", "PAGE_TEXT_WIDTH", "COMPANION_IDS", "PAGE_INK", "PAGE_INK_DIM"];
 const code = ts.transpileModule(`${source.statements.filter(ts.isVariableStatement).flatMap(statement =>
   statement.declarationList.declarations.filter(declaration => constants.includes(declaration.name.getText(source)))

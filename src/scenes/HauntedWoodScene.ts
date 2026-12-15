@@ -203,6 +203,7 @@ export class HauntedWoodScene extends Phaser.Scene {
   // until create().
   private oneShotInvoker: OneShotInvoker<MovingWordEnemy> | null = null;
 
+  private mistBlinding = false;
   private mistTimer: Phaser.Time.TimerEvent | null = null;
   private wardPracticeActive = false;
   private wardPracticeBody: Phaser.GameObjects.Container | null = null;
@@ -238,6 +239,7 @@ export class HauntedWoodScene extends Phaser.Scene {
 
   playReadout(): PlayReadout {
     const display = chapterReadout(this.typingInput, this.narration, this.reading, this.band);
+    if (this.mistBlinding && this.ghosts.some(ghost => ghost.target && !ghost.isDefeated())) display.status = "Mist";
     display.large = this.store.get().textScale === "large";
     return display;
   }
@@ -266,6 +268,7 @@ export class HauntedWoodScene extends Phaser.Scene {
     const companion = resolveCompanionDecision("haunted-wood", this.store.get().realms["haunted-wood"], this.store.get().satchel);
     this.companionChoice = companion === "accepted" ? "call" : companion === "declined" ? "leave" : null;
     this.mistTimer = null;
+    this.mistBlinding = false;
     this.wardPracticeActive = false;
     this.wardPracticeBody = null;
     this.wardPracticeTarget = null;
@@ -2448,11 +2451,12 @@ export class HauntedWoodScene extends Phaser.Scene {
   }
 
   private showAlmanacStamp(onDone: () => void): void {
+    this.band.setObjective("Haunted Wood recorded. Returning to Holdfast…");
     playRealmClearResonance(this, {
       color: PALETTE_HEX.moss,
       y: this.scale.height / 2 - 30,
     });
-    showAlmanacStampCard(this, "the haunted wood", onDone, { onReveal: playChime });
+    showAlmanacStampCard(this, "Haunted Wood", onDone, { realm: "haunted-wood", onReveal: playChime });
   }
 
   // ─── Ghost spawning + combat ──────────────────────────────────────────────
@@ -2534,7 +2538,10 @@ export class HauntedWoodScene extends Phaser.Scene {
       // Mask the ward mark — the player supplies the punctuation bound to this
       // ghost's approach direction (read off the compass), not read off the word.
       maskMarks: true, direction,
-      onTargetAttached: (t) => this.activeTargets.push(t),
+      onTargetAttached: (t) => {
+        this.activeTargets.push(t);
+        if (this.mistBlinding) t.setHidden(true, 0);
+      },
       onTargetDetached: (t) => {
         const idx = this.activeTargets.indexOf(t);
         if (idx >= 0) this.activeTargets.splice(idx, 1);
@@ -2714,7 +2721,8 @@ export class HauntedWoodScene extends Phaser.Scene {
     const blindMs = 800 * (1 - this.combat.warmLight);
 
     const mist = this.add.graphics();
-    mist.fillStyle(0xe8eee8, 0);
+    mist.setAlpha(0);
+    mist.fillStyle(0xe8eee8, 1);
     mist.fillRect(0, 0, this.scale.width, this.scale.height);
     mist.setDepth(100);
 
@@ -2771,6 +2779,7 @@ export class HauntedWoodScene extends Phaser.Scene {
   }
 
   private setActiveGhostWordsHidden(hidden: boolean): void {
+    this.mistBlinding = hidden;
     for (const ghost of this.ghosts) {
       if (ghost.isDefeated() || !ghost.target) continue;
       ghost.target.setHidden(hidden);

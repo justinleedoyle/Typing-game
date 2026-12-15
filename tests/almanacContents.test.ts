@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import ts from "typescript";
 import { assert, assertEqual, suite } from "./_assert";
 import { ALMANAC_LORE_PAGES, lorePageIdsForRealm } from "../src/game/almanacLorePages";
-import { REALM_LORE, REALM_ORDER, realmPathSummary, winterRealmSummary, winterLorePageBody, winterLorePageMatchesChoices } from "../src/game/realmLore";
+import { REALM_LORE, REALM_ORDER, quietLordFragment, realmPathSummary, winterRealmSummary, winterLorePageBody, winterLorePageMatchesChoices } from "../src/game/realmLore";
+import { drawRealmGlyph, REALM_GLYPHS } from "../src/game/ui/realmGlyph";
 import { RELICS } from "../src/game/relics";
 import { emptySave, SaveStore, type SaveState } from "../src/game/saveState";
 import { TypingInputController, type WordTarget } from "../src/game/typingInput";
@@ -36,8 +37,12 @@ class Display {
   setOrigin(x: number, y = x) { this.originX = x; this.originY = y; return this; }
   setDepth(depth: number) { this.depth = depth; return this; }
   setAlpha(alpha: number) { this.alpha = alpha; return this; }
+  fillStyle() {} fillRoundedRect() {} strokeRoundedRect() {} strokeCircle() {} fillCircle() {}
+  readonly children: Display[] = [];
+  beginPath() {} lineTo() {} moveTo() {} strokePath() {}
+  add(item: Display) { this.children.push(item); }
   lineStyle() { return this; } lineBetween() { return this; }
-  destroy() { this.scene = false; this.destroyed++; }
+  destroy() { this.scene = false; this.destroyed++; this.children.forEach(child => child.destroy()); }
 }
 class FooterTarget implements WordTarget {
   cursor = 0; destroyed = 0;
@@ -51,7 +56,7 @@ class FooterTarget implements WordTarget {
   playEntryWake() {} playIdleFloat() {} destroy() { this.destroyed++; }
 }
 const globals = {
-  ALMANAC_LORE_PAGES, lorePageIdsForRealm, REALM_LORE, REALM_ORDER, realmPathSummary, winterRealmSummary,
+  drawRealmGlyph, REALM_GLYPHS, ALMANAC_LORE_PAGES, lorePageIdsForRealm, REALM_LORE, REALM_ORDER, quietLordFragment, realmPathSummary, winterRealmSummary,
   winterLorePageBody, winterLorePageMatchesChoices, RELICS, TypingInputController, navigationAction,
   TextWordTarget: FooterTarget, SERIF: "serif", UI_CSS: { ink: "#2a1f12" }, UI_HEX: { brass: 1 }, PALETTE_HEX: {},
   iconFor: () => null, playChime() {}, playClack() {},
@@ -89,10 +94,10 @@ function fixture(initial = emptySave()) {
   };
   Object.assign(book, {
     scale: { width: 1920, height: 1080 }, testAnchors: [],
-    add: { text, graphics: () => { const object = new Display(); displays.push(object); return object; },
+    add: { text, container: (x: number, y: number) => new Display().setPosition(x, y), graphics: () => { const object = new Display(); displays.push(object); return object; },
       zone: (x: number, y: number) => new Display().setPosition(x, y) },
     stagePageObject() {}, playPageTurn() {},
-    renderOverviewPage() { this.addPageText(280, 200, "Original overview", { fontSize: "44px" }); this.renderPageFooter(); },
+    addEmptyCompanionRack() {}, addOverviewCompanionChip() {}, addOverviewQuietLordRecord() {}, addOverviewTallyPlaque() {},
     time: { now: 0, delayedCall() {} }, tweens: { add() {}, killTweensOf() {} },
     scene: { stop() { starts.push("stop"); }, resume(key: string) { starts.push(`resume:${key}`); } },
   });
@@ -137,6 +142,9 @@ await suite("Almanac contents: empty and partial books expose only the original 
   const f = fixture(state), before = journey(f.store.get());
   assertEqual(f.book.pageStack.map((entry: any) => entry.loreId ?? entry.realmId ?? entry.kind),
     ["overview", "winter-mountain", "the-hundred-quiet-years", "the-firefly-trail"], "existing Winter choice filters and cleared-realm gate retain their exact page order");
+  assertEqual(f.book.directTargets.map((target: WordTarget) => target.remaining()), ["winter mountain"], "the overview links only a stamped chapter");
+  assert(f.displays.some(display => display.text === "1 discovery awaits its realm’s seal."), "only genuine unfinished discoveries are counted separately");
+  f.type("winter mountain"); assertEqual(f.book.currentPage, 1, "an overview label opens the chapter without a second index");
   f.type("contents"); assertEqual(f.book.directTargets.map((target: WordTarget) => target.remaining()), ["winter mountain"], "only the earned realm gets a typed index link");
   f.type("winter mountain"); assertEqual(f.book.currentPage, 1, "the realm command directly opens the original summary spread");
   assertEqual(f.book.directTargets.map((target: WordTarget) => target.remaining()), ["the hundred quiet years", "the firefly trail"], "the original earned canonical titles become direct discovery commands");

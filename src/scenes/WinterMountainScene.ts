@@ -3557,7 +3557,7 @@ export class WinterMountainScene extends Phaser.Scene {
     this.checkpoint("ending");
     this.clearActiveTargets();
     this.narration.say("winter_almanac_stamp");
-    this.band.setObjective("The Almanac stamps the Winter Mountain.");
+    this.band.setObjective("Winter Mountain recorded. Returning to Holdfast…");
 
     this.store.update((s) => {
       s.realms["winter-mountain"] = {
@@ -3600,7 +3600,7 @@ export class WinterMountainScene extends Phaser.Scene {
       color: PALETTE_HEX.frost,
       y: this.scale.height / 2 - 70,
     });
-    showAlmanacStampCard(this, "the winter mountain", onDone, { onReveal: playChime });
+    showAlmanacStampCard(this, "Winter Mountain", onDone, { realm: "winter-mountain", onReveal: playChime });
   }
 
   // ─── Shared utilities ─────────────────────────────────────────────────────

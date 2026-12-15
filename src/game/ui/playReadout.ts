@@ -15,6 +15,7 @@ export interface PlayReadout {
   arrows?: "page" | "shelf" | "menu";
   selected?: string;
   large?: boolean;
+  automatic?: boolean;
   back?: string;
 }
 export interface ReadableScene {

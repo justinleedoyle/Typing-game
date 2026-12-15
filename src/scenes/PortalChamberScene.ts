@@ -1,3 +1,5 @@
+import { keepsakeNotes } from "../game/keepsakeNotes";
+import { REALM_GLYPHS, drawRealmGlyph, type RealmGlyph } from "../game/ui/realmGlyph";
 import { chapterReadout, panelText, type PlayReadout } from "../game/ui/playReadout";
 import { beginAssetLoad, assetLoadBlocked } from "../game/assetLoadRecovery";
 import { installChapterMenu } from "../game/ui/pauseMenu";
@@ -85,7 +87,7 @@ interface ArchSpec {
   readonly baseY: number;
   readonly label: string;
   readonly sceneKey: string;
-  readonly glyph: "mountain" | "bell" | "cog" | "lantern" | "branch";
+  readonly glyph: RealmGlyph;
 }
 
 // Geometry maps each arch onto a painted opening in the hub backdrop art.
@@ -96,11 +98,11 @@ interface ArchSpec {
 // These are the inner apertures, excluding the stone surrounds. Their
 // centers are 401/618/836/1053/1271 px in the 1672 px source painting.
 const ARCHES: readonly ArchSpec[] = [
-  { id: "winter-mountain", x: 461,  width: 142, height: 318, baseY: 696, label: "Winter Mountain", sceneKey: "WinterMountainScene", glyph: "mountain" },
-  { id: "sunken-bell",     x: 709,  width: 142, height: 318, baseY: 696, label: "Sunken Bell",     sceneKey: "SunkenBellScene", glyph: "bell" },
-  { id: "clockwork-forge", x: 960,  width: 142, height: 318, baseY: 696, label: "Clockwork Forge", sceneKey: "ClockworkForgeScene", glyph: "cog" },
-  { id: "sky-island",      x: 1209, width: 142, height: 318, baseY: 696, label: "Sky Island",      sceneKey: "SkyIslandScene", glyph: "lantern" },
-  { id: "haunted-wood",    x: 1459, width: 142, height: 318, baseY: 696, label: "Haunted Wood",    sceneKey: "HauntedWoodScene", glyph: "branch" },
+  { id: "winter-mountain", x: 461,  width: 142, height: 318, baseY: 696, label: "Winter Mountain", sceneKey: "WinterMountainScene", glyph: REALM_GLYPHS["winter-mountain"] },
+  { id: "sunken-bell",     x: 709,  width: 142, height: 318, baseY: 696, label: "Sunken Bell",     sceneKey: "SunkenBellScene", glyph: REALM_GLYPHS["sunken-bell"] },
+  { id: "clockwork-forge", x: 960,  width: 142, height: 318, baseY: 696, label: "Clockwork Forge", sceneKey: "ClockworkForgeScene", glyph: REALM_GLYPHS["clockwork-forge"] },
+  { id: "sky-island",      x: 1209, width: 142, height: 318, baseY: 696, label: "Sky Island",      sceneKey: "SkyIslandScene", glyph: REALM_GLYPHS["sky-island"] },
+  { id: "haunted-wood",    x: 1459, width: 142, height: 318, baseY: 696, label: "Haunted Wood",    sceneKey: "HauntedWoodScene", glyph: REALM_GLYPHS["haunted-wood"] },
 ] as const;
 
 const REALM_SEQUENCE = ARCHES.map((a) => a.id);
@@ -236,6 +238,10 @@ export class PortalChamberScene extends Phaser.Scene {
   private stationWordAnchorReleases: Array<() => void> = [];
   private persistentStationWordAnchorReleases: Array<() => void> = [];
   private deskDisplayObjects: Phaser.GameObjects.GameObject[] = [];
+  private shelfIndex = 0;
+  private shelfNote: Phaser.GameObjects.Container | null = null;
+  private shelfMarker: Phaser.GameObjects.Graphics | null = null;
+  private shelfTiles: Phaser.GameObjects.Container[] = [];
   private shelfDisplayObjects: Phaser.GameObjects.GameObject[] = [];
   private accountDisplayObjects: Phaser.GameObjects.GameObject[] = [];
   private difficultyNotice?: Phaser.GameObjects.Container;
@@ -267,9 +273,23 @@ export class PortalChamberScene extends Phaser.Scene {
     if (!this.typingInput.hasPendingInput() && this.activeZone !== "portals") {
       display.back = this.confirmingNewGame ? "Cancel" : "Portals";
     }
+    if (this.activeZone === "shelf") {
+      const items = this.shelfItems();
+      const note = keepsakeNotes(items[this.shelfIndex]);
+      display.speaker = note ? note.name + "  ·  " + (this.shelfIndex + 1) + " of " + items.length : "Your shelf";
+      display.caption = note ? note.flavor + " " + note.use : "Find keepsakes beyond the portals.";
+      display.task = items.length > 1 ? "Use the arrows to inspect a keepsake." : "Read your journey in the Almanac.";
+      if (items.length > 1) display.arrows = "shelf";
+    }
     if (this.activeZone === "desk") display.task = panelText(this.deskDisplayObjects);
     if (this.activeZone === "account") display.task = panelText(this.accountDisplayObjects);
-    if (this.activeZone === "portals") display.task = panelText(this.portalInstructionObjects);
+    if (this.activeZone === "portals") {
+      const state = this.store.get();
+      const next = ARCHES.find(arch => !state.realms[arch.id]?.cleared);
+      display.task = next ? "Type " + next.label + " to enter the bright arch."
+        : state.realms["great-battle"]?.cleared ? "Type a realm to visit again, or open the Almanac."
+        : "Type defend holdfast to answer the call.";
+    }
     display.large = this.store.get().textScale === "large";
     return display;
   }
@@ -293,6 +313,10 @@ export class PortalChamberScene extends Phaser.Scene {
     this.persistentStationWordAnchorReleases = [];
     this.deskDisplayObjects = [];
     this.shelfDisplayObjects = [];
+    this.shelfTiles = [];
+    this.shelfIndex = 0;
+    this.shelfNote = null;
+    this.shelfMarker = null;
     this.accountDisplayObjects = [];
     this.difficultyNotice = undefined;
     this.portalFloorCallGlow = undefined;
@@ -1033,6 +1057,7 @@ export class PortalChamberScene extends Phaser.Scene {
     // Shelf is a functional zone — clear Runa's top caption.
     this.narration.clear();
     this.playShelfDisplayWake();
+    this.showShelfNote();
 
     this.registerNavTarget("almanac", SHELF_STATION.x, SHELF_STATION.targetY,
       () => this.openAlmanac(), {
@@ -1798,6 +1823,7 @@ export class PortalChamberScene extends Phaser.Scene {
       this.typingInput.reset();
       this.input.keyboard?.off("keydown", this.onKeyDown, this);
       this.almanacOverlayOpen = true;
+      this.shelfNote?.setVisible(false);
       this.scene.launch("AlmanacScene", { store: this.store, overlay: true });
       this.scene.pause();
     });
@@ -1844,6 +1870,11 @@ export class PortalChamberScene extends Phaser.Scene {
     }
     if (event.ctrlKey || event.metaKey) return;
     const activeTyping = this.typingInput.hasClaim() || this.typingInput.getTypingBuffer().length > 0;
+    if (this.activeZone === "shelf" && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+      event.preventDefault();
+      if (!event.repeat && !activeTyping) this.moveOnShelf(event.key === "ArrowLeft" ? -1 : 1);
+      return;
+    }
     const navigation = navigationAction(event, this.activeZone === "portals" ? "hub" : "hub-zone", activeTyping);
     if (navigation === "ignore") return;
     if (navigation === "back") {
@@ -2135,43 +2166,7 @@ export class PortalChamberScene extends Phaser.Scene {
     color: number,
     alpha: number,
   ): void {
-    g.lineStyle(1.8, color, alpha);
-    const path = (points: readonly (readonly [number, number])[]) => {
-      g.beginPath();
-      points.forEach(([dx, dy], i) => i ? g.lineTo(x + dx, y + dy) : g.moveTo(x + dx, y + dy));
-      g.strokePath();
-    };
-    switch (glyph) {
-      case "mountain":
-        path([[-10, 8], [-1, -9], [9, 8], [-10, 8]]);
-        path([[-5, -1], [-1, 1], [3, -1]]);
-        break;
-      case "bell":
-        path([[-9, 6], [-6, 2], [-6, -3], [-3, -7], [3, -7], [6, -3], [6, 2], [9, 6], [-9, 6]]);
-        g.lineBetween(x, y - 10, x, y - 7);
-        g.lineBetween(x - 2, y + 9, x + 2, y + 9);
-        break;
-      case "cog":
-        g.strokeCircle(x, y, 6);
-        g.strokeCircle(x, y, 2);
-        for (let i = 0; i < 8; i++) {
-          const angle = i * Math.PI / 4;
-          g.lineBetween(x + Math.cos(angle) * 7, y + Math.sin(angle) * 7,
-            x + Math.cos(angle) * 10, y + Math.sin(angle) * 10);
-        }
-        break;
-      case "lantern":
-        // Peaked roof and tapered cage distinguish this from a padlock.
-        path([[-9, -4], [0, -10], [9, -4], [-9, -4]]);
-        path([[-7, -3], [-5, 8], [5, 8], [7, -3]]);
-        path([[0, -1], [2, 3], [0, 6], [-2, 3], [0, -1]]);
-        break;
-      case "branch":
-        path([[0, 9], [0, -9]]);
-        path([[0, -3], [-8, -8], [-7, -2], [0, 2]]);
-        path([[0, 2], [8, -4], [7, 2], [0, 6]]);
-        break;
-    }
+    drawRealmGlyph(g, glyph, x, y, color, alpha);
   }
 
   private drawArchStatusPlaque(
@@ -3110,8 +3105,76 @@ export class PortalChamberScene extends Phaser.Scene {
   }
 
   /** Collected keepsakes sit on the cabinet's painted shelf surfaces. */
+  private shelfItems(): string[] {
+    return this.store.get().satchel.filter(id => !!RELICS[id]);
+  }
+
+  private moveOnShelf(step: number): void {
+    if (this.activeZone !== "shelf" || this.openingUtilityScene || this.typingInput.hasPendingInput()) return;
+    const count = this.shelfItems().length;
+    if (count < 2) return;
+    const old = this.shelfIndex;
+    this.shelfIndex = (old + step + count) % count;
+    if (Math.floor(old / 20) !== Math.floor(this.shelfIndex / 20)) this.drawDisplayShelf();
+    playClack();
+    this.showShelfNote();
+  }
+
+  private showShelfNote(): void {
+    this.shelfNote?.destroy();
+    this.shelfMarker?.destroy();
+    this.shelfNote = null;
+    this.shelfMarker = null;
+    const items = this.shelfItems();
+    const id = items[this.shelfIndex];
+    const note = keepsakeNotes(id);
+    const tile = this.shelfTiles[this.shelfIndex % 20];
+    if (!note || !tile) return;
+
+    // A brass pin marks the original miniature in the painted cabinet.
+    const marker = this.add.graphics().setDepth(2);
+    marker.lineStyle(1.6, UI_HEX.brass, 0.92);
+    marker.strokeCircle(tile.x, tile.y, items.length > 16 ? 11 : 14);
+    this.shelfMarker = marker;
+
+    const card = this.add.container(1646, 197).setDepth(3);
+    this.shelfNote = card;
+    const ink = this.add.graphics();
+    ink.fillStyle(0x0e0a07, 0.48);
+    ink.fillRoundedRect(-232, -122, 472, 254, 9);
+    ink.fillStyle(UI_HEX.parchment, 0.98);
+    ink.fillRoundedRect(-236, -128, 472, 254, 9);
+    ink.lineStyle(2, UI_HEX.frame, 0.8);
+    ink.strokeRoundedRect(-230, -122, 460, 242, 7);
+    ink.lineStyle(1, UI_HEX.frame, 0.44);
+    ink.lineBetween(-210, 28, 210, 28);
+    card.add(ink);
+    const icon = satchelIconFor(id);
+    if (icon && this.textures.exists(icon.key)) {
+      const img = this.add.image(-166, -46, icon.key);
+      img.setScale(Math.min(92 / img.width, 102 / img.height));
+      card.add(img);
+    }
+    const label = (x: number, y: number, value: string, size: number, width: number, italic = false) =>
+      this.add.text(x, y, value, { fontFamily: SERIF, fontSize: size + "px", fontStyle: italic ? "italic" : "normal",
+        color: italic ? "#624523" : "#312112", wordWrap: { width }, lineSpacing: 1 });
+    card.add(label(-104, -105, note.name, 25, 320));
+    card.add(label(-104, -62, note.flavor, 20, 312, true));
+    card.add(label(-210, 40, note.use, 20, 420));
+    const index = (note.companion ? "Companion" : "Keepsake") + "  " + (this.shelfIndex + 1) + " of " + items.length;
+    card.add(label(0, 96, index, 18, 290, true).setOrigin(0.5));
+    if (items.length > 1) {
+      for (const step of [-1, 1]) {
+        const arrow = label(180 * step, 96, step < 0 ? "←" : "→", 28, 54).setOrigin(0.5);
+        arrow.setInteractive({ useHandCursor: true }).on("pointerdown", () => this.moveOnShelf(step));
+        card.add(arrow);
+      }
+    }
+  }
+
   private drawDisplayShelf(): void {
-    const items = this.store.get().satchel.filter(id => !!RELICS[id]);
+    const items = this.shelfItems();
+    if (!Number.isInteger(this.shelfIndex) || this.shelfIndex >= items.length) this.shelfIndex = 0;
     this.clearShelfDisplay();
 
     const label = this.add.text(SHELF_STATION.x, SHELF_STATION.summaryY,
@@ -3120,7 +3183,7 @@ export class PortalChamberScene extends Phaser.Scene {
         stroke: "#0b0a0f", strokeThickness: 4,
       }).setOrigin(0.5).setDepth(1);
     const hint = this.add.text(SHELF_STATION.x, SHELF_STATION.summaryY + 28,
-      items.length ? "Read their stories in the" : "Find keepsakes beyond the portals.", {
+      items.length > 1 ? "←  Browse keepsakes  →" : items.length ? "Read its story in the" : "Find keepsakes beyond the portals.", {
         fontFamily: SERIF, fontSize: "15px", fontStyle: "italic", color: PALETTE.cream,
         align: "center", stroke: "#0b0a0f", strokeThickness: 3,
       }).setOrigin(0.5).setDepth(1);
@@ -3128,14 +3191,17 @@ export class PortalChamberScene extends Phaser.Scene {
     this.stageShelfObject(label, 35);
     this.stageShelfObject(hint, 35);
 
-    items.forEach((id, i) => {
+    const grid = items.length > 16 ? { ...SHELF_GRID, cols: 5, startX: 1746, colGap: 22, iconSize: 20 } : SHELF_GRID;
+    const first = Math.floor(this.shelfIndex / 20) * 20;
+    items.slice(first, first + 20).forEach((id, i) => {
       const relic = RELICS[id];
-      const row = Math.floor(i / SHELF_GRID.cols);
+      const row = Math.floor(i / grid.cols);
       const iy = SHELF_GRID.rowY[row];
       if (iy === undefined) return;
-      const ix = SHELF_GRID.startX + (i % SHELF_GRID.cols) * SHELF_GRID.colGap;
+      const ix = grid.startX + (i % grid.cols) * grid.colGap;
       const tile = this.add.container(ix, iy).setDepth(1).setAlpha(0.95);
       this.shelfDisplayObjects.push(tile);
+      this.shelfTiles.push(tile);
       this.stageShelfObject(tile, 80 + i * 28);
       const shadow = this.add.graphics();
       shadow.fillStyle(0x080807, 0.45);
@@ -3144,7 +3210,7 @@ export class PortalChamberScene extends Phaser.Scene {
       const icon = satchelIconFor(id);
       if (icon && this.textures.exists(icon.key)) {
         const img = this.add.image(0, 0, icon.key);
-        img.setScale(Math.min(SHELF_GRID.iconSize / img.width, SHELF_GRID.iconSize / img.height));
+        img.setScale(Math.min(grid.iconSize / img.width, grid.iconSize / img.height));
         tile.add(img);
       } else {
         tile.add(this.add.text(0, 0, relic.name.slice(0, 1), {
@@ -3156,6 +3222,11 @@ export class PortalChamberScene extends Phaser.Scene {
   }
 
   private clearShelfDisplay(): void {
+    this.shelfMarker?.destroy();
+    this.shelfNote?.destroy();
+    this.shelfMarker = null;
+    this.shelfNote = null;
+    this.shelfTiles = [];
     for (const obj of this.shelfDisplayObjects) {
       this.tweens.killTweensOf(obj);
       obj.destroy();

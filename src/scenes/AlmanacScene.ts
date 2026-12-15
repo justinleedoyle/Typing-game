@@ -1,3 +1,4 @@
+import { REALM_GLYPHS, drawRealmGlyph } from "../game/ui/realmGlyph";
 import { panelText, type PlayReadout } from "../game/ui/playReadout";
 import { beginAssetLoad, assetLoadBlocked } from "../game/assetLoadRecovery";
 import Phaser from "phaser";
@@ -133,13 +134,35 @@ export class AlmanacScene extends Phaser.Scene {
   private overlay = false;
 
   playReadout(): PlayReadout {
+    const overview = !this.contentsOpen && this.currentPage === 0;
     const display: PlayReadout = {
-      caption: panelText(this.pageTexts), words: this.typingInput.visibleWords(),
-      task: this.contentsOpen ? "Contents" : `Page ${this.currentPage + 1} of ${this.pageStack.length}`,
+      caption: overview ? this.overviewText() : panelText(this.pageTexts),
+      words: this.typingInput.visibleWords(),
+      status: this.contentsOpen ? "Contents" : `Page ${this.currentPage + 1} of ${this.pageStack.length}`,
       arrows: "page", back: this.typingInput.hasPendingInput() ? "Release" : "Close",
     };
     display.large = this.store.get().textScale === "large";
     return display;
+  }
+
+  /** Layout labels such as five identical “stamped” captions only make
+   * sense beside their printed chapters. Pair the facts in reading order. */
+  private overviewText(): string {
+    const state = this.store.get();
+    const names = this.clearedRealms.map(id => REALM_CONTENTS_COMMANDS[id]);
+    const companions = COMPANION_IDS.filter(id => state.satchel.includes(id)).map(id => RELICS[id].name);
+    const fragment = quietLordFragment(state.realms);
+    const pages = this.pageStack.filter(entry => entry.kind === "lore").length;
+    const waiting = this.pendingDiscoveries();
+    const lines = [
+      state.profileName + "’s Almanac · " + names.length + " of " + REALM_ORDER.length + " realms",
+      names.length ? "Type a realm name to open its chapter." : "Finish a realm to open its chapter.",
+      pages + (pages === 1 ? " discovery" : " discoveries") + " · " + state.satchel.length + (state.satchel.length === 1 ? " keepsake" : " keepsakes"),
+    ];
+    if (waiting) lines.push(waiting + (waiting === 1 ? " discovery awaits its realm’s seal." : " discoveries await their realms’ seals."));
+    if (companions.length) lines.push("Companions · " + companions.join(", "));
+    if (fragment) lines.push((fragment === "Again." ? "The final mark" : "The Quiet Lord whispers") + " · “" + fragment + "”");
+    return lines.join("\n");
   }
 
   constructor() {
@@ -647,6 +670,15 @@ export class AlmanacScene extends Phaser.Scene {
     this.renderPageFooter();
   }
 
+  private pendingDiscoveries(): number {
+    const state = this.store.get();
+    return [...new Set(state.almanacLore)].filter(id => {
+      const realm = ALMANAC_LORE_PAGES[id]?.realmId;
+      return realm && !state.realms[realm]?.cleared &&
+        (realm !== "winter-mountain" || winterLorePageMatchesChoices(id, state.realms[realm]?.choices));
+    }).length;
+  }
+
   private renderOverviewPage(): void {
     const state = this.store.get();
     const cleared = this.clearedRealms.length;
@@ -665,6 +697,10 @@ export class AlmanacScene extends Phaser.Scene {
       },
     );
 
+    this.addPageText(LEFT_PAGE_X, TOP_TEXT_Y + 106,
+      cleared ? "Type an underlined name to open its chapter." : "Finish a realm to open its chapter.", {
+        fontSize: "23px", color: PAGE_INK_DIM,
+      });
     this.addPageText(LEFT_PAGE_X, TOP_TEXT_Y + 170, "Realms Beyond", {
       fontSize: "28px",
       fontStyle: "italic",
@@ -680,8 +716,17 @@ export class AlmanacScene extends Phaser.Scene {
         y + 6,
         lore?.title ?? realmId,
         isCleared,
+        realmId,
       );
     });
+
+    const pending = this.pendingDiscoveries();
+    if (pending) {
+      this.addPageText(LEFT_PAGE_X, TOP_TEXT_Y + 482,
+        pending + (pending === 1 ? " discovery awaits its realm’s seal." : " discoveries await their realms’ seals."), {
+          fontSize: "22px", fontStyle: "italic", color: PAGE_INK_DIM, wordWrap: { width: PAGE_TEXT_WIDTH },
+        });
+    }
 
     // ─── Right page — companions + Quiet Lord fragment + tally ──────────────
 
@@ -813,6 +858,7 @@ export class AlmanacScene extends Phaser.Scene {
     y: number,
     title: string,
     stamped: boolean,
+    realmId: string,
   ): void {
     const c = this.add.container(x, y).setDepth(10);
     const width = 560;
@@ -831,11 +877,7 @@ export class AlmanacScene extends Phaser.Scene {
       g.fillCircle(24, 0, 14);
       g.lineStyle(2, UI_HEX.brass, 0.62);
       g.strokeCircle(24, 0, 14);
-      g.beginPath();
-      g.moveTo(16, 0);
-      g.lineTo(22, 7);
-      g.lineTo(33, -8);
-      g.strokePath();
+      drawRealmGlyph(g, REALM_GLYPHS[realmId as keyof typeof REALM_GLYPHS], 24, 0, PAGE_INK_DIM_HEX, 0.88);
 
       g.fillStyle(UI_HEX.brass, 0.12);
       g.fillRoundedRect(width - 118, -14, 96, 28, 7);
@@ -844,21 +886,16 @@ export class AlmanacScene extends Phaser.Scene {
     } else {
       g.lineStyle(1.5, PAGE_INK_DIM_HEX, 0.22);
       g.strokeCircle(24, 0, 11);
-      g.lineStyle(1, PAGE_INK_DIM_HEX, 0.16);
-      g.lineBetween(17, 0, 31, 0);
+      drawRealmGlyph(g, REALM_GLYPHS[realmId as keyof typeof REALM_GLYPHS], 24, 0, PAGE_INK_DIM_HEX, 0.34);
     }
-
-    const titleText = this.add
-      .text(64, 0, title, {
-        fontFamily: SERIF,
-        fontSize: "23px",
-        fontStyle: stamped ? "normal" : "italic",
-        color: stamped ? PAGE_INK : PAGE_INK_DIM,
-      })
-      .setOrigin(0, 0.5);
-    c.add([g, titleText]);
-
-    if (stamped) {
+    c.add(g);
+    const index = this.pageStack.findIndex(entry => entry.kind === "realm" && entry.realmId === realmId);
+    if (!stamped || !this.canReadPage(index)) {
+      c.add(this.add.text(64, 0, title, {
+        fontFamily: SERIF, fontSize: "23px", fontStyle: "italic", color: PAGE_INK_DIM,
+      }).setOrigin(0, 0.5));
+    } else {
+      this.addPageLink(REALM_CONTENTS_COMMANDS[realmId], index, x + 64, y - 14, 24, 350, 30);
       c.add(
         this.add
           .text(width - 70, 0, "stamped", {

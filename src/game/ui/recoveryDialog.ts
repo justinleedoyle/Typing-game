@@ -113,7 +113,8 @@ export function showRecoveryDialog(options: {
     }
   };
   window.addEventListener("keydown", onKey, true);
-  buttons[0]?.focus();
+  buttons[0]?.focus({ preventScroll: true });
+  panel.scrollTop = 0;
   return {
     destroy() {
       if (destroyed) return;

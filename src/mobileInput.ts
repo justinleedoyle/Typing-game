@@ -13,6 +13,22 @@ export const NUMBER_ROWS = [
   ["Caps", "Alt", ",", ".", "?", "!", "-", ";", ":", "ABC"],
 ] as const;
 
+/** Captions are shared with the hardware game. These are the equivalent
+ * gestures for the one-letter Shift key and the locking Caps key. */
+export function touchInstructions(text: string): string {
+  return text
+    .replace(/hold Shift on the first letter/gi, m => (m.startsWith("H") ? "Tap" : "tap") + " ⇧ before the first letter")
+    .replace("hold Shift for CAPITALS; release it for lowercase", "tap ⇪ for CAPITALS, then tap it again for lowercase")
+    .replace("Hold Shift through uppercase OPEN.", "Tap ⇪, then type OPEN.")
+    .replace("Hold Shift through TURN", "Tap ⇪, then type TURN")
+    .replace("Hold Shift through each all-caps command.", "Use ⇪ for capitals. Tap again for lowercase.")
+    .replace("hold Shift through the capitals", "tap ⇪ when the capitals begin")
+    .replace("lowercase, then capitals under Shift. Don't drop it.", "lowercase, then capitals. Tap ⇪ to switch.")
+    .replace("Use Shift for CAPITAL order fragments.", "Tap ⇪ to switch between lowercase and CAPITALS.")
+    .replace("Shift is free required typing here.", "Use ⇧ for one capital or ⇪ for several.")
+    .replace(/hold Shift/gi, m => m.startsWith("H") ? "Tap ⇪" : "tap ⇪");
+}
+
 export interface Stroke {
   key: string;
   code: string;

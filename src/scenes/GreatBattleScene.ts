@@ -579,6 +579,7 @@ export class GreatBattleScene extends Phaser.Scene {
 
   playReadout(): PlayReadout {
     const display = chapterReadout(this.typingInput, this.narration, undefined, this.band);
+    if (this.runOver) display.automatic = true;
     if (this.candleGroup?.visible) display.status = `${this.candles} candles`;
     display.large = this.store.get().textScale === "large";
     return display;
@@ -2195,6 +2196,7 @@ export class GreatBattleScene extends Phaser.Scene {
     this.clearActiveTargets();
     this.dismissWallWard(760);
     this.input.keyboard?.off("keydown", this.onKeyDown, this);
+    this.band.setObjective("The candles are out. Returning to the library to try again…");
     this.soundscape?.setMood("finale-loss");
 
     if (!reducedMotion(this)) this.cameras.main.shake(260, 0.008);

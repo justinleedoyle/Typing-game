@@ -1,5 +1,5 @@
 import type Phaser from "phaser";
-import { chooseScreenKeys, LETTER_ROWS, NUMBER_ROWS, screenKeysChosen, sendStroke, suggestScreenKeys, TypewriterKeys } from "../../mobileInput";
+import { touchInstructions, chooseScreenKeys, LETTER_ROWS, NUMBER_ROWS, screenKeysChosen, sendStroke, suggestScreenKeys, TypewriterKeys } from "../../mobileInput";
 import type { PlayReadout, ReadableScene } from "./playReadout";
 import type { VisibleWord } from "../typingInput";
 
@@ -15,7 +15,7 @@ const KEY_NAMES: Record<string, string> = {
   ArrowUp: "↑", ArrowDown: "↓", ArrowLeft: "←", ArrowRight: "→", Escape: "Esc",
   Backspace: "⌫", Shift: "⇧", Caps: "⇪", Enter: "Enter", Alt: "Alt",
 };
-const directions: Record<string, string> = { north: "↑ .", south: "↓ !", west: "← ,", east: "→ ?" };
+const directions: Record<string, string> = { north: "↑", south: "↓", west: "←", east: "→" };
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text = "") {
   const node = document.createElement(tag);
   node.className = cls;
@@ -53,6 +53,10 @@ function makeReadout(toggle: HTMLButtonElement) {
   copy.setAttribute("aria-live", "polite");
   copy.setAttribute("aria-atomic", "true");
   copy.append(speaker, caption, task);
+  for (const scroll of [copy, words]) {
+    scroll.addEventListener("scroll", () =>
+      scroll.classList.toggle("more", scroll.scrollHeight > scroll.clientHeight + scroll.scrollTop + 4), { passive: true });
+  }
   panel.append(top, copy, selected, timing, words);
   let lastWords = "";
   return { panel, update(scene: string, display: PlayReadout) {
@@ -60,11 +64,13 @@ function makeReadout(toggle: HTMLButtonElement) {
     showText(status, display.status);
     panel.classList.toggle("large", Boolean(display.large));
     panel.classList.toggle("book", scene === "AlmanacScene");
-    const turn = caption.textContent !== (display.caption ?? "");
+    const copyText = touchInstructions(display.caption ?? "");
+    const turn = caption.textContent !== copyText;
     showText(speaker, display.speaker);
-    showText(caption, display.caption);
-    showText(task, display.task);
+    showText(caption, copyText);
+    showText(task, touchInstructions(display.task ?? ""));
     if (turn) copy.scrollTop = 0;
+    copy.classList.toggle("more", copy.scrollHeight > copy.clientHeight + copy.scrollTop + 4);
     showText(selected, display.selected);
     const cue = display.timing;
     timing.classList.toggle("ready", Boolean(cue?.ready));
@@ -75,14 +81,34 @@ function makeReadout(toggle: HTMLButtonElement) {
     const nextWords = JSON.stringify([display.reading, display.words]);
     if (lastWords === nextWords) return;
     lastWords = nextWords;
+    const position = words.scrollTop;
     words.replaceChildren();
     if (display.reading) {
       words.append(el("span", "reading", display.reading === "replay" ? "Continue   ·   R to read again" : "Continue when ready"));
     } else if (display.words?.length) {
-      const prompt = display.words.some(w => w.matchCase) ? "Match case" : "Type";
+      const prompt = display.words.some(w => w.matchCase) ? "⇪ Caps · Match case" : "Type";
       words.append(el("span", "cue", prompt), ...display.words.map(wordLabel));
     }
-    words.scrollTop = 0;
+    // Keep the next letter in view even on a landscape phone. Never move
+    // the game canvas or force the list back up as scroll masks change.
+    const struck = words.querySelector(".struck");
+    if (struck?.nextSibling) {
+      const range = document.createRange();
+      range.selectNodeContents(struck.nextSibling);
+      words.scrollTop = 0;
+      const cursor = range.getClientRects()[0];
+      if (cursor) {
+        const area = words.getBoundingClientRect();
+        words.scrollTop = position;
+        const offset = cursor.top - area.top;
+        if (offset < position || offset + cursor.height > position + words.clientHeight) {
+          words.scrollTop = Math.max(0, offset - 8);
+        }
+      }
+    } else {
+      words.scrollTop = turn || display.reading ? 0 : position;
+    }
+    words.classList.toggle("more", words.scrollHeight > words.clientHeight + words.scrollTop + 4);
   }};
 }
 
@@ -158,7 +184,7 @@ export function installScreenKeyboard(game: Phaser.Game) {
   }
 
   const press = (key: HTMLButtonElement) => {
-    if (!enabled || document.hidden || document.querySelector("[data-recovery-dialog]")) return;
+    if (data.automatic || !enabled || document.hidden || document.querySelector("[data-recovery-dialog]")) return;
     const stroke = state.press(key.dataset.key!);
     if (stroke) sendStroke(stroke);
     renderKeys();
@@ -219,6 +245,7 @@ export function installScreenKeyboard(game: Phaser.Game) {
     const next = active.playReadout();
     if (next.reading && !data.reading) state.reset();
     data = next;
+    if (strip.inert !== !!data.automatic) strip.inert = !!data.automatic;
     renderKeys();
     readout.update(name, data);
   };

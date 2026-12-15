@@ -204,6 +204,7 @@ export class ConsoleBand {
   private objectiveTextMaxWidth = 0;
   private objectiveValue = "";
   private renderedReadoutKey = "";
+  private readoutText = "";
   private noticeActive = false;
   private noticeTimer: Phaser.Time.TimerEvent | null = null;
   private noticeGeneration = 0;
@@ -330,7 +331,7 @@ export class ConsoleBand {
    *  fork, and boss instructions in UI chrome instead of relying entirely on
    *  fast narration cards. */
   currentTask(): string {
-    return this.objectiveContainer.visible ? this.objectiveText.text : "";
+    return this.objectiveContainer.visible ? this.readoutText : "";
   }
 
   setObjective(text: string): void {
@@ -395,6 +396,7 @@ export class ConsoleBand {
     this.objectiveLabel.setText(label);
     this.objectiveLabel.setColor(colors.labelColor ?? "#a59b89");
     this.objectiveText.setColor(colors.textColor ?? "#f3ead2");
+    this.readoutText = trimmed;
     this.fitObjectiveText(trimmed);
     this.redrawObjectivePlate();
     this.objectiveContainer.setVisible(true);

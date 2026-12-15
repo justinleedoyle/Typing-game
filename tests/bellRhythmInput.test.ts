@@ -89,7 +89,12 @@ await suite("Bell rhythm: pending-input ownership preserves metered hyphens and 
   fight.type("-", 600);
   assertEqual(fight.stumbles, [true], "hyphen outside the toll still desynchronizes");
   assertEqual(fight.targets[0].cursor, 0, "desync wipes the metered word");
-  fight.type("Escape", 700);
+  assert(fight.input.hasPendingInput() && !fight.input.hasTypedPrefix(), "a failed word is still selected, with zero written letters");
+  fight.type("t", 670);
+  assertEqual([fight.stumbles, fight.targets[0].cursor], [[true, false], 0], "a retry cannot start between beats");
+  fight.type("t", 2090);
+  assertEqual(fight.targets[0].cursor, 1, "the next blue beat starts the same word");
+  fight.type("Escape", 2200);
   assert(!fight.input.hasPendingInput(), "Escape releases metered ownership");
   const shared = encounter(["salt", "still"]);
   shared.type("s", 340);

@@ -1,4 +1,4 @@
-import { LETTER_ROWS, NUMBER_ROWS, TypewriterKeys, sendStroke, spellLetter } from "../src/mobileInput";
+import { touchInstructions, LETTER_ROWS, NUMBER_ROWS, TypewriterKeys, sendStroke, spellLetter } from "../src/mobileInput";
 import { TypingInputController, type WordTarget } from "../src/game/typingInput";
 import { TextWordTarget } from "../src/game/wordTarget";
 import { assert, assertEqual, suite } from "./_assert";
@@ -69,4 +69,25 @@ await suite("Narrow readout mirrors the real glyphs and masks, preserving shared
   assertEqual(input.visibleWords().map(w => w.remaining), ["o··"], "mist conceals on both surfaces");
   Object.assign(second, { container: { visible: true, alpha: 0 } });
   assertEqual(input.visibleWords(), [], "no invisible or unrelated hints");
+});
+
+await suite("Phone instructions distinguish a one-letter spell from a locked capital command", () => {
+  assertEqual(touchInstructions("Hold Shift on the first letter."), "Tap ⇧ before the first letter.", "spell");
+  assertEqual(touchInstructions("Type stand in lowercase, then hold Shift for DOWN."), "Type stand in lowercase, then tap ⇪ for DOWN.", "mixed case");
+  assertEqual(touchInstructions("Hold Shift through uppercase OPEN."), "Tap ⇪, then type OPEN.", "door");
+  assertEqual(touchInstructions("The snow shifts."), "The snow shifts.", "story remains intact");
+});
+
+await suite("The mist conceals newly attached targets through danger and dim changes", () => {
+  const container = { visible: true, alpha: 1, setAlpha(a: number) { this.alpha = a; } };
+  const target = Object.assign(Object.create(TextWordTarget.prototype), {
+    opts: {}, container, dimmed: true, hidden: false, complete: false,
+    typedText: { text: "" }, remainingText: { text: "ho·wl" },
+  });
+  target.setHidden(true, 0);
+  target.setDanger(0.88);
+  target.setDimmed(true);
+  assertEqual([container.alpha, target.visibleWord()], [0, null], "no visible premature clue");
+  target.setHidden(false, 0);
+  assertEqual(container.alpha, 0.12, "showing the word respects a competing claim");
 });

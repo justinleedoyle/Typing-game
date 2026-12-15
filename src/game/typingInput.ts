@@ -89,6 +89,7 @@ export interface WordTarget {
 export class TypingInputController {
   private targets: WordTarget[] = [];
   private claimed: WordTarget | null = null;
+  private startLength = 0;
   private typingBuffer = "";
   /** Parallel to typingBuffer but case-preserved. Used to narrow against
    *  case-sensitive targets via rawRemaining(). Always kept in sync with
@@ -165,6 +166,12 @@ export class TypingInputController {
     return this.claimed !== null || this.typingBuffer.length > 0;
   }
 
+  /** A reset can leave a word selected for correction. Bell’s first beat
+   * belongs to the first letter, even if the player keeps that selection. */
+  hasTypedPrefix(): boolean {
+    return this.claimed ? this.claimed.remaining().length < this.startLength : this.typingBuffer.length > 0;
+  }
+
   /** An ally may clear a different word, never this one or any live
    * interpretation of a prefix the player is still spelling. */
   isTyping(target: WordTarget): boolean {
@@ -216,6 +223,7 @@ export class TypingInputController {
   assist(target: WordTarget, count: number): void {
     if (!this.targets.includes(target) || target.isComplete() || this.typingBuffer || count <= 0) return;
     if (!this.claimed) {
+      this.startLength = target.remaining().length;
       this.claimed = target;
       target.onClaim({ spell: false, alt: false });
       if (this.claimed !== target) return;
@@ -364,6 +372,7 @@ export class TypingInputController {
       const target = pickBest(fullyTyped.length > 0 ? fullyTyped : candidates);
       const claimMods = this.prefixMods;
       if (!this.targets.includes(target)) return true;
+      this.startLength = target.remaining().length;
       this.claimed = target;
       this.typingBuffer = "";
       this.rawTypingBuffer = "";

@@ -1,3 +1,4 @@
+import { REALM_GLYPHS } from "../src/game/ui/realmGlyph";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
 import EventEmitter from "eventemitter3";
@@ -86,6 +87,7 @@ function fixture() {
     writes.push(structuredClone(state));
   } }, initial, { saveDelayMs: 60_000 });
   const globals = {
+    REALM_GLYPHS,
     TextWordTarget: Target, navigationAction, resetSave: (value: SaveStore, again: boolean) => { resetCalls++; resetSave(value, again); },
     currentUserDisplayName: () => new Promise<string | null>(resolve => auth.push({ resolve })), desktopBridge: () => null,
     signInWithGoogle: noop, signOut: noop, isPuristToggleKey: () => false, playClack: noop, playChime: noop,

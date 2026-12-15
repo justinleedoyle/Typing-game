@@ -161,9 +161,15 @@
 .save-choice button { background: #241e1b; color: inherit; font: inherit; border: 2px solid #785e37; border-radius: 8px; padding: 12px; white-space: pre-line; overflow-wrap: anywhere; cursor: pointer; }
 .save-choice button[aria-pressed=true], .save-choice > button:enabled { background: #50391f; border-color: #ebc37b; }
 .save-choice button:disabled { opacity: .6; cursor: default; }
+.guide-panel { display: flex; flex-direction: column; }
+.guide-panel > div:not(:last-child) {
+  overflow-y: auto;
+  min-height: 0;
+  scrollbar-width: thin;
+}
 .guide-panel > div:last-child {
-  position: sticky;
-  bottom: -1px;
+  flex-shrink: 0;
+  width: 100%;
   padding: 6px 2px;
   background: #1a1610;
   box-shadow: 0 -8px 16px #1a1610;

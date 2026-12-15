@@ -1,3 +1,4 @@
+import { REALM_GLYPHS } from "../src/game/ui/realmGlyph";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
 import { assert, assertEqual, suite } from "./_assert";
@@ -31,9 +32,9 @@ const hubConstants = hubSource.statements.filter(ts.isVariableStatement)
   .flatMap(statement => statement.declarationList.declarations)
   .filter(declaration => ["ARCHES", "REALM_SEQUENCE", "DESK_LINE_IDS"].includes(declaration.name.getText(hubSource)))
   .map(declaration => `const ${declaration.getText(hubSource)};`).join("\n");
-const hubValues = new Function(ts.transpileModule(`${hubConstants}\nreturn { REALM_SEQUENCE, DESK_LINE_IDS };`, {
+const hubValues = new Function("REALM_GLYPHS", ts.transpileModule(`${hubConstants}\nreturn { REALM_SEQUENCE, DESK_LINE_IDS };`, {
   compilerOptions: { target: ts.ScriptTarget.ES2022 },
-}).outputText)();
+}).outputText)(REALM_GLYPHS);
 const Hub = sceneMethods("PortalChamberScene", "Hub", ["deskReflectionLineId", "registerDeskZoneTargets"], {
   resolveRealmFork, winterReturnRoute, ...hubValues,
 });

@@ -465,6 +465,10 @@ export class TextWordTarget implements WordTarget {
   setHidden(hidden: boolean, durationMs = 220): void {
     this.hidden = hidden;
     const targetAlpha = hidden ? 0 : this.dimmed ? 0.12 : this.restingAlpha();
+    if (durationMs === 0) {
+      this.container.setAlpha(targetAlpha);
+      return;
+    }
     this.opts.scene.tweens.add({
       targets: this.container,
       alpha: targetAlpha,
@@ -501,7 +505,7 @@ export class TextWordTarget implements WordTarget {
       if (!this.container.scene) return;
       this.opts.scene.tweens.add({
         targets: this.container,
-        alpha: this.restingAlpha(),
+        alpha: this.hidden ? 0 : this.restingAlpha(),
         y: baseY,
         scaleX: 1,
         scaleY: 1,
@@ -641,7 +645,7 @@ export class TextWordTarget implements WordTarget {
 
   private applyDim(): void {
     const alpha = this.dimmed ? 0.12 : this.restingAlpha();
-    this.container.setAlpha(alpha);
+    if (!this.hidden) this.container.setAlpha(alpha);
     this.inscriptionRule?.setAlpha(this.claimed || this.candidate ? 1 : 0.68);
     if (this.dimmed) return;
     // Color priority: alt > spell > candidate > danger > default.

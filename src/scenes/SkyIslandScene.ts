@@ -247,6 +247,7 @@ export class SkyIslandScene extends Phaser.Scene {
   /** Temple scrolling-phrase banners currently in flight. */
   private activePhrases: ScrollingPhrase[] = [];
   private templePhrasesRemaining = 0;
+  private scrollsSaved = 0;
   /** Reused crossing hazards, visible only while moving scroll gates are active. */
   private templeLanterns: Phaser.GameObjects.Container[] = [];
   private templeBeamsActive = false;
@@ -1610,16 +1611,16 @@ export class SkyIslandScene extends Phaser.Scene {
 
     const templeNames = [
       "The first gate. Read ahead before the lantern beams hide the untyped letters.",
-      "The second gate. Two scrolls now, on different winds. Read both; save what you can.",
+      "The second gate. Two scrolls now, on different winds. Save what you can.",
       "The third scroll trial. Two scrolls at once now.", // unused — idx 2 is the sealed scroll
-      "The fourth scroll trial. Three scrolls, and the beams are hungry. Triage.",
+      "The fourth scroll trial. Three scrolls, and the beams are hungry. Choose one to read first.",
       "The fifth and final scroll trial. They fly, three at once. Type before they leave you.",
     ];
     this.setNarrator(templeNames[idx] ?? "");
     this.band.setObjective(
       cfg.count === 1
         ? "Type original letters and spaces; dots hide letters. Finish before the scroll leaves."
-        : `Clear ${cfg.count} moving scrolls. Type original letters and spaces; dots hide letters.`,
+        : `Save what you can of the ${cfg.count} scrolls. Type spaces and the letters hidden by dots.`,
     );
 
     // Pick `cfg.count` distinct phrases from the long-phrase bank.
@@ -1629,6 +1630,7 @@ export class SkyIslandScene extends Phaser.Scene {
 
     this.activePhrases = [];
     this.templePhrasesRemaining = phrases.length;
+    this.scrollsSaved = 0;
 
     phrases.forEach((phrase, i) => {
       const phraseObj = new ScrollingPhrase({
@@ -1705,16 +1707,19 @@ export class SkyIslandScene extends Phaser.Scene {
 
   /** Called when a scrolling phrase finishes — either typed (`success=true`)
    *  or scrolled off the far side (`success=false`). Either way it counts
-   *  against the temple's remaining-phrases count; a miss also costs Heart
-   *  and shakes Wren. */
+   *  against the temple's remaining phrases. A miss counts against accuracy. */
   private onPhraseResolved(success: boolean): void {
     if (!success) {
       playWrenHurt(this.wrenSprite, { knockX: 0 });
       if (!reducedMotion(this)) this.cameras.main.shake(180, 0.004);
       this.typingInput.getStats().record(false);
     }
+    if (success) this.scrollsSaved += 1;
     this.templePhrasesRemaining -= 1;
     if (this.templePhrasesRemaining <= 0) {
+      this.band.setObjective(this.scrollsSaved
+        ? this.scrollsSaved + (this.scrollsSaved === 1 ? " scroll saved. " : " scrolls saved. ") + "The gate opens."
+        : "The wind took the scrolls. The gate still opens.");
       this.onTempleCleared();
     }
   }
@@ -3219,11 +3224,12 @@ export class SkyIslandScene extends Phaser.Scene {
   }
 
   private showAlmanacStamp(onDone: () => void): void {
+    this.band.setObjective("Sky Island recorded. Returning to Holdfast…");
     playRealmClearResonance(this, {
       color: PALETTE_HEX.brass,
       y: this.scale.height / 2 - 60,
     });
-    showAlmanacStampCard(this, "the sky island of lanterns", onDone, {
+    showAlmanacStampCard(this, "Sky Island", onDone, { realm: "sky-island",
       fontSize: 50,
       onReveal: playChime,
     });

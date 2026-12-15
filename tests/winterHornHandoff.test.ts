@@ -638,8 +638,19 @@ await suite("Winter painted aftermath: both exact choices, passage responses and
       f.next();
     }
     assertEqual([f.state.realms["winter-mountain"].choices.fork2, f.state.checkpoint.step], [choice, "fox-gate"], "durable choice and next stable checkpoint are unchanged");
+    assertEqual(f.tasks.at(-1), "", "the completed cairn or pelt passage never asks for more typing during the handoff");
+    const keys: string[] = [], paused: string[] = [];
+    f.s.chapterMenu = { handleKey: ({ key }: { key: string }) => {
+      if (key !== "Escape") return false;
+      paused.push(key); return true;
+    } };
+    f.s.reading = { handleKey: () => false };
+    f.s.typingInput.handleChar = (key: string) => keys.push(key);
+    for (const key of [" ", "x", "Escape"]) f.s.onKeyDown({ key, preventDefault: noop });
+    assertEqual([keys, paused], [[], ["Escape"]], "rushed letters cannot become misses in the gap, and pause stays available");
     assertEqual([chosen.destroyed, f.foxEntries(), f.timers.map(timer => timer.ms)], [0, 0, [900]], "the last Continue retains the original900ms passage-to-gate interval");
     f.timers[0].next();
+    assert(!f.s.passageTransitionPending, "the next encounter regains input at the original transition");
     assertEqual([chosen.destroyed, f.foxEntries()], [1, 1], "the last existing Continue releases the selected prop and enters the original gate once");
   }
 });

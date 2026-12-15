@@ -153,6 +153,7 @@ await suite("Winter fireflies: taking and reloading carry the same lantern and l
   const restored = await f.reload(); restored.scene.startFireflyBranch(2);
   assertEqual([restored.scene.fireflyLanternSprite.parentContainer, restored.scene.fireflyLanternSprite.x, restored.scene.fireflyLanternSprite.y], [restored.scene.wrenContainer, 46, -65], "the actual held second response restores empty tree and carried lantern");
   restored.continue();
+  assertEqual(restored.objectives.at(-1), "", "the lantern cannot be requested again after Wren receives it");
   assertEqual(restored.timers.map(timer => timer.ms), [900], "Continue retains the original post-passage delay");
   restored.timers.shift().next();
   assertEqual([restored.plans, restored.waves], [[1], []], "the original callback enters the new route decision before the final pack");

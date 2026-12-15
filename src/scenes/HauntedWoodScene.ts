@@ -119,6 +119,8 @@ const WOOD_SOUTH_GHOST_REST_Y = 792;
 const WOOD_SIDE_GHOST_REST_Y = 704;
 const WOOD_SIDE_GHOST_STEP_Y = 46;
 const WOOD_BRANCH_WORD_Y = 500;
+const WOOD_SEAL_OPENING = ["we", "are", "remembered.", "we", "are", "quiet."];
+const WOOD_SEAL_ANSWER = ["but", "we", "are", "not", "silent."];
 const GHOST_KNOCKBACK_PAUSE_MS = 1800;
 const WARD_INPUT_HINT = "At · use the approach mark: above . / below ! / left , / right ?; type the other letters.";
 
@@ -970,7 +972,7 @@ export class HauntedWoodScene extends Phaser.Scene {
       const beat = beats[i];
       if (!beat) return;
       this.checkpoint("path", { index: i });
-      this.band.setObjective(`Type ${beat.word} including its punctuation to follow the path.`);
+      this.band.setObjective(`Type “${beat.word}” with the punctuation.`);
       this.showPathCue(i);
       this.setNarrator(beat.prompt);
       const wordPos = this.pathWordPosition(i);
@@ -1883,7 +1885,7 @@ export class HauntedWoodScene extends Phaser.Scene {
     });
     playChime();
     this.attendGhostKing();
-    this.setNarrator("The Ghost-King gives his promise. His test still waits among the roots.");
+    this.setNarrator("You have my promise. Stand by my spirits, and I will stand by you when the old grief returns.", "Ghost-King");
     this.band.setObjective("Ghost-King's Promise collected. Press Enter or Space to face his test.");
     this.readThen(() => this.startBossFight());
   }
@@ -1986,7 +1988,7 @@ export class HauntedWoodScene extends Phaser.Scene {
           },
           {
             word: "you are remembered.",
-            narrator: "The Ghost-King bows. Then: 'Then prove it.'",
+            narrator: "The Ghost-King bows. For a moment, even the leaves are still.",
           },
         ],
         () => {
@@ -2149,14 +2151,14 @@ export class HauntedWoodScene extends Phaser.Scene {
   }
 
   private deliverFinalPassage(index = 0): void {
-    this.runWordByWordPassage(["we", "are", "remembered.", "we", "are", "quiet."], () => {
+    this.runWordByWordPassage(WOOD_SEAL_OPENING, () => {
       this.checkpoint("final2", { index: 0 });
       this.time.delayedCall(800, () => this.deliverFinalSecondPassage());
     }, "final1", index);
   }
 
   private deliverFinalSecondPassage(index = 0): void {
-    this.runWordByWordPassage(["but", "we", "are", "not", "silent."],
+    this.runWordByWordPassage(WOOD_SEAL_ANSWER,
       () => this.onFinalPassageComplete(), "final2", index);
   }
 
@@ -2171,7 +2173,11 @@ export class HauntedWoodScene extends Phaser.Scene {
       }
       const word = words[idx];
       if (word === undefined) return;
-      this.band.setObjective(`Type the shown word (${idx + 1}/${words.length}), including punctuation. No spaces between prompts.`);
+      // The two halves of the seal share one counter, even after a reload.
+      const offset = step === "final2" ? WOOD_SEAL_OPENING.length : 0;
+      const total = step === "final1" || step === "final2"
+        ? WOOD_SEAL_OPENING.length + WOOD_SEAL_ANSWER.length : words.length;
+      this.band.setObjective(`Word ${offset + idx + 1} of ${total}. Include punctuation. No spaces between words.`);
       const wordPos = this.ownerPassageWordPosition(this.ghostKingBody, -30, {
         side: "left",
       });

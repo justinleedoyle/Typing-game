@@ -39,7 +39,7 @@ const battleSource = ts.createSourceFile("GreatBattleScene.ts", readFileSync(new
 const battleOwner = battleSource.statements.find(ts.isClassDeclaration)!;
 const battleCreate = battleOwner.members.find(member => member.name?.getText(battleSource) === "create") as ts.MethodDeclaration;
 const audioBoot = battleCreate.body!.statements.find(statement => statement.getText(battleSource).includes("this.soundscape = installSoundscape"))!;
-const methods = ["startPhase1", "startPhase2", "preparePhase2RelicState", "startPhase3", "deliverFinalPhrase", "runLossEnding", "onFinalPhraseComplete", "commitFinalVictory", "runPeriodSeal", "onShutdown"];
+const methods = ["playReadout", "runDepthWords", "onSpellWordComplete", "startPhase1", "startPhase2", "preparePhase2RelicState", "startPhase3", "deliverFinalPhrase", "runLossEnding", "onFinalPhraseComplete", "commitFinalVictory", "runPeriodSeal", "onShutdown"];
 const constants = battleSource.statements.filter(ts.isVariableStatement).map(statement => statement.getText(battleSource)).join("\n");
 const script = ts.transpileModule(`${constants}\nclass Battle { bootAudio() { ${audioBoot.getText(battleSource)} } ${methods.map(name => battleOwner.members.find(member => member.name?.getText(battleSource) === name)!.getText(battleSource)).join("\n")} }`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
 function battleFixture(satchel: string[] = [], clearedRealms: string[] = []) {
@@ -48,7 +48,7 @@ function battleFixture(satchel: string[] = [], clearedRealms: string[] = []) {
   const saved = storeFor(state), audio = audioEvidence(), timers: Array<{ delay: number; next: () => void }> = [], phraseWords: string[][] = [];
   let snaps = 0;
   const bindings = { WINTER_WORD_BANK: [], SUNKEN_BELL_WORD_BANK: [], FORGE_WORD_BANK: [], SKY_ISLAND_WORD_BANK: [], HAUNTED_WOOD_WORD_BANK: [],
-    COMPANION_IDS, selectFinalPhrase, getActiveRelicEffects, playSceneEventPulse: noop, playBodyImpact: noop, reducedMotion: () => true,
+    COMPANION_IDS, selectFinalPhrase, getActiveRelicEffects, UI_HEX: { ember: 0, brass: 0 }, playSceneEventPulse: noop, playBodyImpact: noop, reducedMotion: () => true,
     flashQuietLordFragment: noop, SERIF: "serif", playPeriodSnapSting: () => { snaps++; },
     Phaser: { Cameras: { Scene2D: { Events: { FADE_OUT_COMPLETE: "fade" } } } },
     installSoundscape: (_scene: unknown, mood: string) => { audio.handle.setMood(mood); return audio.handle; },
@@ -57,7 +57,7 @@ function battleFixture(satchel: string[] = [], clearedRealms: string[] = []) {
   const scene = new Battle();
   Object.assign(scene, {
     store: saved.store, soundscape: undefined, runOver: false, enemies: [], candles: 3, scale: { width: 1920, height: 1080 },
-    narration: { say: noop }, band: { setObjective: noop }, setNarrator: noop,
+    narration: { say: noop, clear: noop }, band: { setObjective: noop }, setNarrator: noop,
     quietLordContainer: node(960, 660), againText: node(0, 0), strikeLineGraphic: node(),
     clearActiveTargets: noop, playWallWardPulse: noop, playUntetheredWindCue: noop, showRelicNotice: noop,
     playFireflyLanternCue: noop, drawQuietLord: noop, showQuietLordDescription: noop,
@@ -111,6 +111,33 @@ await suite("Finale audio: loss drops the score, cancels the old flow and preser
   const count = f.events.length; f.scene.runLossEnding();
   assertEqual(f.events.length, count, "repeated loss handling cannot recreate a score or a second ending");
   f.scene.onShutdown(); assert(f.stopped(), "the actual scene shutdown disposes the loss atmosphere");
+});
+
+await suite("Finale: the last counter gives way to a readable seal on the original period beat", () => {
+  const f = battleFixture();
+  let caption = "", task = "";
+  f.scene.setNarrator = (line: string) => { caption = line; };
+  f.scene.narration.clear = () => { caption = ""; };
+  f.scene.band.setObjective = (line: string) => { task = line; };
+  let settle: () => void = noop;
+  f.scene.lordDuelWordPosition = () => ({ x: 960, y: 500 });
+  f.scene.makeLordWord = (opts: { onSettled: () => void }) => { settle = opts.onSettled; return opts; };
+  f.scene.registerActiveTarget = noop;
+  for (const index of [0, 1]) {
+    f.scene.runDepthWords(["unMAKE", "unBIND"], index);
+    assert(caption.includes(index === 0 ? "unMAKE" : "unBIND") && task.includes("Shift"), "the live counter still teaches the capital letters");
+    settle();
+    assertEqual([caption, task], ["", ""], "both instructions retire with the final key before the word fades");
+  }
+  f.scene.onSpellWordComplete();
+  assertEqual([caption, task], ["The Quiet Lord fades, leaving one word behind.", ""], "the remnant is a story beat before the final phrase");
+  f.scene.startPhase3(); f.tick(800);
+  f.scene.onFinalPhraseComplete();
+  assertEqual([caption, task], ["", ""], "the final typing prompt clears before the mark");
+  assertEqual(f.scene.playReadout(), { caption: "Again", large: true, back: "Pause" },
+    "the phone shows the same unpunctuated word without asking the player to type it");
+  f.tick(800);
+  assertEqual([f.scene.playReadout().caption, f.snaps()], ["Again.", 1], "both the period and original snap land on the same beat");
 });
 
 await suite("Finale audio: victory silences loops before the unchanged period sting and durable reunion route", async () => {

@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import ts from "typescript";
 import EventEmitter from "eventemitter3";
+import { chapterReadout } from "../src/game/ui/playReadout";
 import { keepsakeNotes } from "../src/game/keepsakeNotes";
 import { REALM_GLYPHS, drawRealmGlyph } from "../src/game/ui/realmGlyph";
 import { RELICS } from "../src/game/relics";
@@ -15,7 +16,7 @@ const earcut = createRequire(import.meta.url)("phaser/src/geom/polygon/Earcut.js
 const url = new URL("../src/scenes/PortalChamberScene.ts", import.meta.url);
 const source = ts.createSourceFile(url.pathname, readFileSync(url, "utf8"), ts.ScriptTarget.Latest, true);
 const owner = source.statements.find(ts.isClassDeclaration)!;
-const names = ["drawRoom", "drawChairForeground", "drawRuna", "drawWren", "drawArch", "renderArch", "setPortalSpin", "setCompletedPortalFocus", "updateAllArchAppearances", "focusPortalForScene", "pulsePortalTyping", "playHubArrival", "drawPortalGlow", "drawArchLabels", "drawArchKeystone", "drawKeystoneGlyph", "drawArchStatusPlaque", "registerPortalZoneTargets", "registerRealmPortalTarget", "registerShelfZoneTargets", "registerPortalReturnTarget", "registerDeskAlmanacTarget", "registerNavTarget", "stageHubTarget", "shelfItems", "showShelfNote", "moveOnShelf", "drawDisplayShelf", "clearShelfDisplay", "stageShelfObject", "openAlmanac", "resumeAfterAlmanac", "enterZone", "commitZoneAction", "clearZoneTargets", "onKeyDown"];
+const names = ["playReadout", "returnForOwner", "drawRoom", "drawChairForeground", "drawRuna", "drawWren", "drawArch", "renderArch", "setPortalSpin", "setCompletedPortalFocus", "updateAllArchAppearances", "focusPortalForScene", "pulsePortalTyping", "playHubArrival", "drawPortalGlow", "drawArchLabels", "drawArchKeystone", "drawKeystoneGlyph", "drawArchStatusPlaque", "registerPortalZoneTargets", "registerRealmPortalTarget", "registerShelfZoneTargets", "registerPortalReturnTarget", "registerDeskAlmanacTarget", "registerNavTarget", "stageHubTarget", "shelfItems", "showShelfNote", "moveOnShelf", "drawDisplayShelf", "clearShelfDisplay", "stageShelfObject", "openAlmanac", "resumeAfterAlmanac", "enterZone", "commitZoneAction", "clearZoneTargets", "onKeyDown"];
 const constants = source.statements.filter(ts.isVariableStatement).map(node => node.getText(source)).join("\n");
 const targetY = source.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === "archTargetY")!;
 const create = owner.members.find(node => node.name?.getText(source) === "create") as ts.MethodDeclaration;
@@ -109,6 +110,7 @@ function fixture(satchel: string[] = [], cleared = 0, motionReduced = false) {
   class Target implements WordTarget {
     cursor = 0; destroyed = false; priority: number; width: number;
     constructor(readonly opts: any) { this.priority = opts.priority ?? 0; this.width = (advances[opts.word] ?? opts.word.length * 0.55) * opts.fontSize + (opts.frame ? bannerPad : 0); words.push(this); }
+    visibleWord() { return { typed: this.opts.word.slice(0, this.cursor), remaining: this.opts.word.slice(this.cursor) }; }
     remaining() { return this.opts.word.toLowerCase().slice(this.cursor); }
     isComplete() { return this.cursor === this.opts.word.length; }
     advance() { this.cursor++; this.opts.onAdvance?.(this.cursor); }
@@ -122,7 +124,7 @@ function fixture(satchel: string[] = [], cleared = 0, motionReduced = false) {
     getAnchorX() { return this.opts.x; } getAnchorY() { return this.opts.y; }
   }
   const globals = {
-    TextWordTarget: Target, keepsakeNotes, REALM_GLYPHS, drawRealmGlyph, RELICS, SERIF: "Iowan Old Style", UI_HEX: { panel: 0, brass: 0xc8a85f, frame: 0 }, PALETTE: { cream: "cream", brass: "brass" }, PALETTE_HEX: { brass: 0xc8a85f },
+    TextWordTarget: Target, chapterReadout, keepsakeNotes, REALM_GLYPHS, drawRealmGlyph, RELICS, SERIF: "Iowan Old Style", UI_HEX: { panel: 0, brass: 0xc8a85f, frame: 0 }, PALETTE: { cream: "cream", brass: "brass" }, PALETTE_HEX: { brass: 0xc8a85f },
     Phaser: { Scenes: { Events: { SHUTDOWN: "shutdown", POST_UPDATE: "postupdate" } }, Geom: { Polygon: { Earcut: earcut } } }, navigationAction,
     decorativeTween, reducedMotion, PRESENTATION_CHANGED, playSceneEventPulse: noop,
     isPuristToggleKey: () => false, playClack: noop, playChime: noop,
@@ -143,7 +145,7 @@ function fixture(satchel: string[] = [], cleared = 0, motionReduced = false) {
     archGraphics: new Map(), archGlows: new Map(), archSprites: new Map(), portalInstructionObjects: [],
     shelfDisplayObjects: [], zoneTargets: [], portalWordAnchors: [], stationWordAnchorReleases: [],
     activeZone: "portals", newGameRequest: 0, confirmingNewGame: false, focusedCompletedPortal: null, openingUtilityScene: false, almanacOverlayOpen: false, portalTypingPulseTimes: new Map(),
-    typingInput: new TypingInputController(), narration: { clear: noop, say: noop, clearAfter: noop },
+    typingInput: new TypingInputController(), narration: { currentText: () => "", speaker: () => "", clear: noop, say: noop, clearAfter: noop },
     input: { keyboard: { on(_event: string, fn: unknown) { keyboard.add(fn); }, off(_event: string, fn: unknown) { keyboard.delete(fn); } } },
     scene: { launch(key: string, data: any) { launches.push({ key, data }); }, pause() { paused = true; }, isActive: () => !paused },
     add: {
@@ -456,4 +458,37 @@ await suite("Shelf inspection follows earned items through the last cabinet row 
   f.key("Escape"); f.key("Escape");
   assertEqual([f.hub.shelfNote, f.hub.shelfMarker, f.hub.shelfTiles], [null, null, []], "no caption remains after leaving");
   assertEqual(JSON.stringify(f.state), before, "inspection does not equip, remove or award anything");
+});
+
+await suite("Hub phone readout keeps the next arch separate from earned visits and locks travel during the fade", () => {
+  for (let cleared = 0; cleared <= 5; cleared++) {
+    const f = fixture([], cleared);
+    f.hub.enterZone("portals", false);
+    const paths = f.geometry.ARCHES.slice(0, cleared).map((a: any) => a.label);
+    const display = f.hub.playReadout();
+    const next = f.geometry.ARCHES[cleared]?.label ?? "defend holdfast";
+    assertEqual(display.revisits, paths, "only completed arches appear as return paths");
+    assertEqual(display.words.map((w: any) => w.remaining), [next, ...paths, "runa", "shelf", "profile"],
+      "the next chapter, keepsakes and profile remain directly typeable");
+    f.type(next.toLowerCase());
+    const travelling = f.hub.playReadout();
+    assertEqual([travelling.automatic, travelling.words, travelling.task], [true, undefined,
+      cleared === 5 ? "Returning to Holdfast…" : "Entering " + next + "…"], "no other destination during the exit");
+  }
+  const f = fixture([], 5);
+  f.state.realms["great-battle"] = { cleared: true };
+  f.hub.enterZone("portals", false);
+  f.hub.narration.currentText = () => "Your story is in the Almanac.";
+  assertEqual(f.hub.playReadout().task, "", "one homecoming instruction at a time");
+  f.type("winter mountain");
+  assertEqual(f.hub.playReadout().task, "Entering Winter Mountain…", "the quiet arch still accepts its full name");
+});
+
+await suite("Hub account changes close any overlay before starting the title, once", () => {
+  const { hub } = fixture();
+  hub.almanacOverlayOpen = true;
+  const transitions: string[] = [];
+  Object.assign(hub.scene, { stop: (key: string) => transitions.push("stop " + key), start: (key: string) => transitions.push("start " + key) });
+  hub.returnForOwner(); hub.returnForOwner();
+  assertEqual(transitions, ["stop AlmanacScene", "stop ChapterPauseMenu", "start TitleScene"], "no book or pause overlay left in front of the next player");
 });

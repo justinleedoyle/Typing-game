@@ -50,8 +50,8 @@
 }
 .prompt-desk.large { font-size: clamp(19px, 2.7dvh, 28px); }
 .prompt-top, .inscriptions { display: flex; align-items: center; gap: 4px 10px; }
-.prompt-top { min-height: 37px; font-size: .73em; color: #e2c697; }
-.chapter-name { flex: 1; white-space: nowrap; font-variant: small-caps; letter-spacing: .05em; }
+.prompt-top { flex: none; min-height: 37px; font-size: .73em; color: #e2c697; }
+.chapter-name { flex: 1 1 auto; font-variant: small-caps; letter-spacing: .05em; }
 .chapter-status { color: #b3d7e4; font-size: max(12px,.92em); }
 .keyboard-switch {
   cursor: pointer;
@@ -75,7 +75,7 @@
 }
 .reader-copy {
   min-height: 0;
-  flex: 1 1 auto;
+  flex: 1 1 0;
   overflow-y: auto;
   align-content: center;
   align-content: safe center;
@@ -83,7 +83,11 @@
   overscroll-behavior: contain;
   scrollbar-color: #98836255 transparent;
   scrollbar-width: thin;
-  padding-right: 3px;
+}
+/* The scroll cue lives in the gutter so showing it never reflows text. */
+.reader-copy, .inscriptions {
+  margin-right: -10px;
+  padding-right: 13px;
 }
 .reader-copy p { margin: 0; white-space: pre-line; }
 .reader-copy .byline, .inscriptions .cue {
@@ -98,7 +102,7 @@
 .reader-copy .line:not(:empty) + .instruction:not(:empty) { margin-top: .42em; }
 .prompt-desk.book .reader-copy { align-content: start; }
 .reader-copy.more, .inscriptions.more {
-  mask-image: linear-gradient(#000 calc(100% - 12px), #0005);
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 10'%3E%3Cpath fill='none' stroke='%23e8c681' stroke-width='2' d='m1 2 5 5 5-5'/%3E%3C/svg%3E") right 1px bottom 5px / 11px 10px no-repeat;
   scrollbar-color: #daba7e88 transparent;
 }
 .prompt-desk.book .line { font-size: .94em; line-height: 1.48; }
@@ -121,17 +125,19 @@
 .bell-light.amber { color: #f7cf85; background: #38251b; }
 .bell-light.amber.ready { color: #432716; background: #ffc67a; }
 .inscriptions {
-  flex: 0 1 auto;
+  /* Choices and timed words take priority over scrollable narration. */
+  flex: none;
+  box-sizing: border-box;
   min-height: 0;
   justify-content: center;
   flex-wrap: wrap;
-  max-height: 47%;
+  max-height: 52%;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
   color: #fff0c0;
 }
-.inscriptions:not(:empty) { padding: 6px 0; }
+.inscriptions:not(:empty) { padding-block: 6px; }
 .inscriptions .inscription {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -141,11 +147,14 @@
   border-bottom: 1px solid #b49152aa;
   padding: 1px 1px 2px;
 }
-.optional-relics {
+.optional-relics, .return-paths {
   display: flex; flex-wrap: wrap; width: 100%;
   align-items: center; justify-content: center; gap: 0 12px;
   color: #bde3ed; font-size: .9em;
 }
+.return-paths { color: #c0cfdb; }
+.return-paths .inscription { font-weight: 400; border-color: #8999a866; }
+.inscriptions:has(.return-paths) { max-height: calc(100% - 4.5em); }
 .inscription small { color: #a9dfed; margin-right: 6px; }
 .inscription .struck { color: #81d3cd; }
 .inscription .space-mark { color: #ffb34c; }
@@ -208,7 +217,10 @@
   .reader-copy { align-content: start; }
 }
 @media (max-height: 690px) and (orientation: portrait) {
-  .with-keys { --keypad: 37dvh; grid-template-rows: min(56.25vw, 29dvh) minmax(0, 1fr) var(--keypad); }
+  .with-keys {
+    --keypad: 37%;
+    grid-template-rows: min(56.25vw, 29%) minmax(0, 1fr) var(--keypad);
+  }
   .typewriter { gap: 4px; padding-top: 4px; padding-bottom: 5px; }
   .prompt-desk { font-size: 16px; line-height: 1.25; }
   .prompt-desk.large { font-size: 18px; }
@@ -221,11 +233,25 @@
   .keyboard-switch { min-height: 28px; padding-inline: 6px; font-size: 12px; }
   .chapter-name { letter-spacing: 0; }
   .inscriptions { gap: 2px 7px; }
-  .inscriptions:not(:empty) { padding: 3px 0; }
+  .inscriptions .inscription { line-height: 1.17; padding-block: 0 1px; }
+  .inscriptions:has(.return-paths) { max-height: calc(100% - 3.8em); }
+  .inscriptions:has(> .inscription:only-child) { max-height: calc(100% - 3.8em); }
+  .return-paths { column-gap: 8px; }
+  .inscriptions:not(:empty) { padding-block: 3px; }
   .typewriter { padding-inline: 3px; }
 }
 @media (max-height: 420px) and (orientation: landscape) {
-  .with-keys { grid-template-rows: 51dvh minmax(0, 1fr); }
+  /* Percentages use the safe area after subtracting the display cutout.
+     Make room for the current instruction, pulse and choices together. */
+  .with-keys { grid-template-rows: min(51%, max(36%, 100% - 162px)) minmax(0, 1fr); }
   .prompt-desk { padding-bottom: 2px; }
   .typewriter { height: 100%; }
+}
+@media (max-width: 520px) and (orientation: landscape) {
+  .prompt-desk { --gutter: 8px; margin-right: 2px; }
+  .chapter-name { min-width: 0; }
+  .chapter-status { font-size: 11px; }
+  .prompt-top { line-height: 1.1; }
+  .inscriptions .inscription { letter-spacing: 0; font-size: 1em; }
+  .keyboard-switch { padding-inline: 4px; }
 }

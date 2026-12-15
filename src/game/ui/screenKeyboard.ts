@@ -85,10 +85,10 @@ function makeReadout(toggle: HTMLButtonElement) {
     const cue = display.timing;
     timing.classList.toggle("ready", Boolean(cue?.ready));
     timing.classList.toggle("amber", cue?.color === "amber");
-    const ring = cue?.color === "amber" ? "Amber" : "Blue";
+    const ring = cue?.color === "amber" ? "Orange" : "Blue";
     showText(timing, cue ? (cue.ready ? ring + (cue.boundary ? " · hyphen now" : " · start now")
       : "Wait for " + ring.toLowerCase() + (cue.boundary ? " · hyphen" : "")) : "");
-    const nextWords = JSON.stringify([display.reading, display.words]);
+    const nextWords = JSON.stringify([display.reading, display.words, display.revisits]);
     if (lastWords === nextWords) return;
     lastWords = nextWords;
     const position = words.scrollTop;
@@ -96,11 +96,23 @@ function makeReadout(toggle: HTMLButtonElement) {
     if (display.reading) {
       words.append(el("span", "reading", display.reading === "replay" ? "Continue   ·   R to read again" : "Continue when ready"));
     } else if (display.words?.length) {
-      const actions = display.words.filter(w => !w.relic);
+      const isRevisit = (word: VisibleWord) => display.revisits?.includes(word.typed + word.remaining);
+      const revisits = display.words.filter(isRevisit);
+      const actions = display.words.filter(w => !w.relic && !isRevisit(w));
       const relics = display.words.filter(w => w.relic);
       if (actions.length) {
         const prompt = actions.some(w => w.matchCase) ? "⇪ Caps · Match case" : "Type";
-        words.append(el("span", "cue", prompt), ...actions.map(wordLabel));
+        // A long single passage already has its own typing instruction.
+        // Reserve the full line for its first letters on short phones.
+        if (actions.length > 1 || actions[0].matchCase || actions[0].typed.length + actions[0].remaining.length < 44) {
+          words.append(el("span", "cue", prompt));
+        }
+        words.append(...actions.map(wordLabel));
+      }
+      if (revisits.length) {
+        const group = el("div", "return-paths");
+        group.append(el("span", "cue", "Visit again"), ...revisits.map(wordLabel));
+        words.append(group);
       }
       if (relics.length) {
         const group = el("div", "optional-relics");
@@ -125,7 +137,7 @@ function makeReadout(toggle: HTMLButtonElement) {
         }
       }
     } else {
-      words.scrollTop = turn || display.reading ? 0 : position;
+      words.scrollTop = turn || display.reading || display.revisits ? 0 : position;
     }
     refreshOverflow(words);
   }};

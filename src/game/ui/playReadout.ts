@@ -9,6 +9,8 @@ export interface PlayReadout {
   speaker?: string;
   task?: string;
   words?: VisibleWord[];
+  /** Unlocked destinations stay typeable while the next arch leads. */
+  revisits?: readonly string[];
   reading?: "continue" | "replay";
   status?: string;
   timing?: { color: "blue" | "amber"; ready: boolean; boundary: boolean };

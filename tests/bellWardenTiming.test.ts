@@ -99,6 +99,10 @@ await suite("Bell Warden: full verse waits for Continue and beat prompts are rea
   assertEqual(fight.spawned.length, 0, "the instruction card cannot time out an unseen first word");
   assertEqual(fight.pending(), 0, "Continue controls when the first beat callback is armed");
   fight.start();
+  assertEqual(fight.captions.at(-1), "i am the bell. i drink the sea.\nOne word per blue pulse. No spaces.",
+    "the full verse and short no-space reminder fit above the timed preview");
+  assertEqual(fight.tasks.at(-1), "1/8 · Finish before the next toll. Next: “am”",
+    "the first beat reserves the objective for progress, deadline and the next word");
   assertEqual(fight.spawned[0]!.target.alpha, 1, "the word is fully visible at0ms of its175ms start window");
   assert(fight.spawned[0]!.target.depth > 1300, "the world echo cannot hide the new prompt throughout its start window");
   assert(fight.captions.at(-1)!.length < fight.captions[0]!.length, "the held lesson becomes a compact verse above the live target row");
@@ -109,6 +113,14 @@ await suite("Bell Warden: full verse waits for Continue and beat prompts are rea
   fight.beat(2000);
   assertEqual(fight.spawned.at(-1)!.target.alpha, 1, "the restarted word is immediately readable too");
   assertEqual(fight.spawned.at(-1)!.target.word, "i", "retry keeps the original sentence checkpoint");
+});
+
+await suite("Bell Warden: the waiting beat previews one word without repeating the typing rules", () => {
+  const fight = encounter();
+  fight.finish(100); fight.advanceTo(420);
+  assertEqual(fight.tasks.at(-1), "Next blue pulse: “am” (2/8).", "the finished word leaves a short next-beat preview");
+  fight.beat(1000);
+  assertEqual(fight.tasks.at(-1), "2/8 · Finish before the next toll. Next: “the”", "the actual toll updates the preview");
 });
 
 await suite("Bell Warden: completed words advance once on the next toll, through the exit animation", () => {

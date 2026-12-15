@@ -545,6 +545,7 @@ export class GreatBattleScene extends Phaser.Scene {
   // Phase 2
   private quietLordContainer!: Phaser.GameObjects.Container;
   private againText!: Phaser.GameObjects.Text;
+  private closingWord: "Again" | "Again." | null = null;
   private strikeLineGraphic!: Phaser.GameObjects.Graphics;
   private phase2Round1Words: string[] = [];
   private facetSigil: Phaser.GameObjects.Graphics | null = null;
@@ -578,6 +579,8 @@ export class GreatBattleScene extends Phaser.Scene {
   private soundscape?: SceneSoundscape;
 
   playReadout(): PlayReadout {
+    // Echo the painted seal at reading size. It is never another typing target.
+    if (this.closingWord) return { caption: this.closingWord, large: true, back: "Pause" };
     const display = chapterReadout(this.typingInput, this.narration, undefined, this.band);
     if (this.runOver) display.automatic = true;
     if (this.candleGroup?.visible) display.status = `${this.candles} candles`;
@@ -613,6 +616,7 @@ export class GreatBattleScene extends Phaser.Scene {
     this.wrenDefender = undefined;
     this.wrenDefenderSprite = undefined;
     this.runOver = false;
+    this.closingWord = null;
     this.waveCandleLost = false;
     this.phase2Round1Words = [];
     this.brightnessAlpha = 0;
@@ -843,9 +847,9 @@ export class GreatBattleScene extends Phaser.Scene {
     this.clearActiveTargets();
     this.dismissWallWard(520);
     this.preparePhase2RelicState();
-    this.band.setObjective("Again is loose; rebuild the final phrase.");
+    this.band.setObjective("");
     this.drawQuietLord(this.isForceDuel, this.isKindnessDuel);
-    this.setNarrator("Again is loose. Rebuild the final phrase.", "Again");
+    this.setNarrator("The Quiet Lord fades, leaving one word behind.");
 
     this.time.delayedCall(900, () => {
       if (this.runOver || !this.quietLordContainer?.scene) return;
@@ -886,6 +890,7 @@ export class GreatBattleScene extends Phaser.Scene {
     }
     if (event.ctrlKey || event.metaKey) return;
     if (this.chapterMenu?.handleKey(event)) return;
+    if (this.closingWord) { event.preventDefault(); return; }
     // The finale's Phase-2 climax is mixed-case caseSensitive (unMAKE): the
     // browser already encodes Shift into the keystroke's case, so no spell/Shift
     // tracking is needed here. (The old bellows-hammer Shift-spell cooldown was
@@ -4459,6 +4464,11 @@ export class GreatBattleScene extends Phaser.Scene {
       fontSize: 52,
       caseSensitive: true,
       onMiss: this.isKindnessDuel ? () => this.chargeKindnessMiss(target) : undefined,
+      onSettled: () => {
+        if (this.runOver) return;
+        this.narration.clear();
+        this.band.setObjective("");
+      },
       onComplete: () => {
         if (this.runOver) return;
         playChime();
@@ -4514,7 +4524,8 @@ export class GreatBattleScene extends Phaser.Scene {
   }
 
   private onSpellWordComplete(): void {
-    this.band.setObjective("Again is loose; rebuild the final phrase.");
+    this.setNarrator("The Quiet Lord fades, leaving one word behind.");
+    this.band.setObjective("");
     this.tweens.add({
       targets: this.quietLordContainer,
       alpha: 0,
@@ -4696,6 +4707,7 @@ export class GreatBattleScene extends Phaser.Scene {
         }
       },
       onSettled: () => {
+        this.band.setObjective("");
         this.brassSongbirdStallTimer?.remove();
         this.brassSongbirdStallTimer = null;
         this.brassSongbirdActiveTarget = null;
@@ -4774,7 +4786,7 @@ export class GreatBattleScene extends Phaser.Scene {
     this.soundscape?.setMood("finale-silence");
     this.clearActiveTargets();
     this.commitFinalVictory();
-    this.band.setObjective("Again is sealed; watch the final mark.");
+    this.band.setObjective("");
     // §5.5.10 — the period click-in. The word the realms spelled out letter by
     // letter (A → Ag → … → Again, no period) completes HERE: after a still beat
     // on "Again", the period SNAPS into place — "that's been the word the whole
@@ -4788,6 +4800,8 @@ export class GreatBattleScene extends Phaser.Scene {
   }
 
   private runPeriodSeal(onDone: () => void): void {
+    this.narration.clear();
+    this.closingWord = "Again";
     // The period, slammed in at the right edge of the grounded "Again". Same
     // serif/size/colour so it reads as the word completing, not a new element.
     const rightEdge = this.againText.x + this.againText.width / 2;
@@ -4804,6 +4818,7 @@ export class GreatBattleScene extends Phaser.Scene {
 
     // A still beat on "Again" (no period) so the absence registers — then snap.
     this.time.delayedCall(800, () => {
+      this.closingWord = "Again.";
       playPeriodSnapSting();
       if (!reducedMotion(this)) this.cameras.main.shake(120, 0.004);
       playBodyImpact(this, this.againText, {

@@ -1622,7 +1622,7 @@ export class SkyIslandScene extends Phaser.Scene {
     this.band.setObjective(
       cfg.count === 1
         ? "Type original letters and spaces; dots hide letters. Finish before the scroll leaves."
-        : `Save what you can of the ${cfg.count} scrolls. Type spaces and the letters hidden by dots.`,
+        : "Type spaces and the letters hidden by dots.",
     );
 
     // Pick `cfg.count` distinct phrases from the long-phrase bank.
@@ -1797,7 +1797,7 @@ export class SkyIslandScene extends Phaser.Scene {
     this.setNarrator(
       "A sealed scroll, pinned in still air. There is no timer. Type every letter and space. A wrong key reseals it from the start; Backspace lets you correct a letter." + graceHint,
     );
-    this.band.setObjective("Copy the whole scroll, including spaces. No timer; Backspace corrects; mistakes reseal it.");
+    this.band.setObjective("Copy the scroll, including spaces.");
     // No scrolling banners this temple — clear the blur-driven list.
     this.activePhrases = [];
     this.templePhrasesRemaining = 0;
@@ -1805,6 +1805,8 @@ export class SkyIslandScene extends Phaser.Scene {
     this.readThen(() => {
       const cx = this.scale.width / 2;
       const cy = SEALED_SCROLL_Y;
+      this.setNarrator("No timer. A wrong letter reseals the scroll." + graceHint);
+      this.band.setObjective("Include spaces. Backspace undoes a letter.");
       const seal = this.drawSealedScroll(cx, cy);
       const target = this.makeWord({
         scene: this,
@@ -2423,9 +2425,14 @@ export class SkyIslandScene extends Phaser.Scene {
   private startFork1(): void {
     this.checkpoint("fork1");
     this.setTempleBeamsActive(false);
-    this.narration.say("sky_fork1_intro");
-    this.band.setObjective("Choose whether to help Etta or take the flame.");
     this.showFork1Cues();
+    if (this.ettaDone) {
+      this.restoreEttaBookPose("shelved");
+      this.setNarrator("Etta waits by the book you shelved. Stay for her ledger, or steal a spark and dim the beacon.", "Runa");
+    } else {
+      this.narration.say("sky_fork1_intro");
+    }
+    this.band.setObjective("Choose whether to help Etta or take the flame.");
     if (this.fork1Choice === "help-etta") { this.startFork1HelpEtta(); return; }
     if (this.fork1Choice === "steal-flame") { this.startFork1StealFlame(); return; }
 
@@ -3058,7 +3065,7 @@ export class SkyIslandScene extends Phaser.Scene {
     this.narration.say("sky_truename_intro");
     this.band.setObjective("Read the island's final passage. Press Enter or Space to begin.");
     this.readThen(() => {
-      this.band.setObjective("Type the island's full passage, including spaces and punctuation.");
+      this.band.setObjective("Include spaces and punctuation.");
       const sealY = this.scale.height / 2 + 104;
       const seal = stageTrueNameSeal(this, {
         color: PALETTE_HEX.brass,

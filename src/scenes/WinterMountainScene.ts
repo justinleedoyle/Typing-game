@@ -279,6 +279,7 @@ export class WinterMountainScene extends Phaser.Scene {
   private trailBackdrop: Phaser.GameObjects.Image | null = null;
   private riverLandmarks: Partial<Record<(typeof RIVER_BEATS)[number], Phaser.GameObjects.Container>> = {};
   private trailTransitionPending = false;
+  private passageTransitionPending = false;
   private trailGeneration = 0;
   private revisitMemoryCue: Phaser.GameObjects.Container | null = null;
   private revisitMemoryWordAnchor: WordBodyAnchorHandle | null = null;
@@ -337,9 +338,16 @@ export class WinterMountainScene extends Phaser.Scene {
 
   playReadout(): PlayReadout {
     const display = chapterReadout(this.typingInput, this.narration, this.reading, this.band);
+    if (this.riverCueBeat === "lift" && !this.trailTransitionPending && display.words?.length) {
+      display.task = "Tap ⌫ to undo a letter. Release clears the word.";
+    }
+    if (this.waveActive || this.coldDecayTimer) {
+      display.status = `${this.candles}\u00a0${this.candles === 1 ? "candle" : "candles"}`;
+    }
     if (this.waveActive) {
       const stats = this.typingInput.getStats();
-      display.status = `Heart ${stats.getHeart()}% · Soul ${stats.getSoul()}`;
+      // Keep each value beside its label when the phone header wraps.
+      display.status += ` ♥\u00a0${stats.getHeart()}% Soul\u00a0${stats.getSoul()}`;
     }
     display.large = this.store.get().textScale === "large";
     return display;
@@ -371,6 +379,7 @@ export class WinterMountainScene extends Phaser.Scene {
     this.trailBackdrop = null;
     this.riverLandmarks = {};
     this.trailTransitionPending = false;
+    this.passageTransitionPending = false;
     this.trailGeneration += 1;
     this.revisitMemoryCue = null;
     this.revisitMemoryWordAnchor = null;
@@ -1025,7 +1034,7 @@ export class WinterMountainScene extends Phaser.Scene {
     ];
     this.showRiverCue(beat);
     this.trailTransitionPending = false;
-    this.band.setObjective("Type each trail word. Backspace corrects; Esc cancels a word, then pauses.");
+    this.band.setObjective(beat === "lift" ? "Backspace corrects a letter. Esc releases the word." : "");
     this.setNarrator(narrations[idx]);
     const generation = this.trailGeneration;
     const wordPos = this.riverWordPosition(beat);
@@ -1138,6 +1147,7 @@ export class WinterMountainScene extends Phaser.Scene {
   }
 
   private completeRiverBeat(beat: (typeof RIVER_BEATS)[number]): void {
+    this.narration.clear();
     if (beat === "lift") {
       this.band.setObjective("The pine lifts clear of the path.");
       const log = this.riverLandmarks.lift;
@@ -2391,7 +2401,7 @@ export class WinterMountainScene extends Phaser.Scene {
     const generation = this.foxCareGeneration;
     const fox = this.foxCompanion;
     if (!fox?.scene) return;
-    this.band.setObjective("The fox is closer. Type your reassurance above her, or choose to move on.");
+    this.band.setObjective("Reassure her or move on.");
     const wordY = Math.max(590, this.narration.bottom() + 84);
     this.registerActiveTarget(this.makeFoxWord({
       scene: this, word: "i mean no harm", x: fox.x, y: wordY, frame: "banner", fontSize: 32, burstColor: null,
@@ -2913,8 +2923,8 @@ export class WinterMountainScene extends Phaser.Scene {
     this.checkpoint("return-plan", { returnRouteVersion: 1 });
     const stage = this.ensureReturnStage();
     stage.present(null, "prepare", 0);
-    this.setNarrator("Above the fork, the stream bends across the trail. Seat and brace the fallen pine now for a ready crossing on your return, or keep to the sheltered bank and find your footing there later. Both ways lead uphill.");
-    this.band.setObjective("Work now or find a path along the bank on your return. Take your time.");
+    this.setNarrator("A fallen pine could bridge the stream. Brace it now for the way home, or find your footing on the bank later.");
+    this.band.setObjective("Both paths lead uphill. Take your time.");
     const generation = this.returnGeneration;
     const y = Math.max(470, this.narration.bottom() + 90);
     const option = (route: WinterReturnRoute, word: string, x: number): TextWordTarget => this.makeWinterForkWord(
@@ -3723,6 +3733,10 @@ export class WinterMountainScene extends Phaser.Scene {
 
     const advance = (): void => {
       if (step >= passages.length) {
+        // The response has already been read. Never bring its old command
+        // back while the scene waits to move to the next part of the trail.
+        this.band.setObjective("");
+        this.passageTransitionPending = true;
         if (checkpointStep === "true-name") {
           if (winterReturnPending(this.store.get().realms["winter-mountain"]?.choices ?? {})) {
             this.checkpoint("return-trail", { returnRouteVersion: 1, index: 0, reading: false });
@@ -3730,7 +3744,10 @@ export class WinterMountainScene extends Phaser.Scene {
         }
         else if (checkpointStep === "huntress" || checkpointStep === "firefly") this.checkpoint("return-plan", { returnRouteVersion: 1 });
         else if (checkpointStep === "bury" || checkpointStep === "pelt") this.checkpoint("fox-gate");
-        this.time.delayedCall(900, onDone);
+        this.time.delayedCall(900, () => {
+          this.passageTransitionPending = false;
+          onDone();
+        });
         return;
       }
       if (resumeReading) {
@@ -3882,7 +3899,8 @@ export class WinterMountainScene extends Phaser.Scene {
     if (event.ctrlKey || event.metaKey) return;
     if (this.chapterMenu?.handleKey(event)) return;
     if (this.reading.handleKey(event)) return;
-    if (this.choiceExit || this.trailTransitionPending || this.foxCareTransitionPending || this.returnTransitionPending) { event.preventDefault(); return; }
+    if (this.choiceExit || this.trailTransitionPending || this.passageTransitionPending ||
+        this.foxCareTransitionPending || this.returnTransitionPending) { event.preventDefault(); return; }
     // The received-horn acknowledgment opens only after its short handoff.
     // Early Continue/typing must not count as a miss while no word is live.
     if (this.huntressHornTransferPending) { event.preventDefault(); return; }

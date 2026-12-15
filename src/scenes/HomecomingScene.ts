@@ -269,7 +269,8 @@ export class HomecomingScene extends Phaser.Scene {
       ["Written and built by Justin.", 42, 28],
       ["Continue to return to the library.", 116, 24],
     ] as const;
-    this.creditsText = credits.map(([line]) => line).join("\n");
+    // The touch reader labels its own Continue key.
+    this.creditsText = credits.slice(0, -1).map(([line]) => line).join("\n");
     credits.forEach(([text, y, size]) => panel.add(this.add.text(0, y as number, text as string, {
       fontFamily: SERIF, fontSize: `${size}px`, color: UI_CSS.cream,
     }).setOrigin(.5)));

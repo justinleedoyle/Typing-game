@@ -94,7 +94,7 @@ function fixture(initial = fresh(), revisit = false, backend?: SaveBackend) {
       createCanvas(key: string, width: number, height: number) { frames.set(key, { width, height }); return { context: { drawImage: noop }, refresh: noop }; } },
     wrenContainer: body(522, 460), wrenSprite: body(),
     tweens: { killTweensOf: noop, add: noop }, cameras: { main: { shake: noop, flash: noop } },
-    band: { setObjective: noop }, narration: { say: (key: string) => captions.push(key) },
+    band: { setObjective: noop }, narration: { say: (key: string) => captions.push(key), clear: () => captions.push("") },
     setNarrator: (text: string) => captions.push(text),
     readThen(next: () => void) { assert(!gate, "a checkpoint cannot replace an unread response"); gate = next; },
     clearActiveTargets() {
@@ -215,13 +215,27 @@ await suite("Forge checkpoints: boss word boundaries preserve capitals and both 
   for (const [step, words] of [["boss1", ["forge", "iron", "brass"]], ["boss2", ["HOLD", "STAND", "YIELD"]], ["boss3", ["stand DOWN", "stand DOWN"]]] as const) {
     for (let index = 0; index < words.length; index++) {
       const save = fresh(); save.checkpoint = { scene: "ClockworkForgeScene", step, data: { index, combatSatchel: "" } };
-      const f = fixture(save); f.scene.resumeForge();
+      const f = fixture(save);
+      let objective = "";
+      f.scene.band.setObjective = (line: string) => { objective = line; };
+      f.scene.resumeForge();
       const word = f.untilWord();
       assertEqual(word.word, words[index], "the saved boss phrase is reconstructed exactly");
       assertEqual(word.caseSensitive ?? false, step !== "boss1", "capital and mixed-case gates still require Shift");
       assert(f.props.includes("boss"), "each resumed phase reconstructs its boss body before its word");
       if (step !== "boss1") assert(f.props.includes("commanded"), "later phases restore the commanded boss appearance");
+      if (step === "boss3") {
+        assert(objective.includes("Command " + (index + 1) + " of 2") && objective.includes("hold Shift for DOWN"),
+          "a restored command gives the exact remaining count and capitalization");
+        word.onSettled();
+        assertEqual([objective, f.captions.at(-1)], ["", ""], "typing stops being requested during the banner exit");
+      }
       word.onComplete();
+      if (step === "boss3" && index === 0) {
+        assert(!objective && f.captions.at(-1)?.includes("Once more"), "only one repeat is requested during the echo");
+        f.tick();
+        assert(objective.includes("Command 2 of 2") && !objective.includes("twice"), "the final live command agrees with the echo");
+      }
       const cp = f.store.get().checkpoint!;
       assertEqual(cp.step, index + 1 < words.length ? step : step === "boss1" ? "boss2" : step === "boss2" ? "boss3" : "boss-defeated", "word completion saves the next boundary before its timer");
       if (index + 1 < words.length) assertEqual(cp.data.index, index + 1, "the completed boss word will not be reoffered");

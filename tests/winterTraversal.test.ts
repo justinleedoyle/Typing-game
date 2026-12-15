@@ -1,4 +1,5 @@
 import { spellLetter } from "../src/mobileInput";
+import { chapterReadout } from "../src/game/ui/playReadout";
 import { readFileSync } from "node:fs";
 import { winterFoxCareBindings } from "./_winterFoxCare";
 import ts from "typescript";
@@ -9,6 +10,7 @@ const path = new URL("../src/scenes/WinterMountainScene.ts", import.meta.url);
 const source = ts.createSourceFile(path.pathname, readFileSync(path, "utf8"), ts.ScriptTarget.Latest, true);
 const sceneClass = source.statements.find(ts.isClassDeclaration)!;
 const methods = ["init", "clearHeldPelt", "preload", "resumeWinter", "startAct1", "runRiverBeats", "showRiverCue", "ensureTrailStage", "riverCuePosition", "riverWordPosition", "trailWrenPosition", "stageWrenAtTrailEntrance", "walkWrenToTrailBeat", "completeRiverBeat", "resetWrenToWinterStage", "moveWrenTo", "attachRiverCueWordAnchor", "releaseRiverCueWordAnchor", "pulseRiverCue", "dismissRiverCue", "startHeldur", "onKeyDown"];
+methods.push("playReadout");
 const constants = source.statements.filter(ts.isVariableStatement).map(statement => statement.getText(source)).join("\n");
 const compiled = ts.transpileModule(`${constants}\nclass Winter { ${methods.map(name => sceneClass.members.find(member => member.name?.getText(source) === name)!.getText(source)).join("\n")} }`,
   { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
@@ -25,6 +27,7 @@ const noop = () => {};
 function fixture(reduced = false) {
   let now = 0;
   let gate: (() => void) | undefined;
+  let caption = "";
   const scheduled: any[] = [];
   const tweens: any[] = [];
   const images: any[] = [];
@@ -55,7 +58,7 @@ function fixture(reduced = false) {
     destroy() { this.scene = false; for (const child of this.children) child.destroy?.(); },
   });
   const bindings = {
-    ...winterFoxCareBindings,
+    ...winterFoxCareBindings, chapterReadout,
     // Artwork failure lifecycle is covered by assetLoadRecovery.test; this fixture isolates staging.
     beginAssetLoad: noop, assetLoadBlocked: () => false,
     reducedMotion: () => reduced,
@@ -107,16 +110,19 @@ function fixture(reduced = false) {
       const event = { at: now + delay, cancelled: false, done: false, run: callback };
       scheduled.push(event); return { remove() { event.cancelled = true; } };
     } },
-    band: { setObjective(text: string) { tasks.push(text); } },
-    narration: { say(key: string) { entered.push(key); }, replay: noop },
-    setNarrator: noop,
+    band: { setObjective(text: string) { tasks.push(text); }, currentTask: () => tasks.at(-1) },
+    narration: { say(key: string) { entered.push(key); }, replay: noop, currentText: () => caption,
+      clear() { caption = ""; }, speaker: () => undefined },
+    setNarrator(text: string) { caption = text; },
     checkpoint(step: string, data: any = {}) { checkpoints.push({ step, data }); },
     readThen(next: () => void) { assert(!gate, "a held story gate is not overwritten"); gate = next; },
     makeWord: (options: any) => options,
     registerActiveTarget(target: any) { targets.push(target); },
     clearActiveTargets: noop, clearReturnStage: noop,
     fadeInHeldur() { entered.push("heldur"); },
-    typingInput: { getStats: () => ({ canCast: () => false }), handleChar(key: string) { typed.push(key); } },
+    typingInput: { getStats: () => ({ canCast: () => false, getHeart: () => 88, getSoul: () => 42 }),
+      visibleWords: () => targets.slice(-1).map(({ word }) => ({ typed: "", remaining: word })),
+      hasPendingInput: () => false, handleChar(key: string) { typed.push(key); } },
     setShiftHeld: noop, setAltHeld: noop,
   });
   return { scene, wren, sprite, targets, images, tweens, anchors, breaths, checkpoints, entered, tasks, typed, loaded,
@@ -133,6 +139,20 @@ function fixture(reduced = false) {
     },
   };
 }
+
+await suite("Winter touch readout keeps candle health distinct from Heart accuracy", () => {
+  const f = fixture();
+  assertEqual(f.scene.playReadout().status, undefined, "story pages do not acquire combat meters");
+  f.scene.coldDecayTimer = {};
+  f.scene.candles = 2;
+  assertEqual(f.scene.playReadout().status, "2\u00a0candles", "the cold shows the real stake before the first wave");
+  f.scene.coldDecayTimer = null;
+  f.scene.waveActive = true;
+  f.scene.candles = 1;
+  assertEqual(f.scene.playReadout().status, "1\u00a0candle ♥\u00a088% Soul\u00a042", "each number stays beside its own label");
+  f.scene.waveActive = false;
+  assertEqual(f.scene.playReadout().status, undefined, "the status leaves when the danger passes");
+});
 
 await suite("Winter trail painting: ice and rooted branch stay in one static world with a single persistent painted log", () => {
   const f = fixture();
@@ -164,6 +184,12 @@ await suite("Winter trail actions: only completed native lift/step/duck changes 
     for (const [index, word] of ["lift", "step", "duck"].entries()) {
       const target = f.targets.at(-1);
       assertEqual(target.word, word, "the original three native targets and order remain unchanged");
+      const prompt = f.scene.playReadout();
+      assert(prompt.caption, "each uncompleted obstacle retains its story");
+      if (index === 0) {
+        assert(prompt.task.includes("⌫") && prompt.task.includes("Release"), "touch teaches the two visible controls");
+        assert(f.tasks.at(-1)!.includes("Esc"), "physical keyboards keep their original key names");
+      } else assertEqual(prompt.task, "", "the controls are taught once");
       const before = { x: f.wren.x, y: f.wren.y };
       target.onClaim();
       f.tick(620);
@@ -176,6 +202,8 @@ await suite("Winter trail actions: only completed native lift/step/duck changes 
       assert(f.scene.trailTransitionPending, "the final letter owns the existing target exit interval");
       f.tick(320);
       target.onComplete();
+      assertEqual(f.scene.playReadout().caption, "", "an earlier obstacle cannot speak over its completed movement");
+      assert(f.scene.playReadout().task?.length > 0, "the result stays visible during the action");
       if (word === "duck") {
         assertEqual(f.sprite.originY, 1, "ducking keeps the image anchored at the feet");
         assertEqual(f.sprite.scaleY, 0.62, "the completed duck lowers Wren's head below the attached branch");

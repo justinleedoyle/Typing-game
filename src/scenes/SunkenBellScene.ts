@@ -260,6 +260,13 @@ export class SunkenBellScene extends Phaser.Scene {
     if (this.breathActive) display.status = `Air ${Math.round(this.breath.getFraction() * 100)}%`;
     if (this.rhythmPracticeActive && this.rhythmPracticeCoach?.text) display.task = this.rhythmPracticeCoach.text;
     if (this.beatPhase !== "free" && !display.reading && display.words?.length) {
+      // The Warden has already introduced the faster tempo on a reading
+      // page. Keep the timing rule visible even with a landscape keyboard.
+      if (this.beatLocked) {
+        display.caption = "";
+        display.speaker = "";
+        display.task = "Start each word and hyphen on blue.";
+      }
       const hasClaim = this.typingInput.hasTypedPrefix();
       const nextChar = this.typingInput.peekClaimedNext();
       const gated = decideBeatGate({ hasClaim, inWindow: false, nextChar, metered: this.beatLocked });
@@ -1955,11 +1962,11 @@ export class SunkenBellScene extends Phaser.Scene {
     this.beatPhase = "on";
     this.beatLocked = false;
     this.setBreathActive(false);
-    this.setNarrator("Try tide with me. Begin its t when the blue ring opens; finish i d e at your own pace.", "Old Olin");
-    this.band.setObjective("Practice: first letter on blue, then finish freely. No air or Heart is lost.");
+    this.setNarrator("Try tide with me. Take as many tries as you need.", "Old Olin");
+    this.band.setObjective("Practice costs no air or Heart.");
     const position = this.olinPassageWordPosition();
     this.rhythmPracticeCoach = this.add.text(position.x, position.y + 66,
-      "Blue ring → start t; then finish i d e freely.", {
+      "Start t on blue. Finish i d e at your own pace.", {
         fontFamily: SERIF, fontSize: "23px", color: PALETTE.frost,
         align: "center", wordWrap: { width: 560 }, stroke: "#0b0a0f", strokeThickness: 4,
       }).setOrigin(0.5).setDepth(71);
@@ -2031,8 +2038,8 @@ export class SunkenBellScene extends Phaser.Scene {
     this.dismissOlin();
     this.setBandSpeaker("Runa");
     this.ghosts = [];
-    this.setNarrator("The tide-ghosts draw close. Start each word as the blue rhythm ring opens, then finish its letters freely.");
-    this.band.setObjective("First letter on the blue pulse, then finish freely. Drive back ghosts; watch air.");
+    this.setNarrator("The tide-ghosts draw close.");
+    this.band.setObjective("Start each word on blue, then finish freely. Watch your air.");
     // Combat begins — the air stake goes live for the choir waves.
     if (!this.breathActive) this.setBreathActive(true);
     this.checkpoint("choir", { index: 0 });
@@ -2064,6 +2071,7 @@ export class SunkenBellScene extends Phaser.Scene {
       "The choir's answer fades. More shapes gather in the nave.",
       "The choir recedes. A room opens off the nave.",
     ];
+    this.narration.clear();
     this.setStoryObjective(captions[index]!);
     this.time.delayedCall(1200, () => {
       if (index === 0) this.startAct2();
@@ -2124,7 +2132,7 @@ export class SunkenBellScene extends Phaser.Scene {
     this.beatPhase = "off";
     this.onWaveCleared = () => this.onAntiphonCleared();
     this.narration.say("sunken_antiphon_intro");
-    this.band.setObjective("First letter on the orange pulse between tolls, then finish freely. Watch air.");
+    this.band.setObjective("Watch your air.");
     // Short, non-hyphenated words — the demand is the syncopation, not mid-word
     // metering. The half-beat ember ring (onBeatTick) shows the answer window.
     const words = pickAdaptiveWords(
@@ -2377,7 +2385,7 @@ export class SunkenBellScene extends Phaser.Scene {
 
   private startFork1(): void {
     this.checkpoint("fork1");
-    this.setStoryObjective("Choose how to open the nave doors. Type either choice freely.");
+    this.setStoryObjective("No rhythm needed here.");
     this.showDoorCues();
     if (this.fork1Choice === "chant") {
       this.setNarrator("The quiet chant is the way Wren chose through these doors.");
@@ -2457,8 +2465,8 @@ export class SunkenBellScene extends Phaser.Scene {
     this.doorChantCue = null;
     // The story choice preserves the full capitalized order. Rhythm belongs
     // to combat; caseSensitive still makes lowercase 'o' miss this target.
-    this.setNarrator("Force the doors — hold Shift and type OPEN.");
-    this.setStoryObjective("Hold Shift through uppercase OPEN. Type at your own pace.");
+    this.setNarrator("Hold Shift through uppercase OPEN.");
+    this.setStoryObjective("Type at your own pace.");
     this.readThen(() => {
       const pos = this.bellPassageWordPosition(this.doorForceCue, -48, {
         side: "left",
@@ -2731,13 +2739,16 @@ export class SunkenBellScene extends Phaser.Scene {
     this.beatLocked = true;
 
     this.narration.say("sunken_warden_phase2");
-    this.band.setObjective("First letter and every hyphen on blue pulses; other letters flow freely.");
+    this.band.setObjective("Start on blue. Wait for blue at each hyphen.");
     this.playWardenStagePulse(wardenSprite, true);
 
     const phrases = ["tide-and-toll", "deep-and-dark", "still-and-stir"];
     let remaining = phrases.length;
 
     this.readThen(() => {
+      // The full rhythm lesson has its own reading pause. Leave room for
+      // all three phrases and the live timing cue once the words appear.
+      this.setNarrator("The tide rises. The tempo doubles.");
       phrases.forEach((word, i) => {
         const pos = this.wardenWordPosition(wardenSprite, word, i, phrases.length);
         const target = this.makeWardenWord(wardenSprite, {
@@ -2825,7 +2836,7 @@ export class SunkenBellScene extends Phaser.Scene {
         }
         this.clearActiveTargets();
         this.band.setObjective(wordIndex < words.length
-          ? `Next blue pulse: “${words[wordIndex]}” (${wordIndex + 1}/${words.length}). Wait for its prompt; no spaces between prompts.`
+          ? `Next blue pulse: “${words[wordIndex]}” (${wordIndex + 1}/${words.length}).`
           : "The verse is complete. The Warden's voice grows quiet.");
         return true;
       };
@@ -2844,7 +2855,7 @@ export class SunkenBellScene extends Phaser.Scene {
       // The current word is fully readable on the very toll that starts it.
       this.registerBeatTarget(target);
       const followingWord = words[wordIndex + 1];
-      this.band.setObjective(`Word ${wordIndex + 1}/${words.length}: “${word}” · Start on blue; finish before the next toll.${followingWord ? ` Next: “${followingWord}”` : " Last word."}`);
+      this.band.setObjective(`${wordIndex + 1}/${words.length} · Finish before the next toll.${followingWord ? ` Next: “${followingWord}”` : " Last word."}`);
 
       // On the next toll, if this word wasn't finished — stumble.
       // Reset to the checkpoint (start of current sentence).
@@ -2863,15 +2874,15 @@ export class SunkenBellScene extends Phaser.Scene {
         wordIndex = sentenceCheckpoint;
         // This toll is deliberately a rest, not an invisible new attempt.
         // Keep the HUD clear so the retry word and next-pulse cue can be read.
-        this.band.setObjective(`Sentence restarted. Rest this toll. Next blue pulse: “${words[wordIndex]}” (${wordIndex + 1}/${words.length}).`);
+        this.band.setObjective(`Rest this toll. Next blue pulse: “${words[wordIndex]}” (${wordIndex + 1}/${words.length}).`);
         this.beatClock.onNextBeat(advanceWord);
       });
     };
 
     this.readThen(() => {
       this.beatPhase = "on";
-      this.setNarrator(`${passage}\n\nOne word per blue pulse. Type punctuation; no spaces between prompts.`);
-      this.band.setObjective(`Next blue pulse: “${words[0]}” (1/${words.length}). Then “${words[1]}”. No spaces between prompts.`);
+      this.setNarrator(`${passage}\nOne word per blue pulse. No spaces.`);
+      this.band.setObjective(`Next blue pulse: “${words[0]}” (1/${words.length}). Then “${words[1]}”.`);
       this.beatClock.onNextBeat(advanceWord);
     });
   }
@@ -2949,7 +2960,8 @@ export class SunkenBellScene extends Phaser.Scene {
     if (this.fork2Choice === "claim-tongue") { this.startFork2ClaimTongue(); return; }
     this.setNarrator("King Aurland of Tide-Glass is still trapped inside the bell's voice. Free him and gain his aid, or take the iron clapper, the bell's tongue, as a relic. Taking it will leave the bell silent for good.");
     this.readThen(() => {
-      this.setStoryObjective("Free Aurland for his aid, or claim Bell's Tongue as a relic. Type either choice freely.");
+      this.setNarrator("Free Aurland and he’ll come to your aid. Take the clapper and the bell falls silent for good.");
+      this.setStoryObjective("Choose the king or the relic.");
 
       const freePos = this.bellPassageWordPosition(this.aurlandFateCue, -52, {
         side: "left",

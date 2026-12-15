@@ -283,7 +283,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
     const display = chapterReadout(this.typingInput, this.narration, this.reading, this.band);
     if (this.waveActive) {
       const stats = this.typingInput.getStats();
-      display.status = `Heart ${stats.getHeart()}% · Soul ${stats.getSoul()}`;
+      display.status = `Heart\u00a0${stats.getHeart()}% Soul\u00a0${stats.getSoul()}`;
     }
     display.large = this.store.get().textScale === "large";
     return display;
@@ -1304,7 +1304,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
     if (!reducedMotion(this)) this.cameras.main.shake(220, 0.005);
     this.pulseForgeWave();
     this.narration.say("forge_wave1_intro");
-    this.band.setObjective("Match the letters exactly: hold Shift for CAPITALS; release it for lowercase.");
+    this.band.setObjective("Match the case. Hold Shift for capitals.");
 
     // Tier 1 signature: every golem is a mixed-case command (lowercase head,
     // CAPITALIZED tail) — the brass only obeys when the capitals are typed with
@@ -2028,7 +2028,6 @@ export class ClockworkForgeScene extends Phaser.Scene {
       startIndex > 0 ? "The command rings through the forge. Once more — finish it."
         : "Its true name is a command turned on itself — half-spoken, half-SHOUTED. Type it as it reads.",
     );
-    this.band.setObjective("Type stand in lowercase, then hold Shift for DOWN. Repeat the command twice.");
 
     // The Command-Golem's true name is ONE mixed-case phrase (canon §5.5.8):
     // "stand" lowercase into "DOWN" capitalized — a single mid-phrase Shift-
@@ -2038,9 +2037,14 @@ export class ClockworkForgeScene extends Phaser.Scene {
     let repeatCount = startIndex;
     const runSequence = (): void => {
       this.checkpoint("boss3", { index: repeatCount });
+      this.band.setObjective(`Command ${repeatCount + 1} of 2. Type stand in lowercase, then hold Shift for DOWN.`);
       const target = this.makeCommandGolemWord({
         scene: this,
         word: "stand DOWN",
+        onSettled: () => {
+          this.band.setObjective("");
+          this.narration.clear();
+        },
         x: this.bossContainer.x,
         y: this.bossContainer.y - 220,
         fontSize: 38,

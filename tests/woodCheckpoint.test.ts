@@ -184,6 +184,32 @@ await suite("Wood earned flute branch: both actual held responses reload with it
   await reward.scene.store.flush();
 });
 
+await suite("Wood bargain: the bow, promise and challenge each have one distinct reading", () => {
+  const f = fixture();
+  f.scene.playGhostKingStagePulse = noop;
+  f.scene.startFork2Bargain();
+  f.next();
+  for (let i = 0; i < 3; i++) { f.targets.at(-1).onComplete(); f.next(); }
+  assert(f.captions.at(-2)?.includes("bows") && f.captions.at(-1)?.includes("stand by you"),
+    "the bargain explains what the promise will mean for Wren");
+  assertEqual(f.store.get().satchel, ["ghost-kings-promise"], "the original reward still precedes the challenge");
+  f.next();
+  assertEqual(f.captions.filter(line => /prove it/i.test(line)), ["Then prove it."], "the king gives his challenge just once");
+});
+
+await suite("Wood seal: the pause between halves preserves the visible count across reload", () => {
+  for (const [step, index, word, count] of [
+    ["final1", 5, "quiet.", 6], ["final2", 0, "but", 7], ["final2", 4, "silent.", 11],
+  ] as const) {
+    const f = fixture();
+    let task = "";
+    f.scene.band.setObjective = (value: string) => { task = value; };
+    f.scene.resumeWood({ scene: "HauntedWoodScene", step, data: { index } });
+    assertEqual(f.targets.at(-1).word, word, "resume preserves the exact seal word");
+    assert(task.includes("Word " + count + " of 11") && task.includes("No spaces"), "the counter continues across the pause");
+  }
+});
+
 await suite("Wood passage: final-word timer gap saves the next word and never replays the first half", () => {
   const f = fixture(); let done = 0;
   f.scene.runWordByWordPassage(["but", "we", "are", "not", "silent."], () => done++, "final2", 3);

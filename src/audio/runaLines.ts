@@ -917,7 +917,7 @@ const FORGE_LINES: readonly RunaLine[] = [
     id: "forge_fork1_intro",
     scene: "forge",
     trigger: "ClockworkForgeScene.startFork1() — Smith Forn vs Apprentices' Cabal (wired)",
-    text: "Smith Forn wants to repair the bellows; the apprentices want to shut them down. They want to choose the orders they follow and the fires they feed. Forn offers his hammer. They offer a wrench.",
+    text: "Forn offers his hammer to mend the bellows. The apprentices offer a wrench to stop them. They want to choose whose orders to follow.",
     tone: "instruction",
     isNew: true,
   },

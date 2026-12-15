@@ -1,3 +1,5 @@
+import { chapterReadout } from "../src/game/ui/playReadout";
+import { decideBeatGate } from "../src/game/beatGate";
 import { attachWrenHeldPropFixture } from "./_wrenHeldProp";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
@@ -28,7 +30,7 @@ const code = ts.transpileModule(`${constants}\nclass Bell { ${methods}\n initial
 }).outputText;
 const noop = () => {};
 const globals: Record<string, unknown> = {
-  isPuristToggleKey: () => false, playClack: noop,
+  chapterReadout, decideBeatGate, isPuristToggleKey: () => false, playClack: noop,
   attachWrenHeldProp: attachWrenHeldPropFixture,
   bellStep, bellIndex, TypingInputController, resolveCombatLoadout, rememberRealmFork, resolveRealmFork, rememberCompanionDecision, resolveCompanionDecision,
   satchelIconFor: (id: string) => ({ key: `almanac-icon-${id}` }),
@@ -79,7 +81,7 @@ function fixture(initial = emptySave(), revisit = false) {
     scale: { width: 1920, height: 1080 },
     wrenContainer: node(960, 820), wrenSprite: node(),
     band: { setObjective(text: string) { tasks.push(text); }, showNotice() {} },
-    narration: { say(text: string) { captions.push(text); }, replay: noop },
+    narration: { say(text: string) { captions.push(text); }, clear() { captions.push(""); }, replay: noop },
     reading: { show(next: () => void) { assert(!gate, "a checkpoint cannot overwrite an unread story card"); gate = next; } },
     setNarrator(text: string) { captions.push(text); },
     rhythmLabel: node(), beatRing: node(), offbeatRing: node(),
@@ -443,7 +445,11 @@ await suite("Bell checkpoints: tongue consequence and a refused companion never 
 
 await suite("Bell checkpoints: choir and Warden completion boundaries skip defeated encounters", async () => {
   for (const index of [0, 1, 2, 3]) {
-    const f = fixture(chosen(null, null)); f.scene.showChoirCleared(index);
+    const f = fixture(chosen(null, null));
+    f.scene.setNarrator("Start every word on the pulse.");
+    f.scene.showChoirCleared(index);
+    assertEqual(f.captions.at(-1), "", "no obsolete timing rule stays above a cleared choir");
+    assert(!f.tasks.at(-1)!.includes("pulse"), "the departure names the next scene without asking for another timed word");
     const resumed = await f.reload(); resumed.scene.resumeBell();
     assertEqual(resumed.events.filter(event => event.startsWith("ghost:")).length, 0, "clear handoff does not rebuild defeated choir actors");
     assertEqual(resumed.timers[0]!.ms, 1200, "the original clear delay is unchanged");
@@ -455,6 +461,21 @@ await suite("Bell checkpoints: choir and Warden completion boundaries skip defea
   assert(resumed.hasGate() && resumed.scene.activeTargets.length === 0, "the eyes-open response cannot replay phase1");
   resumed.next();
   assertEqual([resumed.store.get().checkpoint!.step, resumed.scene.beatClock.tempo, resumed.scene.beatLocked], ["warden2", 1000, true], "the next original phase retains its faster metered rule");
+  assertEqual(resumed.captions.at(-1), "sunken_warden_phase2", "the full authored timing lesson still waits for Continue");
+  resumed.next();
+  assertEqual(resumed.captions.at(-1), "The tide rises. The tempo doubles.", "active play frees the space previously filled by the lesson");
+  assertEqual(resumed.tasks.at(-1), "Start on blue. Wait for blue at each hyphen.", "one short instruction covers both timing gates");
+  assertEqual(resumed.scene.activeTargets.map((target: any) => target.word),
+    ["tide-and-toll", "deep-and-dark", "still-and-stir"], "all original Warden phrases stay live together");
+  Object.assign(resumed.scene.narration, { currentText: () => resumed.captions.at(-1), speaker: () => "Runa" });
+  resumed.scene.reading.prompt = () => undefined;
+  resumed.scene.band.currentTask = () => resumed.tasks.at(-1);
+  resumed.scene.typingInput.visibleWords = () => resumed.scene.activeTargets.map((target: any) => ({ remaining: target.word, typed: "" }));
+  resumed.scene.beatClock.isInWindow = () => true;
+  const cue = resumed.scene.playReadout();
+  assertEqual([cue.caption, cue.speaker, cue.task, cue.words.length, cue.timing],
+    ["", "", "Start each word and hyphen on blue.", 3, { color: "blue", boundary: false, ready: true }],
+    "the phone shows one timing rule, three targets and the actual pulse after the reading pause");
   const defeat = fixture(chosen("chant", null)); defeat.scene.onWardenDefeated(node());
   const freed = await defeat.reload(); freed.scene.resumeBell();
   assert(freed.hasGate() && freed.scene.activeTargets.length === 0 && !freed.scene.beatClock.running, "defeat response resumes with no combat or targets");

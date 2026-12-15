@@ -20,10 +20,8 @@ import { resolveRealmFork } from "../game/realmChoices";
 import { quietLordFragment } from "../game/realmLore";
 import { winterReturnRoute } from "../game/winterReturnRoute";
 import type { Difficulty, SaveStore } from "../game/saveState";
-import {
-  currentUserDisplayName,
-  supabase,
-} from "../game/supabaseClient";
+import { currentUserDisplayName } from "../game/supabaseClient";
+import { watchSaveOwner } from "../game/saveOwner";
 import { showCloudSaves } from "../game/ui/cloudSaves";
 import { TypingInputController } from "../game/typingInput";
 import { TextWordTarget } from "../game/wordTarget";
@@ -105,6 +103,8 @@ const ARCHES: readonly ArchSpec[] = [
 ] as const;
 
 const REALM_SEQUENCE = ARCHES.map((a) => a.id);
+const RETURN_PATHS = Array.from({ length: ARCHES.length + 1 }, (_, count) =>
+  ARCHES.slice(0, count).map(arch => arch.label));
 const COMPLETED_PORTAL_ALPHA = 0.22;
 const COMPLETED_PORTAL_FOCUS_ALPHA = 0.52;
 
@@ -258,6 +258,8 @@ export class PortalChamberScene extends Phaser.Scene {
   private hubArrivalTween?: Phaser.Tweens.Tween;
   private activeZone: Zone = "portals";
   private zoneActionPending = false;
+  private travellingTo = "";
+  private returningForOwner = false;
   private openingUtilityScene = false;
   private almanacOverlayOpen = false;
   private almanacReturnZone: "portals" | "desk" | "shelf" = "desk";
@@ -269,6 +271,9 @@ export class PortalChamberScene extends Phaser.Scene {
   private newGameLifetime = 0;
 
   playReadout(): PlayReadout {
+    if (this.zoneActionPending && !this.confirmingNewGame) {
+      return { task: this.travellingTo, automatic: true, large: this.store.get().textScale === "large" };
+    }
     const display = chapterReadout(this.typingInput, this.narration);
     if (!this.typingInput.hasPendingInput() && this.activeZone !== "portals") {
       display.back = this.confirmingNewGame ? "Cancel" : "Portals";
@@ -286,7 +291,9 @@ export class PortalChamberScene extends Phaser.Scene {
     if (this.activeZone === "portals") {
       const state = this.store.get();
       const next = ARCHES.find(arch => !state.realms[arch.id]?.cleared);
+      display.revisits = RETURN_PATHS[next ? ARCHES.indexOf(next) : ARCHES.length];
       display.task = next ? "Type " + next.label + " to enter the bright arch."
+        : display.caption ? ""
         : state.realms["great-battle"]?.cleared ? "Type a realm to visit again, or open the Almanac."
         : "Type defend holdfast to answer the call.";
     }
@@ -327,6 +334,8 @@ export class PortalChamberScene extends Phaser.Scene {
     this.focusedCompletedPortal = null;
     this.activeZone = "portals";
     this.zoneActionPending = false;
+    this.travellingTo = "";
+    this.returningForOwner = false;
     this.openingUtilityScene = false;
     this.almanacOverlayOpen = false;
     this.almanacReturnZone = "desk";
@@ -436,15 +445,18 @@ export class PortalChamberScene extends Phaser.Scene {
     this.playHubArrival();
     this.playHubInitialRoomWake();
 
-    // Auth mid-session changes restart the scene so all state re-renders cleanly.
-    const { data: subscription } = supabase.auth.onAuthStateChange((event) => {
-      if (event === "SIGNED_IN" || event === "SIGNED_OUT") {
-        this.scene.start("TitleScene");
-      }
-    });
-    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () =>
-      subscription.subscription.unsubscribe(),
-    );
+    const unsubscribe = watchSaveOwner(() => this.store, () => this.returnForOwner());
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, unsubscribe);
+  }
+
+  private returnForOwner(): void {
+    if (this.returningForOwner) return;
+    this.returningForOwner = true;
+    // A paused library can own the book or pause menu. Neither should
+    // remain over the title after a genuine account switch.
+    if (this.almanacOverlayOpen) this.scene.stop("AlmanacScene");
+    if (this.scene.isActive("ChapterPauseMenu")) this.scene.stop("ChapterPauseMenu");
+    this.scene.start("TitleScene");
   }
 
   // ─── Zone system ──────────────────────────────────────────────────────────
@@ -467,8 +479,9 @@ export class PortalChamberScene extends Phaser.Scene {
 
   /** A station, shelf action or arch owns the room from its last letter,
    * including the 320ms while its word fades. No other destination can fire. */
-  private commitZoneAction(): void {
+  private commitZoneAction(destination = ""): void {
     this.zoneActionPending = true;
+    this.travellingTo = destination;
     for (const other of this.zoneTargets) {
       this.typingInput.unregister(other);
       if (!other.isComplete()) other.setDimmed(true);
@@ -568,7 +581,7 @@ export class PortalChamberScene extends Phaser.Scene {
           idleAlpha: 0.92,
           onClaim: () => this.focusStation(HUB_STATIONS.portalFloor),
           onAdvance: () => this.pulseStationTyping(HUB_STATIONS.portalFloor),
-          onSettled: () => this.commitZoneAction(),
+          onSettled: () => this.commitZoneAction("Returning to Holdfast…"),
           onComplete: () => {
             releaseAnchor();
             this.enterGreatBattle();
@@ -671,7 +684,7 @@ export class PortalChamberScene extends Phaser.Scene {
         if (revisit) this.setCompletedPortalFocus(arch, false);
       },
       onAdvance: () => this.pulsePortalTyping(arch.sceneKey),
-      onSettled: () => this.commitZoneAction(),
+      onSettled: () => this.commitZoneAction("Entering " + arch.label + "…"),
       onComplete: () => {
         releaseAnchor();
         this.onEnterPortal(arch.sceneKey, revisit);
@@ -1697,7 +1710,7 @@ export class PortalChamberScene extends Phaser.Scene {
           store: this.store,
           close: reload => {
             this.events.off(Phaser.Scenes.Events.SHUTDOWN, onShutdown);
-            if (reload) this.scene.start("TitleScene");
+            if (reload) this.returnForOwner();
             else if (this.activeZone === "account") this.enterZone("account", false);
           },
         });

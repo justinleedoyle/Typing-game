@@ -348,6 +348,25 @@ await suite("Sky forks: actual phrase completion roundtrips every index and resp
   await f.flush();
 });
 
+await suite("Sky fork: an earlier kindness is visible before the player chooses, including on reload", async () => {
+  for (const helped of [true, false]) {
+    const initial = emptySave();
+    initial.typewriterAwakened = true;
+    initial.realms["sky-island"] = { cleared: false, choices: helped ? { ettaHelped: "yes" } : {} };
+    const f = fixture(initial);
+    f.scene.startFork1();
+    const restored = await f.reload();
+    restored.scene.resumeSky();
+    for (const scene of [f, restored]) {
+      assertEqual(scene.captions.at(-1)?.includes("book you shelved"), helped, "only a completed handoff is acknowledged");
+      assertEqual(scene.scene.ettaBookCue?.x, helped ? 1260 : undefined, "a shelved volume stays on the shelf at the choice");
+      assertEqual(scene.targets.slice(-2).map(t => t.word), ["help scholar etta", "steal the flame"], "both original paths remain available");
+      assertEqual(scene.store.get().satchel, [], "remembering a book cannot grant a ledger or spark early");
+      await scene.flush();
+    }
+  }
+});
+
 await suite("Sky help branch: one last volume keeps its four-versus-two phrases, poses and rewards through every reload", async () => {
   for (const helpedBefore of [false, true]) {
     const f = fixture();

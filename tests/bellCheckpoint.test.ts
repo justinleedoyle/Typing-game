@@ -30,6 +30,7 @@ const code = ts.transpileModule(`${constants}\nclass Bell { ${methods}\n initial
 }).outputText;
 const noop = () => {};
 const globals: Record<string, unknown> = {
+  setWrenPose(sprite: any, pose: string, left = false) { sprite.pose = pose; sprite.left = left; },
   chapterReadout, decideBeatGate, isPuristToggleKey: () => false, playClack: noop,
   attachWrenHeldProp: attachWrenHeldPropFixture,
   bellStep, bellIndex, TypingInputController, resolveCombatLoadout, rememberRealmFork, resolveRealmFork, rememberCompanionDecision, resolveCompanionDecision,
@@ -56,6 +57,7 @@ class MemoryBackend implements SaveBackend {
 }
 function node(x = 960, y = 600): any {
   return { x, y, scene: true, alpha: 1, tint: 0, lit: false, width: 256, height: 129, children: [] as any[],
+    setPosition(x: number, y: number) { this.x = x; this.y = y; return this; },
     setOrigin(x: number, y: number) { this.origin = [x, y]; return this; },
     getIndex(child: any) { return this.children.indexOf(child); },
     addAt(child: any, index: number) { this.children.splice(index, 0, child); child.parentContainer = this; return this; },
@@ -129,8 +131,7 @@ function fixture(initial = emptySave(), revisit = false) {
     activateDescentLantern() {}, lightDescentLantern(value: any) { value.lit = true; },
     descentLanternWordPosition: () => ({ x: 600, y: 500 }),
     attachDescentLanternWordAnchor: () => ({ destroy() {} }), releaseDescentLanternWordAnchor() {},
-    dismissDescentLanterns() { scene.descentLanterns = []; }, swimWrenToX(_x: number, done: () => void) { done(); },
-    resetWrenToFront() {}, swimWrenTowardDescentLantern() {},
+    dismissDescentLanterns() { scene.descentLanterns = []; }, resetWrenToFront() {},
     showAlmanacStamp(next: () => void) { next(); },
   });
   return { scene, stats, store, backend, captions, tasks, targets, events, timers, beats,
@@ -235,6 +236,12 @@ await suite("Bell checkpoints: lantern indices and Olin response gates resume wi
   assertEqual(f.scene.activeTargets[0].word, "swim", "the initial lantern remains unchanged");
   f.complete();
   const resumed = await f.reload(); resumed.scene.resumeBell();
+  const pose = () => [resumed.scene.wrenContainer.x, resumed.scene.wrenContainer.y, resumed.scene.wrenSprite.pose, resumed.scene.wrenSprite.left];
+  assertEqual(pose(), [567, 687, "swim", true], "restoring a lamp restores Wren beside its rim without replaying a stroke");
+  resumed.scene.swimWrenTowardDescentLantern(1);
+  assertEqual(pose(), [953, 737, "swim", false], "the middle lantern is lower and to the right");
+  resumed.scene.swimWrenTowardDescentLantern(2);
+  assertEqual(pose(), [1353, 687, "swim", false], "the last stroke rises to the far lantern");
   assertEqual([resumed.scene.activeTargets[0].word, resumed.scene.descentLanterns[0].lit], ["glow", true], "the next lantern and completed light are reconstructed");
   const olin = fixture(); olin.scene.startOlinNPC(); olin.next(); olin.complete();
   assertEqual(olin.store.get().checkpoint!.data.index, 1, "Olin records the first earned response");

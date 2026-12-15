@@ -369,7 +369,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
     this.load.image("band-portrait-runa", runaPortrait);
     preloadSatchelIcons(this, this.store.get().satchel ?? []);
     preloadSatchelIcons(this, ["bellows-hammer", "sabotage-wrench", "master-key", "golem-heart"]);
-    preloadWren(this, { profile: true, kneel: true });
+    preloadWren(this, { profile: true, kneel: true, press: true });
   }
 
   create(): void {
@@ -1751,7 +1751,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
     this.clearActiveTargets();
     this.dismissForgeChoiceCue("apprentice");
     this.hideApprenticeSprite();
-    this.approachForgeWork(665);
+    if (!resumedPassage) this.approachForgeWork(610);
     this.band.setObjective("Forn accepts your help. Press Enter or Space to begin the repair.");
     this.setNarrator(
       "Aye. I could use steady hands.",
@@ -1762,7 +1762,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
         [...FORN_PASSAGES],
         [
           "The iron bellows groan back to life under your hands.",
-          "Forn's deft fingers find the seam and press it shut.",
+          "Forn guides your hands. The last stitch draws the seam shut.",
           "The old smith presses the hammer into your hands without a word.",
           "A deep breath moves through the entire foundry.",
         ],
@@ -1813,7 +1813,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
   }
 
   private afterFork1(choice: "forn" | "cabal", relicId: string, restored = false): void {
-    this.showForgeKeepsake(relicId, choice === "forn" ? 475 : 1450, restored);
+    this.showForgeKeepsake(relicId, choice === "forn" ? 300 : 1450, restored);
     // The fork is resolved — the realm moves on to the boss; Forn leaves.
     this.hideFornSprite();
     this.hideApprenticeSprite();
@@ -2891,24 +2891,54 @@ export class ClockworkForgeScene extends Phaser.Scene {
     const station = this.bellowsWorkstation;
     if (!station?.scene) return;
     const x = seal ? 6 : 147;
-    const y = FOUNDRY_GROUND_Y - station.y - (seal ? 100 : 80);
-    const glow = addSoftLocalLight(this, seal ? 126 : 92, seal ? 25 : 74, 0xff872f, reducedFlashes(this) ? .18 : .5)
+    const y = FOUNDRY_GROUND_Y - station.y - (seal ? 86 : 80);
+    // Keep the light on the stitched leather while the heating iron settles.
+    if (!seal && !reducedMotion(this)) {
+      const pump = { stroke: 0 };
+      const wren = this.wrenSprite;
+      this.tweens.add({
+        targets: pump, stroke: 1, duration: 245, yoyo: true, ease: "Sine.easeInOut",
+        onUpdate: () => {
+          if (!station.scene) return;
+          station.scaleY = 1 - .065 * pump.stroke;
+          if (wren?.scene && wren.texture.key === "wren-press") wren.scaleY = (268 / wren.height) * station.scaleY;
+        },
+      });
+    }
+    const glow = addSoftLocalLight(this, seal ? 34 : 92, seal ? 95 : 74, 0xff872f, reducedFlashes(this) ? .18 : .5)
       .setPosition(x, y);
-    const spill = addSoftLocalLight(this, 265, 44, 0xff9633, .27).setPosition(x + 22, y + (seal ? 101 : 81));
+    const spill = addSoftLocalLight(this, 265, 44, 0xff9633, .27).setPosition(x + 22, y + (seal ? 87 : 81));
     station.add([spill, glow]);
     this.tweens.add({ targets: [glow, spill], alpha: 0, delay: 155, duration: 830, ease: "Sine.easeInOut",
       onComplete: () => { glow.destroy(); spill.destroy(); } });
     if (reducedMotion(this) || reducedFlashes(this)) return;
     for (let i = 0; i < 11; i++) {
-      const start = seal ? x - 54 + i * 10 : x;
+      const start = seal ? x + Math.sin(i * .7) * 5 : x;
       const dy = (i * 13 % 47) - 26;
-      const spark = this.add.graphics().setPosition(start, y + (seal ? i * 1.85 : 0));
+      const spark = this.add.graphics().setPosition(start, y + (seal ? 31 - i * 6.2 : 0));
       spark.lineStyle(1.7, i % 3 ? 0xffab32 : 0xffedc0, .94).lineBetween(0, 0, seal ? -2 : -8, 2);
       station.add(spark);
       this.tweens.add({ targets: spark, x: start + (seal ? 18 : 58 + i * 6),
         y: y + dy - (seal ? 26 : 8), alpha: 0, duration: 350 + i * 31, delay: i * 19,
         ease: "Quad.easeOut", onComplete: () => spark.destroy() });
     }
+  }
+
+  /** Locations of the handle and bottom stitch in the trimmed painting.
+   * The third phrase leaves both hands free for the existing hammer transfer. */
+  private stageBellowsWork(step: number, immediate: boolean): void {
+    const actor = this.wrenContainer;
+    if (!actor?.scene || !this.bellowsWorkstation?.scene) return;
+    this.tweens.killTweensOf(actor);
+    const x = this.bellowsWorkstation.x + (step === 0 ? -190 : step === 1 ? -83 : -135);
+    const pose = () => {
+      if (!this.wrenSprite?.scene || this.keepsakeSprite?.scene) return;
+      actor.x = x;
+      setWrenPose(this.wrenSprite, step === 0 ? "press" : step === 1 ? "duck" : "listen", step === 2);
+    };
+    if (immediate || reducedMotion(this) || Math.abs(actor.x - x) < 4) { pose(); return; }
+    setWrenPose(this.wrenSprite, "walk", x < actor.x);
+    this.tweens.add({ targets: actor, x, duration: 255, ease: "Sine.easeInOut", onComplete: pose });
   }
 
   private approachForgeWork(x: number): void {
@@ -2974,7 +3004,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
     // hand position during its acknowledgment and all following repair beats.
     if (owner === "forn" && (step > 2 || (step === 2 && resumeReading))) {
       this.showFornEmptyHands();
-      this.showForgeKeepsake("bellows-hammer", 475, true);
+      this.showForgeKeepsake("bellows-hammer", 300, true);
     }
     if (!resumeReading && step > 0) {
       const previousResponse = narratorLines[step - 1] ?? "";
@@ -2985,6 +3015,9 @@ export class ClockworkForgeScene extends Phaser.Scene {
       if (step >= passages.length) {
         onDone();
         return;
+      }
+      if (owner === "forn" && this.bellowsWorkstation?.scene && step <= 2 && !this.keepsakeSprite?.scene) {
+        this.stageBellowsWork(step, resumeReading || resume.index === step);
       }
       if (resumeReading) {
         resumeReading = false;
@@ -3012,7 +3045,9 @@ export class ClockworkForgeScene extends Phaser.Scene {
       };
       const pos = trueNameSeal
         ? { x: trueNameSeal.x, y: Math.min(trueNameSeal.y - 118, this.wrenContainer.y - 300) }
-        : this.forgePassageWordPosition(owner, word);
+        : owner === "forn" && step < 2 && this.bellowsWorkstation?.scene
+          ? { x: this.bellowsWorkstation.x, y: FOUNDRY_GROUND_Y - 350 }
+          : this.forgePassageWordPosition(owner, word);
       const opts: TextWordTargetOptions = {
         scene: this,
         word,
@@ -3089,7 +3124,8 @@ export class ClockworkForgeScene extends Phaser.Scene {
           this.clearActiveTargets();
           if (owner === "forn" && word === FORN_PASSAGES[2]) {
             this.showFornEmptyHands();
-            this.showForgeKeepsake("bellows-hammer", 475);
+            // The painted hammer is in his screen-left glove, 100px left of his anchor.
+            this.showForgeKeepsake("bellows-hammer", 300);
           }
           if (line) {
             this.setNarrator(line);
@@ -3103,6 +3139,11 @@ export class ClockworkForgeScene extends Phaser.Scene {
       let target: TextWordTarget;
       if (trueNameSeal) {
         target = this.makeWord(opts);
+      } else if (owner === "forn" && step < 2 && this.bellowsWorkstation?.scene) {
+        target = this.makeForgeChoiceWord(this.bellowsWorkstation, opts, {
+          sourceOffsetX: step === 0 ? -125 : 6,
+          sourceOffsetY: step === 0 ? -168 : -84,
+        });
       } else if (owner === "apprentices") {
         target = this.makeForgeChoiceWord(this.apprenticeCue, opts, {
           sourceOffsetY: -68,
@@ -4344,11 +4385,12 @@ export class ClockworkForgeScene extends Phaser.Scene {
   private makeForgeChoiceWord(
     body: Phaser.GameObjects.Container | null | undefined,
     opts: TextWordTargetOptions,
-    cueOpts: { color?: number; sourceOffsetY?: number } = {},
+    cueOpts: { color?: number; sourceOffsetX?: number; sourceOffsetY?: number } = {},
   ): TextWordTarget {
     if (!body?.scene) return this.makeWord(opts);
 
     const color = cueOpts.color ?? PALETTE_HEX.ember;
+    const sourceOffsetX = cueOpts.sourceOffsetX ?? 0;
     const sourceOffsetY = cueOpts.sourceOffsetY ?? -56;
     const onClaim = opts.onClaim;
     const onAdvance = opts.onAdvance;
@@ -4370,17 +4412,18 @@ export class ClockworkForgeScene extends Phaser.Scene {
           this,
           this.wrenContainer.x,
           this.wrenContainer.y - 112,
-          body.x,
+          body.x + sourceOffsetX,
           body.y + sourceOffsetY,
           { color, depth: 58 },
         );
-        this.pulseForgeChoiceCue(body, color);
+        if (body !== this.bellowsWorkstation) this.pulseForgeChoiceCue(body, color);
         onClaim?.(mods);
       },
       onAdvance: (cursor, wordLength) => {
         playBodyTypePulse(this, body, {
           kind: "ember",
           color,
+          offsetX: sourceOffsetX,
           offsetY: sourceOffsetY,
           depth: 58,
           ringRadius: 25,
@@ -4392,6 +4435,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
         playBodyImpact(this, body, {
           kind: "ember",
           color,
+          offsetX: sourceOffsetX,
           offsetY: sourceOffsetY,
           depth: 58,
           ringRadius: 48,
@@ -4409,6 +4453,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
         color,
         alpha: 0.18,
         depth: 44,
+        sourceOffsetX,
         sourceOffsetY,
         targetOffsetY: 24,
       },

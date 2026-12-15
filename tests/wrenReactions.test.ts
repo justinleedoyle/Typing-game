@@ -12,7 +12,7 @@ const code = ts.transpileModule(source, {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
 }).outputText;
 interface WrenHelpers {
-  preloadWren(scene: unknown, opts?: { carry?: boolean }): void;
+  preloadWren(scene: unknown, opts?: { carry?: boolean; swim?: boolean; press?: boolean }): void;
   makeWrenCarryHands(scene: unknown, sprite: unknown): GripContainer;
   attachWrenHeldProp(scene: unknown, owner: unknown, sprite: unknown, prop: unknown, point: { x: number; y: number }): void;
   beginWrenStride(image: Image, left: boolean, swimming: boolean): (() => void) | undefined;
@@ -283,6 +283,18 @@ await suite("Wren carrying: only a scene requesting the pose expands its require
   exports.preloadWren({ load: { image: (key: string) => ordinary.push(key) } });
   exports.preloadWren({ load: { image: (key: string) => carrying.push(key) } }, { carry: true });
   assertEqual(ordinary, ["wren-front", "wren-walk", "wren-cast", "wren-hurt"], "all other scenes retain their original required pose set");
+  for (const name of ["swim", "press"] as const) {
+    const loaded: string[] = [];
+    exports.preloadWren({ load: { image: (key: string) => loaded.push(key) } }, { [name]: true });
+    assertEqual(loaded, [...ordinary, "wren-" + name], "only the realm requesting this pose loads it");
+    const f = fixture(name === "swim" ? "SunkenBellScene" : "ClockworkForgeScene");
+    exports.setWrenPose(f.image, name, true);
+    const start = resting(f.image);
+    exports.listenToSpeaker(f.image, 900);
+    exports.playWrenAction(f.image);
+    f.finish();
+    assertEqual(resting(f.image), start, "a new line or a reaction cannot pull Wren's hands off the prop");
+  }
   assertEqual(carrying, [...ordinary, "wren-carry"], "the carrying scene preloads its new pose through the existing asset recovery gate");
 });
 

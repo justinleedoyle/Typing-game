@@ -6,10 +6,12 @@ import wrenWalk from "../../art/wren/wren-walk-right.png";
 import wrenCast from "../../art/wren/wren-cast.png";
 import wrenHurt from "../../art/wren/wren-hurt.png";
 import wrenCarry from "../../art/wren/wren-carry.png";
+import wrenSwim from "../../art/wren/wren-swim-right-v1.webp";
+import wrenPress from "../../art/wren/wren-press-right-v1.webp";
 import wrenKneel from "../../art/wren/wren-kneel-right-v1.png";
 import { applySceneActorLighting, catchActorLight, matchActorCropLighting, refreshSceneActorLighting, restoreSceneActorLighting } from "./actorLighting";
 
-export type WrenPose = "front" | "walk" | "cast" | "hurt" | "carry" | "listen" | "duck";
+export type WrenPose = "front" | "walk" | "cast" | "hurt" | "carry" | "listen" | "duck" | "swim" | "press";
 
 /** On-screen height of the Wren sprite at the 1920x1080 design resolution. */
 const WREN_DISPLAY_HEIGHT = 240;
@@ -18,6 +20,8 @@ const TEXTURE: Record<WrenPose, string> = {
   front: "wren-front",
   listen: "wren-profile",
   duck: "wren-kneel-right",
+  swim: "wren-swim",
+  press: "wren-press",
   walk: "wren-walk",
   cast: "wren-cast",
   hurt: "wren-hurt",
@@ -92,12 +96,14 @@ function beginReaction(img: Phaser.GameObjects.Image): () => boolean {
 }
 
 /** Load the regular poses; a carrying scene opts into its extra artwork. */
-export function preloadWren(scene: Phaser.Scene, opts: { carry?: boolean; kneel?: boolean; profile?: boolean } = {}): void {
+export function preloadWren(scene: Phaser.Scene, opts: { carry?: boolean; kneel?: boolean; profile?: boolean; swim?: boolean; press?: boolean } = {}): void {
   for (const [key, src] of Object.entries(SOURCE)) {
     if (key === "wren-carry" && !opts.carry) continue;
     scene.load.image(key, src);
   }
   if (opts.profile) scene.load.image(TEXTURE.listen, wrenProfile);
+  if (opts.swim) scene.load.image(TEXTURE.swim, wrenSwim);
+  if (opts.press) scene.load.image(TEXTURE.press, wrenPress);
   if (opts.kneel) scene.load.image("wren-kneel-right", wrenKneel);
 }
 
@@ -234,6 +240,8 @@ export function setWrenPose(
 }
 
 function poseHeight(pose: WrenPose): number {
+  if (pose === "swim") return 152;
+  if (pose === "press") return 268;
   return pose === "duck" ? 156 : WREN_DISPLAY_HEIGHT;
 }
 

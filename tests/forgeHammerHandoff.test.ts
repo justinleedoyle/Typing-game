@@ -10,7 +10,7 @@ import { forgePassageIndex } from "../src/game/forgeCheckpoint";
 const url = new URL("../src/scenes/ClockworkForgeScene.ts", import.meta.url);
 const source = ts.createSourceFile(url.pathname, readFileSync(url, "utf8"), ts.ScriptTarget.Latest, true);
 const owner = source.statements.find(ts.isClassDeclaration)!;
-const names = ["init", "startFornBranch", "startCabalBranch", "runPassageChain", "showFornEmptyHands", "showForgeKeepsake", "clearForgeKeepsake", "afterFork1", "startAct3"];
+const names = ["init", "startFornBranch", "startCabalBranch", "runPassageChain", "stageBellowsWork", "showFornEmptyHands", "showForgeKeepsake", "clearForgeKeepsake", "afterFork1", "startAct3"];
 const constants = source.statements.filter(ts.isVariableStatement).flatMap(statement => statement.declarationList.declarations
   .filter(declaration => ["FORN_PASSAGES", "CABAL_PASSAGES", "FLOOR_Y", "GOLEM_SPRITE_HEIGHT", "FOUNDRY_GROUND_Y"].includes(declaration.name.getText(source)))
   .map(declaration => `const ${declaration.getText(source)};`)).join("\n");
@@ -80,7 +80,8 @@ function fixture(reduced = false) {
       return { context: { drawImage(...args: any[]) { entry.draws.push(args); } }, refresh() { entry.refreshed = true; } };
     },
   };
-  const Forge = new Function("attachWrenHeldProp", "reducedMotion", "satchelIconFor", "applySceneActorLighting", "playWrenAction", "playWrenFocus", "playBodyImpact", "playActorAttention", "PALETTE_HEX", "resolveRealmFork", "resolveCompanionDecision", "forgePassageIndex", code + "; return Forge;")(
+  const Forge = new Function("setWrenPose", "attachWrenHeldProp", "reducedMotion", "satchelIconFor", "applySceneActorLighting", "playWrenAction", "playWrenFocus", "playBodyImpact", "playActorAttention", "PALETTE_HEX", "resolveRealmFork", "resolveCompanionDecision", "forgePassageIndex", code + "; return Forge;")(
+    (actor: any, pose: string, left: boolean) => Object.assign(actor, { pose, left }),
     attachWrenHeldPropFixture, () => reduced, (id: string) => ({ key: `almanac-icon-${id}` }), (_scene: unknown, image: any) => { image.lit = true; },
     noop, noop, noop, noop, { ember: 0xcd7445 }, () => null, () => null, forgePassageIndex,
   );
@@ -137,6 +138,29 @@ function fixture(reduced = false) {
     continue: continueReading, finishTween, reachHandoff };
 }
 
+await suite("Forge repair: the handle, stitch and handoff poses survive skips and resumed readings", () => {
+  for (const reduced of [false, true]) {
+    const f = fixture(reduced);
+    const wren = f.scene.wrenContainer;
+    f.scene.wrenSprite.scene = true;
+    f.scene.bellowsWorkstation = { scene: true, x: 800 };
+    const placement = () => [wren.x, f.scene.wrenSprite.pose, f.scene.wrenSprite.left];
+    f.scene.stageBellowsWork(0, true);
+    assertEqual(placement(), [610, "press", false], "a restored press puts the palms on the handle");
+    f.scene.stageBellowsWork(1, false);
+    const approach = f.tweens.find(t => t.targets === wren);
+    assertEqual(!!approach, !reduced, "reduced motion steps straight to the seam");
+    f.scene.stageBellowsWork(2, true);
+    if (approach) f.finishTween(approach);
+    assertEqual(placement(), [665, "listen", true], "a skipped movement cannot pull Wren away from the gift");
+    f.scene.stageBellowsWork(1, true);
+    assertEqual(placement(), [717, "duck", false], "the hand is on the lowest stitch at a restored seam");
+    f.scene.stageBellowsWork(2, false);
+    if (!reduced) f.finishTween(f.tweens.at(-1));
+    assertEqual(placement(), [665, "listen", true], "normal and reduced paths face the smith before the handoff");
+  }
+});
+
 await suite("Forge Hammer: the existing gift phrase visibly transfers the preloaded painting before its held acknowledgment", () => {
   for (const reduced of [false, true]) {
     const f = fixture(reduced); f.reachHandoff();
@@ -149,7 +173,7 @@ await suite("Forge Hammer: the existing gift phrase visibly transfers the preloa
     assertEqual(image.texture.key, "almanac-icon-bellows-hammer", "world transfer reuses the actual satchel asset");
     assert(image.lit, "the handoff retains its accepted Forge lighting");
     assertClose(Math.max(image.width, image.height) * image.scale, 58, .001, "the accepted visible reward size is preserved");
-    assertEqual([image.x, image.y], reduced ? [42, -68] : [475, 676], "normal transfer begins at Forn; reduced motion places it in Wren's hand immediately");
+    assertEqual([image.x, image.y], reduced ? [42, -68] : [300, 676], "the hammer leaves the original painted glove or settles at once with reduced motion");
     if (!reduced) assertEqual([transfer.x, transfer.y, transfer.duration], [707, 798, 650], "the existing decorative duration reaches the actual lower palm");
     else assert(!transfer, "reduced motion directly attaches the held Hammer without a pending timer");
     assert(f.captions.at(-1)!.includes("presses the hammer into your hands") && f.gate(), "the unchanged handoff acknowledgment and Continue are available immediately");
@@ -210,7 +234,7 @@ await suite("Forge Hammer: other passages and relic replacements retain their or
   for (let index = 0; index < 3; index++) { f.word().onComplete(); f.continue(); }
   assertEqual(f.images, [], "the Hammer repair cannot introduce a gift into the apprentices' passages");
   assertEqual(f.word().word, "the forge chokes and slows", "the unmodified opposite branch reaches its original fourth phrase");
-  f.scene.showForgeKeepsake("bellows-hammer", 475);
+  f.scene.showForgeKeepsake("bellows-hammer", 300);
   const first = f.images[0];
   f.scene.showForgeKeepsake("master-key", 960);
   assert(!first.scene, "a later different relic safely replaces the attached former hand prop");

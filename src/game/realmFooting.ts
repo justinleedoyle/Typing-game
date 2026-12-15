@@ -98,9 +98,11 @@ export function stageRealmFooting(
   } else if (ground === "water") {
     body.addAt(addSoftLocalLight(scene, 158, 72, 0x72bfc2, .08).setPosition(0, -24), 0);
   }
-  body.addAt(addLocalGroundShadow(scene, 75, 12, {
-    y: 0, alpha: ground === "water" ? .2 : .49, color: 0x15111a,
-  }), 1);
+  if (ground !== "water") {
+    body.addAt(addLocalGroundShadow(scene, 75, 12, {
+      y: 0, alpha: .49, color: 0x15111a,
+    }), 1);
+  }
   const steps = new StepTrack(body.x, body.y);
   let settle: (() => void) | undefined;
   let direction = 0, stopped = 0;

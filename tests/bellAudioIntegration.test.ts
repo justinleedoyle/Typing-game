@@ -59,7 +59,7 @@ function fixture(saved?: SaveState["checkpoint"], fork2: "free-aurland" | "claim
     openForceDoorCue(immediate = false) { events.push(`door:force:${immediate}`); },
     showFork1Reward: () => events.push("reward1"), showFork2Reward: () => events.push("reward2"),
     showDescentLantern: (index: number) => ({ index }), lightDescentLantern: (lantern: any) => events.push(`light:${lantern.index}`),
-    activateDescentLantern: noop, descentLanternWordPosition: () => ({ x: 600, y: 500 }),
+    swimWrenTowardDescentLantern: noop, activateDescentLantern: noop, descentLanternWordPosition: () => ({ x: 600, y: 500 }),
     attachDescentLanternWordAnchor: () => ({}), releaseDescentLanternWordAnchor: noop,
     rhythmLabel: { setAlpha: noop }, pulseBeatRing: () => events.push("ring:on"), pulseOffbeatRing: () => events.push("ring:off"),
     startFirstGhostEncounter: () => events.push("first-encounter"),

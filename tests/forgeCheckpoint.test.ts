@@ -195,7 +195,7 @@ await suite("Forge checkpoints: native repair phrases and held Hammer acknowledg
     assertEqual(f.store.get().satchel, [], "neither phrase restoration nor acknowledgment grants the reward early");
     if (!reading && index > 0) {
       const responses = branch === "forn"
-        ? ["The iron bellows groan back to life under your hands.", "Forn's deft fingers find the seam and press it shut.", "The old smith presses the hammer into your hands without a word."]
+        ? ["The iron bellows groan back to life under your hands.", "Forn guides your hands. The last stitch draws the seam shut.", "The old smith presses the hammer into your hands without a word."]
         : ["The valve groans shut. The fire stutters.", "A ragged cheer goes up from the apprentices in the shadows.", "Something cold and heavy is pressed into your palm."];
       assertEqual(f.captions.at(-1), responses[index - 1], "an unfinished resumed phrase retains the already-earned response instead of repeating its branch introduction");
     }

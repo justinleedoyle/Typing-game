@@ -356,7 +356,7 @@ export class SunkenBellScene extends Phaser.Scene {
     this.load.image("bell-companion-snow-fox", snowFoxSprite);
     this.load.image("band-portrait-runa", runaPortrait);
     preloadSatchelIcons(this, [...(this.store.get().satchel ?? []), "lock-bar"]);
-    preloadWren(this, { profile: true });
+    preloadWren(this, { profile: true, swim: true });
   }
 
   create(): void {
@@ -1539,12 +1539,14 @@ export class SunkenBellScene extends Phaser.Scene {
       const lantern = this.showDescentLantern(lit);
       if (lantern) this.lightDescentLantern(lantern);
     }
+    if (index > 0) this.swimWrenTowardDescentLantern(index - 1, true);
 
     const advance = (): void => {
       this.checkpoint("descent", { index });
       if (index >= DESCENT_LANTERN_WORDS.length) {
         this.time.delayedCall(320, () => {
-          this.swimWrenToX(WREN_X, () => {
+          setWrenPose(this.wrenSprite, "swim", WREN_X < this.wrenContainer.x);
+          this.swimWrenToX(WREN_X, WREN_Y, () => {
             this.resetWrenToFront();
             this.time.delayedCall(360, () => this.startOlinNPC());
           });
@@ -1606,32 +1608,28 @@ export class SunkenBellScene extends Phaser.Scene {
     return { x: pos.x, y: pos.y - 60 };
   }
 
-  private descentLanternWrenX(index: number): number {
-    const pos = DESCENT_LANTERN_POSITIONS[index];
-    if (!pos) return WREN_X;
-    if (index === 0) return pos.x + 128;
-    if (index === 2) return pos.x - 128;
-    return pos.x - 122;
+  /** The reaching hand is 148px from center, 86px above the pose origin.
+   * End at the brass rim, leaving the lit glass and its word unobstructed. */
+  private swimWrenTowardDescentLantern(index: number, restored = false): void {
+    const light = DESCENT_LANTERN_POSITIONS[index];
+    if (!light) return;
+    const left = index === 0;
+    setWrenPose(this.wrenSprite, "swim", left);
+    this.swimWrenToX(light.x + (left ? 167 : -167), light.y + 87, undefined, restored);
   }
 
-  private swimWrenTowardDescentLantern(
-    index: number,
-    onComplete?: () => void,
-  ): void {
-    this.swimWrenToX(this.descentLanternWrenX(index), onComplete);
-  }
-
-  private swimWrenToX(x: number, onComplete?: () => void): void {
+  private swimWrenToX(x: number, y: number, onComplete?: () => void, restored = false): void {
     if (!this.wrenContainer?.scene) {
       onComplete?.();
       return;
     }
     const actor = this.wrenContainer;
-    const distance = Math.abs(actor.x - x);
+    const distance = Math.hypot(actor.x - x, actor.y - y);
     this.tweens.killTweensOf(actor);
     actor.setAlpha(1);
-    if (distance < 4 || reducedMotion(this)) {
-      actor.setPosition(x, WREN_Y);
+    if (restored || distance < 4 || reducedMotion(this)) {
+      actor.setPosition(x, y);
+      if (restored && !reducedMotion(this)) addIdleBreath(this, actor, { dy: -4, durationMs: 2300 });
       onComplete?.();
       return;
     }
@@ -1644,10 +1642,10 @@ export class SunkenBellScene extends Phaser.Scene {
       duration: Phaser.Math.Clamp(distance * 1.55, 320, 720),
       ease: "Sine.easeInOut",
       onUpdate: tween => {
-        actor.y = Phaser.Math.Linear(startY, WREN_Y, tween.progress) - rise * Math.sin(tween.progress * Math.PI);
+        actor.y = Phaser.Math.Linear(startY, y, tween.progress) - rise * Math.sin(tween.progress * Math.PI);
       },
       onComplete: () => {
-        actor.y = WREN_Y;
+        actor.y = y;
         addIdleBreath(this, actor, { dy: -4, durationMs: 2300 });
         onComplete?.();
       },
@@ -4787,7 +4785,6 @@ export class SunkenBellScene extends Phaser.Scene {
     // Retains the inner sprite reference on this.wrenSprite so the keystroke
     // hooks can bob / flash the actual image (not just the container).
     const c = this.add.container(x, y);
-    c.add(addLocalGroundShadow(this, 92, 20, { y: 6, alpha: 0.26 }));
     this.wrenSprite = makeWrenSprite(this);
     c.add(this.wrenSprite);
     stageContainerEntrance(this, c, {

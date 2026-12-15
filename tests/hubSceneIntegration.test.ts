@@ -464,6 +464,13 @@ await suite("Shelf inspection follows earned items through the last cabinet row 
   const before = JSON.stringify(f.state);
   f.hub.enterZone("shelf", false);
   const note = () => f.hub.shelfNote?.children.map((child: any) => child.text).filter(Boolean);
+  const shelf = () => f.hub.playReadout();
+  assertEqual([shelf().back, shelf().arrows, shelf().words.map((word: any) => word.remaining)], ["Portals", "shelf", ["almanac"]],
+    "the visible Portals key leaves the book as the only typed shelf suggestion");
+  f.type("po");
+  assertEqual([shelf().back, shelf().words[0].remaining], ["Release", "rtals"], "the original typed return is still tracked");
+  assert(shelf().task.includes("Release") && !shelf().task.includes("arrows"), "the shelf teaches release while arrows are unavailable");
+  f.key("Escape");
   for (const id of ids) {
     const record = keepsakeNotes(id)!;
     assert(note().includes(record.name) && note().includes(record.flavor) && note().includes(record.use), "each reachable object has a description and a use");

@@ -3,6 +3,7 @@ import { touchInstructions, chooseScreenKeys, LETTER_ROWS, NUMBER_ROWS, screenKe
 import type { PlayReadout, ReadableScene } from "./playReadout";
 import { WOOD_DIRECTION_PUNCTUATION } from "../wordBank";
 import type { VisibleWord } from "../typingInput";
+import { setKeyText } from "./keyMarks";
 
 const CHAPTERS: Record<string, string> = {
   OpeningScene: "The study", PortalChamberScene: "The portal library",
@@ -20,11 +21,8 @@ const directions: Record<string, string> = { north: "↑", south: "↓", west: "
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text = "") {
   const node = document.createElement(tag);
   node.className = cls;
-  if (text) node.textContent = text;
+  if (text) setKeyText(node, text);
   return node;
-}
-function showText(node: HTMLElement, value?: string) {
-  if (node.textContent !== (value ?? "")) node.textContent = value ?? "";
 }
 
 function wordLabel(word: VisibleWord) {
@@ -73,16 +71,18 @@ function makeReadout(toggle: HTMLButtonElement) {
   overflow.observe(copy); overflow.observe(words);
   let lastWords = "", lastCopy = "", lastFill = "";
   return { panel, destroy: () => overflow.disconnect(), update(scene: string, display: PlayReadout, keys: TypewriterKeys) {
-    showText(where, CHAPTERS[scene]);
-    showText(status, display.status);
+    setKeyText(where, CHAPTERS[scene]);
+    setKeyText(status, display.status);
     panel.classList.toggle("large", Boolean(display.large));
     panel.classList.toggle("book", scene === "AlmanacScene");
+    panel.classList.toggle("moving-scrolls", !!display.movingScrolls);
     const copyText = touchInstructions(display.caption ?? "");
     const turn = caption.textContent !== copyText;
-    showText(speaker, display.speaker);
-    showText(caption, copyText);
-    showText(task, touchInstructions(display.task ?? "", Boolean(display.reading)));
-    const copyKey = [scene, display.speaker, copyText, display.task, display.reading, display.large].join("|");
+    setKeyText(speaker, display.speaker);
+    setKeyText(caption, copyText);
+    const instruction = touchInstructions(display.task ?? "", !!display.reading, keys.caps && !keys.shift);
+    setKeyText(task, instruction);
+    const copyKey = [scene, display.speaker, copyText, instruction, display.reading, display.large].join("|");
     if (lastCopy !== copyKey) {
       if (turn || !copyText) copy.scrollTop = 0;
       lastCopy = copyKey;
@@ -90,7 +90,7 @@ function makeReadout(toggle: HTMLButtonElement) {
     }
     // Keep the pairs at the word even while a relic announces itself.
     marks.hidden = !display.words?.some(w => w.direction);
-    showText(selected, display.selected);
+    setKeyText(selected, display.selected);
     const cue = display.timing;
     timing.classList.toggle("ready", Boolean(cue?.ready));
     timing.classList.toggle("amber", cue?.color === "amber");
@@ -102,16 +102,17 @@ function makeReadout(toggle: HTMLButtonElement) {
       lastFill = fill;
     }
     const ring = cue?.color === "amber" ? "Orange" : "Blue";
-    showText(timing, cue ? (cue.ready ? ring + (cue.boundary ? " · hyphen now" : " · start now")
+    setKeyText(timing, cue ? (cue.ready ? ring + (cue.boundary ? " · hyphen now" : " · start now")
       : "Wait for " + ring.toLowerCase() + (cue.boundary ? " · hyphen" : "")) : "");
     const caseCue = keys.caseCue(display.words ?? []);
-    const nextWords = JSON.stringify([display.reading, display.words, display.revisits, caseCue]);
+    const nextWords = JSON.stringify([display.reading, display.words, display.revisits, display.movingScrolls, caseCue, cue?.ready]);
     if (lastWords === nextWords) return;
     lastWords = nextWords;
     const position = words.scrollTop;
     // In the library the new destination comes first, followed by the
     // room's other commands. Keep their typeable text and order intact.
     words.classList.toggle("portal-choices", display.revisits !== undefined);
+    words.classList.remove("story-choices");
     words.replaceChildren();
     if (display.reading) {
       words.append(el("span", "reading", display.reading === "replay" ? "Continue   ·   R to read again" : "Continue when ready"));
@@ -121,10 +122,12 @@ function makeReadout(toggle: HTMLButtonElement) {
       const actions = display.words.filter(w => !w.relic && !isRevisit(w));
       const relics = display.words.filter(w => w.relic);
       if (actions.length) {
-        const prompt = caseCue || "Type";
+        const choosing = actions.length > 1 && actions.every(w => w.choice);
+        words.classList.toggle("story-choices", choosing);
+        const prompt = cue && !cue.ready ? "Next" : caseCue || (choosing ? "Type one" : "Type");
         // A long single passage already has its own typing instruction.
         // Reserve the full line for its first letters on short phones.
-        if (actions.length > 1 || actions[0].matchCase || actions[0].typed.length + actions[0].remaining.length < 44) {
+        if (!display.movingScrolls && (actions.length > 1 || actions[0].matchCase || actions[0].typed.length + actions[0].remaining.length < 44)) {
           words.append(el("span", "cue", prompt));
         }
         words.append(...actions.map(wordLabel));
@@ -202,11 +205,15 @@ export function installScreenKeyboard(game: Phaser.Game) {
     return node;
   };
   function renderKeys() {
-    const layout = [data.arrows, state.numbers, state.shift, state.caps, state.alt, data.reading, data.back].join("|");
+    const confirm = !!data.reading || data.arrows === "menu" || (current === "SettingsScene" && !!data.selected);
+    const turns = data.pageTurns;
+    const layout = [confirm, data.arrows, turns?.previous, turns?.next,
+      state.numbers, state.shift, state.caps, state.alt, data.reading, data.back].join("|");
     if (lastLayout === layout) return;
     lastLayout = layout;
     const nav = data.arrows === "menu" ? ["ArrowLeft", "ArrowUp", "ArrowDown", "ArrowRight"]
       : data.arrows ? ["ArrowLeft", "ArrowRight"] : [];
+    strip.classList.toggle("page-turns", !!turns);
     strip.classList.toggle("with-nav", !!nav.length);
     const rows: readonly (readonly string[])[] = [nav, ...(state.numbers ? NUMBER_ROWS : LETTER_ROWS), ["Escape", "Space", "Enter"]];
     rows.forEach((row, i) => {
@@ -221,23 +228,29 @@ export function installScreenKeyboard(game: Phaser.Game) {
           key = next;
         }
         let label = KEY_NAMES[name] ?? state.legend(name);
+        const pageKey = turns && (name === "ArrowLeft" || name === "ArrowRight");
+        const shelfKey = data.arrows === "shelf" && (name === "ArrowLeft" || name === "ArrowRight");
+        key.disabled = pageKey ? !(name === "ArrowLeft" ? turns.previous : turns.next)
+          : shelfKey && data.back === "Release";
+        if (pageKey) label = name === "ArrowLeft" ? "← Previous" : "Next →";
         if (name === "Escape" && data.back) label = data.back;
         if (name === "Enter" && data.reading) label = "Continue";
-        if (name === "r" && data.reading === "replay") key.classList.add("lit");
-        else key.classList.remove("lit");
+        key.classList.toggle("lit", (name === "r" && data.reading === "replay") || (name === "Enter" && confirm));
         if (name === "Shift" || name === "Caps" || name === "Alt") {
           const held = name === "Shift" ? state.shift : name === "Caps" ? state.caps : state.alt;
           key.setAttribute("aria-pressed", String(held));
         }
-        showText(key, label);
-        const accessible = name === "Escape" || name === "Enter" ? label : name.replace("Arrow", "Arrow ");
+        setKeyText(key, label);
+        const accessible = pageKey ? (name === "ArrowLeft" ? "Previous page" : "Next page")
+          : shelfKey ? (name === "ArrowLeft" ? "Previous keepsake" : "Next keepsake")
+          : name === "Escape" || name === "Enter" ? label : name.replace("Arrow", "Arrow ");
         if (key.getAttribute("aria-label") !== accessible) key.setAttribute("aria-label", accessible);
       });
     });
   }
 
   const press = (key: HTMLButtonElement) => {
-    if (data.automatic || !enabled || document.hidden || document.querySelector("[data-recovery-dialog]")) return;
+    if (key.disabled || data.automatic || !enabled || document.hidden || document.querySelector("[data-recovery-dialog]")) return;
     const stroke = state.press(key.dataset.key!);
     if (stroke) sendStroke(stroke);
     renderKeys();
@@ -299,7 +312,11 @@ export function installScreenKeyboard(game: Phaser.Game) {
     }
     if (!enabled || !active?.playReadout) return;
     const next = active.playReadout();
-    if (next.reading && !data.reading) state.reset();
+    // The duel's counters end with capitals. Start the next counter or the
+    // final sentence in lowercase, without disturbing Caps inside a word.
+    const counterEnded = name === "GreatBattleScene" && data.words?.some(w => w.matchCase)
+      && !next.words?.some(w => w.matchCase);
+    if (counterEnded || (next.reading && !data.reading)) state.reset();
     data = next;
     strip.classList.toggle("hyphen-boundary", Boolean(data.timing?.boundary));
     strip.classList.toggle("hyphen-ready", Boolean(data.timing?.boundary && data.timing.ready));

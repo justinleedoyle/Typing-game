@@ -344,7 +344,9 @@ export class WinterMountainScene extends Phaser.Scene {
   playReadout(): PlayReadout {
     const display = chapterReadout(this.typingInput, this.narration, this.reading, this.band);
     if (this.riverCueBeat === "lift" && !this.trailTransitionPending && display.words?.length) {
-      display.task = "Tap ⌫ to undo a letter. Release clears the word.";
+      display.task = display.back === "Release"
+        ? "Tap ⌫ to undo a letter or Release to start the word over."
+        : "Type lift. Tap ⌫ to undo a letter.";
     }
     if (this.waveActive || this.coldDecayTimer) {
       display.status = `${this.candles}\u00a0${this.candles === 1 ? "candle" : "candles"}`;
@@ -1734,9 +1736,10 @@ export class WinterMountainScene extends Phaser.Scene {
   /** A decision belongs to this set of words and settles on the final key.
    * The controller has already detached the winner. Leave its exit animation
    * alive, retire the other options, then allow only its own response once. */
-  private choiceCallbacks(commit: () => void, present: () => void): Pick<TextWordTargetOptions, "onSettled" | "onComplete"> {
+  private choiceCallbacks(commit: () => void, present: () => void): Pick<TextWordTargetOptions, "choice" | "onSettled" | "onComplete"> {
     const options = this.activeTargets;
     return {
+      choice: true,
       onSettled: () => {
         if (this.choiceExit || this.activeTargets !== options) return;
         this.clearActiveTargets({ keepCompletedExit: true });

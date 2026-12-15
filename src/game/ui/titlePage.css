@@ -143,9 +143,15 @@
 .field-guide { margin: 0 auto 22px; font-size: clamp(16px, 2.3dvh, 21px); line-height: 1.38; }
 .field-guide .guide-line { margin: .62em 0; text-align: left; }
 .field-guide strong, .try-hint { color: #f4cd86; }
+.guide-more { flex: none; color: #e8c681; font-size: 14px; line-height: 1.4; }
+.guide-more:not([hidden]) + .journey-buttons { padding-top: 4px; }
 .try-hint { margin: .45em 0; }
 .sample-keys { display: flex; justify-content: center; gap: 4px; margin: 12px auto 18px; }
-.sample-keys button { border: 1px solid #a18554; background: #30272a; min-width: min(44px, 13vw); font-size: 23px; padding: 4px; }
+.sample-keys button {
+  border: 1px solid #a18554; background: #30272a;
+  min-width: min(44px, 13vw); min-height: 44px;
+  font: 23px/1.2 system-ui, sans-serif; padding: 4px;
+}
 .practice { display: flex; justify-content: center; align-items: center; gap: 23px; font-size: 2em; }
 .sample-word b { color: #9adecf; }
 .lamp { width: 22px; height: 28px; display: block; border-radius: 7px 7px 3px 3px; border: 2px solid #c2a061; border-block-width: 4px; position: relative; }

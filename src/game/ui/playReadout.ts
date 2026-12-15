@@ -15,6 +15,8 @@ export interface PlayReadout {
   status?: string;
   timing?: { color: "blue" | "amber"; ready: boolean; boundary: boolean; until?: number };
   arrows?: "page" | "shelf" | "menu";
+  pageTurns?: { previous: boolean; next: boolean };
+  movingScrolls?: boolean;
   selected?: string;
   large?: boolean;
   automatic?: boolean;

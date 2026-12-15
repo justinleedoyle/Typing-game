@@ -435,7 +435,7 @@ await suite("Finale recovery: the last target settles victory durably before its
     const timers: Array<{ delay: number; next: () => void }> = [];
     let targetOptions: any;
     const scene = new Finale(); Object.assign(scene, {
-      store, scale: { width: 1920, height: 1080 }, band: { setObjective: noop },
+      store, scale: { width: 1920, height: 1080 }, band: { setObjective: noop }, setNarrator: noop,
       finalPhraseWordPosition: () => ({ x: 960, y: 500 }),
       createFinalPhraseWordTrace: () => ({ prop: { x: 960, y: 500 }, claim: noop, advance: noop, dissolve: noop }),
       makeWord(options: unknown) { targetOptions = options; return {}; },
@@ -448,15 +448,19 @@ await suite("Finale recovery: the last target settles victory durably before its
     scene.runFinalPhraseWords(["come", "home."], index);
     assertEqual(timers.length, 0, "target creation alone does not queue completion or victory");
     store.recordKeystroke(index === 1 ? "." : "e", true);
-    targetOptions.onSettled();
+    const first = targetOptions;
+    first.onSettled();
+    if (index === 0) assertEqual(targetOptions.word, "home.", "the next word is ready before the previous fade");
+    const next = targetOptions;
     await store.flush();
     const restored = await SaveStore.load(backend);
     assertEqual(titleHomecoming(restored.get()), index === 1, "only settling the last authored target records a won battle before the fade");
     assertEqual(restored.get().keyStats[index === 1 ? "." : "e"].hits, 1, "the settled snapshot includes the final character's existing statistics");
     assertEqual(timers.length, 0, "durability precedes all scene completion delays");
     const atSettle = store.get().updatedAt;
-    targetOptions.onComplete();
-    assertEqual(timers.map(timer => timer.delay), [200], "the original visual callback retains its existing delay");
+    first.onComplete();
+    assert(targetOptions === next, "a late visual callback never replaces a word already being typed");
+    assertEqual(timers.map(timer => timer.delay), index === 1 ? [200] : [], "only the final word waits for the victory animation");
     assertEqual(titleHomecoming(store.get()), index === 1, "the last visual callback is also safe if invoked as a completion fallback");
     if (index === 1) {
       const delayed = timers.shift()!; delayed.next();

@@ -8,6 +8,7 @@ import { forgePassageIndex } from "../src/game/forgeCheckpoint";
 import { winterFoxCareBindings } from "./_winterFoxCare";
 import { woodIndex } from "../src/game/woodCheckpoint";
 import { blurAlphaFor, shouldEatSuffix } from "../src/game/skyBlur";
+import { TypingInputController, type WordTarget } from "../src/game/typingInput";
 
 function sceneSource(name: string) {
   const path = new URL(`../src/scenes/${name}.ts`, import.meta.url);
@@ -760,6 +761,26 @@ await suite("Sky crossing beams: hazards leave story scenes and return for movin
   assertEqual(inactivePhrase.blur, 0, "an inactive crossing hazard cannot mask a phrase in a story or sealed-scroll scene");
 });
 
+await suite("Sky's small-screen scroll layout keeps masked words hidden and leaves held reading alone", () => {
+  const words = [{ typed: "warm", remaining: " ·····" }, { typed: "", remaining: "jam", relic: true }];
+  let held = false, ready = false;
+  const Sky = actualMethod(sky, "playReadout", {
+    chapterReadout: () => ({ words, reading: held ? "continue" : undefined, caption: "Trial", task: "Watch for the next scroll." }),
+    TEMPLE_PHRASE_CONFIGS: Array(5),
+  });
+  const s = Object.assign(new Sky(), {
+    store: { get: () => ({ textScale: "large" }) }, templeIndex: 4, activePhrases: [{ isReady: () => ready }],
+  });
+  assertEqual(s.playReadout().task, "Watch for the next scroll.", "no prompt to type during a lull");
+  ready = true;
+  const page = s.playReadout();
+  assertEqual([page.status, page.movingScrolls, page.caption, page.words, page.large],
+    ["Gate 5 of 5", true, "", words, true], "a single gate label leaves room for all scrolls and optional actions");
+  assert(page.task.includes("spaces") && page.task.includes("Dots hide letters"), "the masking rule stays with the moving words");
+  held = true;
+  assertEqual([s.playReadout().caption, s.playReadout().movingScrolls], ["Trial", false], "a story page keeps its own narration");
+});
+
 await suite("Sky moving scrolls show their first letters even when they enter under a beam", () => {
   const path = new URL("../src/game/scrollingPhrase.ts", import.meta.url);
   const source = ts.createSourceFile(path.pathname, readFileSync(path, "utf8"), ts.ScriptTarget.Latest, true);
@@ -905,6 +926,43 @@ await suite("Sky final answer: fading follows Backspace and difficulty resets, t
   assert(tweens.at(-1)!.stopped, "the progress fade yields to the separate defeat animation");
 });
 
+await suite("Holdfast accepts a sentence at full speed with or without spaces between targets", () => {
+  const Words = actualMethod(finale, "runFinalPhraseWords");
+  const Keys = actualMethod(finale, "onKeyDown", { isPuristToggleKey: () => false, playClack() {} });
+  for (const input of ["byfriendandghost,", "by friend and ghost,", "byfriend andghost,"]) {
+    const controller = new TypingInputController();
+    let misses = 0, matches = 0, won = 0;
+    let settled = "";
+    controller.setKeystrokeHooks({ onMiss: () => { misses++; }, onCorrect: () => { matches++; } });
+    const registered: string[] = [];
+    const scene = Object.assign(new Words(), {
+      typingInput: controller, store: { get: () => ({ satchel: [] }) },
+      setNarrator: (text: string) => { settled = text; },
+      band: { setObjective() {} }, finalPhraseWordPosition: () => ({ x: 0, y: 0 }),
+      makeFinalPhraseWord(opts: { word: string; onAdvance(): void; onSettled(): void }): WordTarget {
+        const word = opts.word;
+        let cursor = 0;
+        registered.push(word);
+        return {
+          remaining: () => word.slice(cursor), isComplete: () => cursor === word.length,
+          advance() { cursor++; opts.onAdvance(); }, onClaim() {}, onRelease() {}, miss() {},
+          setDimmed() {}, onComplete: opts.onSettled,
+        };
+      },
+      registerActiveTarget: (target: WordTarget) => controller.register(target),
+      commitFinalVictory: () => { won++; },
+    });
+    const words = ["by", "friend", "and", "ghost,"];
+    scene.runFinalPhraseWords(words, 0);
+    // No clock tick or fade is allowed to run between these keystrokes.
+    for (const key of input) Keys.prototype.onKeyDown.call(scene, { key, preventDefault() {} });
+    assertEqual(registered, words, "one registration for each word");
+    assertEqual(settled, words.join(" "), "only the completed sentence remains while the final word fades");
+    assertEqual([misses, matches, won], [0, words.join("").length, 1], "no dropped first letters, false misses or duplicated victory");
+    assert(!controller.hasLiveTarget(), "the final comma is still required to complete the sentence");
+  }
+});
+
 await suite("Songbird waits for four idle seconds per word and cannot sing through a page turn", () => {
   const Words = actualMethod(finale, "runFinalPhraseWords");
   const w = new Words();
@@ -915,7 +973,7 @@ await suite("Songbird waits for four idle seconds per word and cannot sing throu
     makeFinalPhraseWord: (opts: any) => phrase = { ...opts, isComplete: () => false },
     time: { delayedCall: (delay: number, callback: () => void) =>
       clock = { delay, callback, elapsed: 0, removed: false, remove() { this.removed = true; } } },
-    registerActiveTarget() {}, applyBrassSongbirdHint() { songs++; }, commitFinalVictory() { endings++; },
+    registerActiveTarget() {}, setNarrator() {}, applyBrassSongbirdHint() { songs++; }, commitFinalVictory() { endings++; },
   });
   w.runFinalPhraseWords(["are", "kept."], 0);
   clock.elapsed = 3970;
@@ -923,7 +981,10 @@ await suite("Songbird waits for four idle seconds per word and cannot sing throu
   assertEqual([clock.elapsed, clock.delay, songs], [0, 4000, 0], "typing restarts the wait");
   clock.callback(); clock.callback();
   assertEqual([songs, endings], [1, 0], "only one hint, no early victory");
-  w.runFinalPhraseWords(["are", "kept."], 1);
+  const oldClock = clock;
+  phrase.onSettled();
+  assertEqual([phrase.word, clock.delay, clock.elapsed], ["kept.", 4000, 0], "the next word gets its own full wait immediately");
+  oldClock.callback();
   phrase.onSettled(); clock.callback();
   assertEqual([clock.removed, songs, endings], [true, 1, 1], "settled victory cancels any remaining hint");
 });

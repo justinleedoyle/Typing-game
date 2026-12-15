@@ -112,16 +112,19 @@ export class SettingsScene extends Phaser.Scene {
       return { caption: this.narrator.text, back: "Cancel", large: s.textScale === "large" };
     }
     if (this.actionPending || this.closing) return { automatic: true, caption: this.narrator.text, large: s.textScale === "large" };
+    const typing = this.typingInput.hasPendingInput();
+    const words = this.typingInput.visibleWords();
     const display: PlayReadout = {
       caption: this.narrator.text
-        .replace("Esc cancels typing, then goes back.", "Release clears a word. Back closes settings.")
+        .replace("Type a word to change it. Esc cancels typing, then goes back.",
+          typing ? "Finish the word or tap Release." : "Type a setting to change it.")
         .replace("Type back or press Esc to retry.", "Use Back to retry."),
-      words: this.typingInput.visibleWords(),
+      words: !typing && this.mode === "normal" ? words.filter(w => w.remaining !== "back") : words,
       task: this.mode === "renaming" ? "Enter saves. Back cancels." : this.mode === "normal"
         ? `${difficultyLabel(s.difficulty)} · ${s.audioLevel} sound · ${s.textScale} text\nMotion ${s.reducedMotion ? "reduced" : "full"} · Flashes ${s.reducedFlashes ? "reduced" : "full"} · ${s.profileName}`
         : this.resetApplied ? "Keep this window open until the save succeeds." : "All progress and settings will be erased.",
       selected: this.mode === "renaming" ? this.renameBuffer + "▏" : undefined,
-      back: this.typingInput.hasPendingInput() ? "Release" : "Back",
+      back: typing ? "Release" : "Back",
     };
     display.large = this.store.get().textScale === "large";
     return display;
@@ -985,6 +988,7 @@ export class SettingsScene extends Phaser.Scene {
     const confirmTarget = new TextWordTarget({
       scene: this,
       word: this.resetApplied ? "retry" : "confirm",
+      choice: true,
       x: this.scale.width / 2 - 160,
       y: RESET_ACTION_Y,
       fontSize: 34,
@@ -1006,6 +1010,7 @@ export class SettingsScene extends Phaser.Scene {
     const cancelTarget = new TextWordTarget({
       scene: this,
       word: "back",
+      choice: true,
       x: this.scale.width / 2 + 160,
       y: RESET_ACTION_Y,
       fontSize: 34,

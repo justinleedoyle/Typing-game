@@ -75,9 +75,16 @@ await suite("Phone instructions distinguish a one-letter spell from a locked cap
   assertEqual(touchInstructions("Hold Shift on the first letter."), "Tap ⇧ before the first letter.", "spell");
   assertEqual(touchInstructions("Type stand in lowercase, then hold Shift for DOWN."), "Type stand in lowercase, then tap ⇪ for DOWN.", "mixed case");
   assertEqual(touchInstructions("Hold Shift through uppercase OPEN."), "Tap ⇪, then type OPEN.", "door");
+  const tutorial = "Type TURN in capitals to command the golem.";
+  assertEqual(touchInstructions(tutorial), "Tap ⇪, then type TURN to command the golem.", "first golem names the capitals key");
+  assertEqual(touchInstructions(tutorial, false, true), "Type TURN to command the golem.", "a lit Caps key already does the job");
+  assertEqual(touchInstructions("Match capitals and punctuation; Shift is free required typing here."),
+    "Match capitals and punctuation. Use ⇧ for one capital or ⇪ for several.", "first capital lesson distinguishes the two arrows");
   assertEqual(touchInstructions("Backspace undoes a letter."), "⌫ undoes a letter.", "correction uses the real touch legend");
   assertEqual(touchInstructions("Hold Shift for capitals."), "Tap ⇪ for capitals and again for lowercase.", "turn off the capital lock");
   assertEqual(touchInstructions("Use Shift for CAPITAL order fragments."), "Tap ⇪ for capitals and again for lowercase.", "repeat wave shows how to resume lowercase typing");
+  assertEqual(touchInstructions("Help the huntress · Type the visible phrase; Enter / Space continues each response."),
+    "Type the phrase to help the huntress.", "the huntress never asks for hardware keys on the touch keyboard");
   assertEqual(touchInstructions("The snow shifts."), "The snow shifts.", "story remains intact");
 });
 

@@ -48,6 +48,7 @@ class FooterTarget implements WordTarget {
   cursor = 0; destroyed = 0;
   constructor(readonly opts: any) {}
   remaining() { return this.opts.word.toLowerCase().slice(this.cursor); }
+  visibleWord() { return { typed: this.opts.word.slice(0, this.cursor), remaining: this.remaining() }; }
   isComplete() { return this.cursor === this.opts.word.length; }
   advance() { this.cursor++; } reverse() { if (!this.cursor) return false; this.cursor--; return true; }
   resetCursor() { this.cursor = 0; } miss() {} onClaim() {} onRelease() { if (!this.isComplete()) this.cursor = 0; }
@@ -129,6 +130,8 @@ function journey(state: Readonly<SaveState>) {
 await suite("Almanac contents: empty and partial books expose only the original cleared and stamped destinations", async () => {
   const emptyState = emptySave(); emptyState.almanacLore = ["scholar-ettas-last-volume", "unknown-imported-page"];
   const empty = fixture(emptyState), emptyBefore = journey(empty.store.get());
+  assertEqual(empty.book.playReadout().pageTurns, { previous: false, next: false }, "a single spread offers no dead page turns");
+  assertEqual(empty.book.playReadout().words.map((w: any) => w.remaining), ["contents"], "Close has its own on-screen key");
   empty.type("contents");
   assert(empty.book.contentsOpen, "the visible typed command opens the in-book index");
   assertEqual([empty.book.pageStack.length, empty.book.directTargets.length], [1, 0], "early stamps and unknown ids cannot unlock an uncleared realm");
@@ -140,12 +143,27 @@ await suite("Almanac contents: empty and partial books expose only the original 
   const state = emptySave(); state.realms["winter-mountain"] = { cleared: true, choices: { fork1: "firefly", fox: "ignored" } };
   state.almanacLore = ["the-hundred-quiet-years", "the-firefly-trail", "the-huntress-song", "the-wounded-foxs-name", "scholar-ettas-last-volume", "unknown-page"];
   const f = fixture(state), before = journey(f.store.get());
+  assertEqual(f.book.playReadout().pageTurns, { previous: false, next: true }, "only the next spread is available from overview");
   assertEqual(f.book.pageStack.map((entry: any) => entry.loreId ?? entry.realmId ?? entry.kind),
     ["overview", "winter-mountain", "the-hundred-quiet-years", "the-firefly-trail"], "existing Winter choice filters and cleared-realm gate retain their exact page order");
   assertEqual(f.book.directTargets.map((target: WordTarget) => target.remaining()), ["winter mountain"], "the overview links only a stamped chapter");
   assert(f.displays.some(display => display.text === "1 discovery awaits its realm’s seal."), "only genuine unfinished discoveries are counted separately");
   f.type("winter mountain"); assertEqual(f.book.currentPage, 1, "an overview label opens the chapter without a second index");
+  const readout = () => f.book.playReadout();
+  assertEqual(readout().pageTurns, { previous: true, next: true }, "middle spreads allow both directions");
+  assertEqual(readout().words.map((w: any) => w.remaining.toLowerCase()), ["the hundred quiet years", "the firefly trail", "contents"],
+    "typing choices stay separate from the page and close keys");
+  assert(readout().words.every((w: any) => w.choice), "page titles are separate choices");
+  assert(readout().caption.includes(REALM_LORE["winter-mountain"].intro) && !readout().caption.includes("page 2 of"),
+    "the reader keeps the story without duplicating its page indicator");
+  f.type("cl");
+  assertEqual([readout().words[0].remaining, readout().back, readout().pageTurns],
+    ["ose the almanac", "Release", { previous: false, next: false }], "typing a printed footer command still shows its next letter and blocks page turns");
+  f.key("Escape");
+  assertEqual([readout().back, readout().pageTurns.next], ["Close", true], "releasing the command restores page turns");
   f.type("contents"); assertEqual(f.book.directTargets.map((target: WordTarget) => target.remaining()), ["winter mountain"], "only the earned realm gets a typed index link");
+  assert(readout().caption.includes("Winter Mountain · page 2 · 2 discoveries"),
+    "the reading pane pairs the correct named chapter with its page and discovery count");
   f.type("winter mountain"); assertEqual(f.book.currentPage, 1, "the realm command directly opens the original summary spread");
   assertEqual(f.book.directTargets.map((target: WordTarget) => target.remaining()), ["the hundred quiet years", "the firefly trail"], "the original earned canonical titles become direct discovery commands");
   f.type("the fi"); const current = f.book.currentPage;
@@ -154,6 +172,7 @@ await suite("Almanac contents: empty and partial books expose only the original 
   f.type("i"); assertEqual(f.book.typingInput.peekClaimedNext(), "r", "the corrected character resumes the same canonical title");
   f.key("Escape"); assert(!f.book.closing && !f.book.typingInput.hasPendingInput(), "first Escape only cancels the existing typed command");
   f.type("The Firefly Trail"); assertEqual(f.book.currentPage, 3, "case-insensitive canonical title typing opens exactly its earned lore page");
+  assertEqual(readout().pageTurns, { previous: true, next: false }, "there is no forward turn on the last page");
   assert(f.displays.some(display => display.scene && display.text === winterLorePageBody("the-firefly-trail", ALMANAC_LORE_PAGES["the-firefly-trail"].body)), "the direct destination renders the existing canonical discovery prose");
   f.type("contents"); assert(f.book.contentsOpen && f.book.currentPage === 3, "returning to contents preserves the original reading position");
   f.type("overview"); f.key("ArrowRight"); assertEqual(f.book.currentPage, 1, "ordinary sequential navigation still starts at the same first realm page");

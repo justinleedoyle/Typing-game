@@ -53,6 +53,8 @@ export interface TextWordTargetOptions {
   maskMarks?: boolean;
   direction?: string;
   relic?: boolean;
+  /** Finishing one of these rules out its siblings, unlike a pack of foes. */
+  choice?: boolean;
   /** When true, a mid-claim miss snaps the cursor back to the word's start in
    *  ALL difficulty modes (not just Standard/Purist) — the Sky-Island "sealed
    *  scroll" no-miss temple: one slip and the scroll reseals. Off by default. */
@@ -259,7 +261,7 @@ export class TextWordTarget implements WordTarget {
   visibleWord() {
     if (this.hidden || this.complete || !this.container.visible || this.container.alpha <= 0) return null;
     return { typed: this.typedText.text, remaining: this.remainingText.text,
-      direction: this.opts.direction, matchCase: this.opts.caseSensitive, relic: this.opts.relic };
+      direction: this.opts.direction, matchCase: this.opts.caseSensitive, relic: this.opts.relic, choice: this.opts.choice };
   }
 
   remaining(): string {

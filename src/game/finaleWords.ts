@@ -1,3 +1,5 @@
+import { conflictingLabels } from "./wordBank";
+
 /** Complete, realm-appropriate words the Wrench can leave in an echo's place.
  * Shortening saves exactly one keystroke; it never produces fragments such as
  * "sno" or "forg". A short word without a safe replacement stays intact. */
@@ -54,8 +56,7 @@ function matchCase(word: string, candidate: string): string {
 export function shortenFinaleWords(words: readonly string[], realmId = ""): string[] {
   const pool = Object.hasOwn(FINALE_SHORT_WORDS, realmId) ? FINALE_SHORT_WORDS[realmId]! : [];
   const originals = new Set(words.map((word) => word.toLowerCase()));
-  const used = new Set<string>();
-  return words.map((word) => {
+  const options = words.map((word) => {
     const lower = word.toLowerCase();
     const mixedCase = word !== lower && word !== word.toUpperCase() && !/^[A-Z][a-z]*[.,?!;:]?$/.test(word);
     const candidates = mixedCase ? [] : pool
@@ -65,10 +66,21 @@ export function shortenFinaleWords(words: readonly string[], realmId = ""): stri
         (lower[0] === candidate[0] ? 8 : 0) + sharedLetters(lower, candidate),
       }))
       .sort((a, b) => b.score - a.score || a.index - b.index);
-    const replacement = candidates.find(({ candidate }) =>
-      !used.has(candidate) && !originals.has(candidate))?.candidate;
-    const result = replacement ? matchCase(word, replacement) : word;
-    used.add(result.toLowerCase());
-    return result;
+    return [...candidates.filter(({ candidate }) => !originals.has(candidate))
+      .map(({ candidate }) => matchCase(word, candidate)), word];
   });
+  // Pick the three echoes together. A preferred shortening might block a
+  // later echo whose original spelling is its only valid option.
+  const chosen: string[] = [];
+  const fill = (): boolean => {
+    if (chosen.length === words.length) return true;
+    for (const label of options[chosen.length]!) {
+      if (chosen.some(other => conflictingLabels(label, other))) continue;
+      chosen.push(label);
+      if (fill()) return true;
+      chosen.pop();
+    }
+    return false;
+  };
+  return fill() ? chosen : [...words];
 }

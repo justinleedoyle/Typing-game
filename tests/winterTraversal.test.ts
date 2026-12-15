@@ -187,7 +187,11 @@ await suite("Winter trail actions: only completed native lift/step/duck changes 
       const prompt = f.scene.playReadout();
       assert(prompt.caption, "each uncompleted obstacle retains its story");
       if (index === 0) {
-        assert(prompt.task.includes("⌫") && prompt.task.includes("Release"), "touch teaches the two visible controls");
+        assert(prompt.task.includes("⌫") && !prompt.task.includes("Release"), "the first hint only names keys already on screen");
+        f.scene.typingInput.hasPendingInput = () => true;
+        const partial = f.scene.playReadout();
+        assert(partial.back === "Release" && partial.task.includes("Release"), "teach Release while that key is visible");
+        f.scene.typingInput.hasPendingInput = () => false;
         assert(f.tasks.at(-1)!.includes("Esc"), "physical keyboards keep their original key names");
       } else assertEqual(prompt.task, "", "the controls are taught once");
       const before = { x: f.wren.x, y: f.wren.y };

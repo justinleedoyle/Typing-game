@@ -224,7 +224,7 @@ const ETTA_CHAIN_2 = "place it gently";
 /** Boss phase riddles */
 const RIDDLE_1_DISPLAY = "What opens without a door?";
 const RIDDLE_2_DISPLAY = "What travels without moving?";
-const RIDDLE_3_DISPLAY = "Name this island, as it truly is.";
+const RIDDLE_3_DISPLAY = "When the pages burned, what held their light?";
 
 /** Boss full-sentence answers — typed in one go, no sequential word steps */
 const BOSS_PHASE1_ANSWER = "a portal";
@@ -332,6 +332,15 @@ export class SkyIslandScene extends Phaser.Scene {
   playReadout(): PlayReadout {
     const display = chapterReadout(this.typingInput, this.narration, this.reading, this.band);
     display.large = this.store.get().textScale === "large";
+    display.movingScrolls = !display.reading && this.activePhrases.length > 0;
+    if (display.movingScrolls && this.activePhrases.some(phrase => phrase.isReady())) {
+      // Several banners can be live at once. Keep the gate number and the
+      // masking rule, and give the moving lines the rest of the panel.
+      display.status = `Gate ${this.templeIndex + 1} of ${TEMPLE_PHRASE_CONFIGS.length}`;
+      display.caption = "";
+      display.speaker = "";
+      display.task = "Type each scroll with spaces. Dots hide letters.";
+    }
     return display;
   }
 
@@ -2233,6 +2242,7 @@ export class SkyIslandScene extends Phaser.Scene {
           y: helpPos.y,
           frame: "banner",
           fontSize: 36,
+          choice: true,
           onSettled: () => {
             if (this.lockChoice(helpTarget)) this.checkpoint("etta-book", { nextTemple: nextTempleIdx, stage: "intro" });
           },
@@ -2257,6 +2267,7 @@ export class SkyIslandScene extends Phaser.Scene {
           y: skipPos.y,
           frame: "banner",
           fontSize: 36,
+          choice: true,
           onSettled: () => {
             if (this.lockChoice(skipTarget)) this.checkpoint("etta", { nextTemple: nextTempleIdx, skipped: true });
           },
@@ -2562,6 +2573,7 @@ export class SkyIslandScene extends Phaser.Scene {
       y: helpPos.y,
       frame: "banner",
       fontSize: 30,
+      choice: true,
       onSettled: () => this.settleForkChoice(helpTarget, "help-etta"),
       onComplete: () => { if (this.pendingChoice === helpTarget) this.startFork1HelpEtta(); },
     });
@@ -2575,6 +2587,7 @@ export class SkyIslandScene extends Phaser.Scene {
       y: stealPos.y,
       frame: "banner",
       fontSize: 30,
+      choice: true,
       onSettled: () => this.settleForkChoice(stealTarget, "steal-flame"),
       onComplete: () => { if (this.pendingChoice === stealTarget) this.startFork1StealFlame(); },
     }, -76);
@@ -2912,6 +2925,7 @@ export class SkyIslandScene extends Phaser.Scene {
       y: kindPos.y,
       frame: "banner",
       fontSize: 30,
+      choice: true,
       onSettled: () => this.settleForkChoice(kindTarget, "answer-kindly"),
       onComplete: () => { if (this.pendingChoice === kindTarget) this.startFork2KindEnding(); },
     }, -42);
@@ -2925,6 +2939,7 @@ export class SkyIslandScene extends Phaser.Scene {
       y: tetherPos.y,
       frame: "banner",
       fontSize: 30,
+      choice: true,
       onSettled: () => this.settleForkChoice(tetherTarget, "cut-tether"),
       onComplete: () => { if (this.pendingChoice === tetherTarget) this.startFork2CutTether(); },
     }, -95);
@@ -3033,6 +3048,7 @@ export class SkyIslandScene extends Phaser.Scene {
           y: takePos.y,
           frame: "banner",
           fontSize: 32,
+          choice: true,
           onSettled: () => this.settleMothChoice(takeTarget, true),
           onComplete: () => { if (this.pendingChoice === takeTarget) this.showMothAnswer(true); },
         });
@@ -3043,6 +3059,7 @@ export class SkyIslandScene extends Phaser.Scene {
           y: letGoPos.y,
           frame: "banner",
           fontSize: 32,
+          choice: true,
           onSettled: () => this.settleMothChoice(letGoTarget, false),
           onComplete: () => { if (this.pendingChoice === letGoTarget) this.showMothAnswer(false); },
         });

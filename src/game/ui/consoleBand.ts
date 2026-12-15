@@ -207,6 +207,7 @@ export class ConsoleBand {
   private renderedReadoutKey = "";
   private readoutText = "";
   private noticeActive = false;
+  private optionalNotice = false;
   private noticeTimer: Phaser.Time.TimerEvent | null = null;
   private noticeGeneration = 0;
   private portraitImage?: Phaser.GameObjects.Image;
@@ -343,6 +344,11 @@ export class ConsoleBand {
    *  fork, and boss instructions in UI chrome instead of relying entirely on
    *  fast narration cards. */
   currentTask(): string {
+    // One-shot relics have their own row on the on-screen keyboard. The
+    // painted notice can still explain them without replacing the task.
+    if (this.taskOnScreenKeys && this.noticeActive && this.optionalNotice && this.objectiveValue && !this.readingActive) {
+      return this.objectiveValue;
+    }
     return this.renderedReadoutKey && (!this.readingActive || this.noticeActive) ? this.readoutText : "";
   }
 
@@ -375,6 +381,7 @@ export class ConsoleBand {
     this.noticeTimer?.remove(false);
     const generation = ++this.noticeGeneration;
     this.noticeActive = true;
+    this.optionalNotice = label === "one-shot";
     this.renderObjective(label, trimmed, colors);
     this.playNoticeSatchelWake(label, opts.itemId);
     this.noticeTimer = this.scene.time.delayedCall(opts.durationMs ?? 1900, () => {

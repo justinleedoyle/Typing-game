@@ -2222,10 +2222,10 @@ export class SunkenBellScene extends Phaser.Scene {
         });
       });
     }
-    // Pick 4 adaptive words for the regular ghosts; the 5th (splitting) ghost
-    // always gets "sink" from the bank for thematic weight.
+    // Reserve the splitting ghost and both of its children. Any of the
+    // original four may still be on screen when the children arrive.
     const adaptiveWords = pickAdaptiveWords(
-      SUNKEN_BELL_WORD_BANK,
+      SUNKEN_BELL_WORD_BANK.filter(word => !["sink", "ebb", "drift"].includes(word)),
       4,
       this.store.get().keyStats,
     );
@@ -2389,9 +2389,10 @@ export class SunkenBellScene extends Phaser.Scene {
     winner: () => TextWordTarget,
     commit: () => void,
     respond: () => void,
-  ): Pick<TextWordTargetOptions, "onSettled" | "onComplete"> {
+  ): Pick<TextWordTargetOptions, "choice" | "onSettled" | "onComplete"> {
     let answered = false;
     return {
+      choice: true,
       onSettled: () => {
         const target = winner();
         const index = this.activeTargets.indexOf(target);
@@ -3453,6 +3454,7 @@ export class SunkenBellScene extends Phaser.Scene {
       this.setNarrator("The Sunken Bell rests in the Almanac. The way back to Holdfast is open.");
       this.setStoryObjective("The Sunken Bell is remembered. Continue to return to the library.");
       this.readThen(() => {
+        this.setStoryObjective("Returning to the portal library…");
         playRealmReturnDeparture(this, this.wrenContainer, {
           kind: "bubble",
           color: PALETTE_HEX.frost,

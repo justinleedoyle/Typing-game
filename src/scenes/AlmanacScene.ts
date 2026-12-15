@@ -1,5 +1,5 @@
 import { REALM_GLYPHS, drawRealmGlyph } from "../game/ui/realmGlyph";
-import { panelText, type PlayReadout } from "../game/ui/playReadout";
+import type { PlayReadout } from "../game/ui/playReadout";
 import { beginAssetLoad, assetLoadBlocked } from "../game/assetLoadRecovery";
 import Phaser from "phaser";
 import { playChime } from "../audio/chime";
@@ -115,6 +115,7 @@ export class AlmanacScene extends Phaser.Scene {
   private typingInput!: TypingInputController;
   private bookGraphics!: Phaser.GameObjects.Graphics;
   private pageTexts: Phaser.GameObjects.GameObject[] = [];
+  private readingLines: string[] = [];
   private currentPage = 0;
   private clearedRealms: string[] = [];
   /** The full ordered page sequence the player walks. Built in create();
@@ -135,11 +136,20 @@ export class AlmanacScene extends Phaser.Scene {
 
   playReadout(): PlayReadout {
     const overview = !this.contentsOpen && this.currentPage === 0;
+    const typing = this.typingInput.hasPendingInput();
+    // The keyboard already has Previous, Next and Close. Save the reading
+    // area for titles, but show the real candidates for any typed command.
+    const words = typing ? this.typingInput.visibleWords()
+      : [...this.directTargets, this.contentsTarget].flatMap(target => {
+        const word = target?.visibleWord?.();
+        return word ? [{ ...word, choice: true }] : [];
+      });
     const display: PlayReadout = {
-      caption: overview ? this.overviewText() : panelText(this.pageTexts),
-      words: this.typingInput.visibleWords(),
+      caption: overview ? this.overviewText() : this.readingLines.join("\n"),
+      words,
       status: this.contentsOpen ? "Contents" : `Page ${this.currentPage + 1} of ${this.pageStack.length}`,
-      arrows: "page", back: this.typingInput.hasPendingInput() ? "Release" : "Close",
+      arrows: "page", back: typing ? "Release" : "Close",
+      pageTurns: { previous: !typing && !!this.prevTarget, next: !typing && !!this.nextTarget },
     };
     display.large = this.store.get().textScale === "large";
     return display;
@@ -345,6 +355,7 @@ export class AlmanacScene extends Phaser.Scene {
   private renderCurrentPage(): void {
     for (const t of this.pageTexts) t.destroy();
     this.pageTexts = [];
+    this.readingLines = [];
     this.pageWakeIndex = 0;
 
     if (this.contentsOpen) {
@@ -390,6 +401,7 @@ export class AlmanacScene extends Phaser.Scene {
         fontStyle: "italic",
         color: PAGE_INK_DIM,
       },
+      { printOnly: true },
     );
     this.addPageText(
       LEFT_PAGE_X,
@@ -495,6 +507,7 @@ export class AlmanacScene extends Phaser.Scene {
           fontStyle: "italic",
           color: PAGE_INK_DIM,
         },
+        { printOnly: true },
       );
       stampedLoreIds.forEach((loreId, i) => {
         const page = ALMANAC_LORE_PAGES[loreId];
@@ -523,7 +536,7 @@ export class AlmanacScene extends Phaser.Scene {
         color: PAGE_INK_DIM,
         align: "center",
       },
-      { centerX: true },
+      { centerX: true, printOnly: true },
     );
   }
 
@@ -533,6 +546,8 @@ export class AlmanacScene extends Phaser.Scene {
     const large = this.store.get().textScale === "large";
     const chapters = this.pageStack.flatMap((entry, index) => entry.kind === "realm" && this.canReadPage(index)
       ? [{ realmId: entry.realmId, index }] : []);
+    const lines = chapters.length ? ["Type a realm, then a title to read a discovery."]
+      : ["Finish a realm to open its chapter. Type overview to return to the first page."];
     this.addPageText(LEFT_PAGE_X, TOP_TEXT_Y, "Contents", { fontSize: large ? "50px" : "46px", color: PAGE_INK });
     this.addPageText(LEFT_PAGE_X, TOP_TEXT_Y + 76, "Type an underlined realm to open its recorded path.", {
       fontSize: large ? "28px" : "24px", color: PAGE_INK_DIM, wordWrap: { width: PAGE_TEXT_WIDTH },
@@ -541,8 +556,10 @@ export class AlmanacScene extends Phaser.Scene {
       this.addPageLink(REALM_CONTENTS_COMMANDS[realmId], index, LEFT_PAGE_X, TOP_TEXT_Y + 190 + row * 80,
         large ? 34 : 30, PAGE_TEXT_WIDTH - 24, 44);
       const discoveries = this.pageStack.filter((entry, at) => entry.kind === "lore" && entry.realmId === realmId && this.canReadPage(at)).length;
+      const location = `page ${index + 1} · ${discoveries} ${discoveries === 1 ? "discovery" : "discoveries"}`;
+      lines.push(`${REALM_LORE[realmId].title} · ${location}`);
       this.addPageText(LEFT_PAGE_X, TOP_TEXT_Y + 238 + row * 80,
-        `page ${index + 1} · ${discoveries} ${discoveries === 1 ? "discovery" : "discoveries"}`, {
+        location, {
           fontSize: large ? "22px" : "20px", fontStyle: "italic", color: PAGE_INK_DIM,
         });
     });
@@ -573,6 +590,9 @@ export class AlmanacScene extends Phaser.Scene {
     this.addPageText(RIGHT_PAGE_X + 205, PAGE_BOTTOM_Y - 42, "Contents", {
       fontSize: "20px", fontStyle: "italic", color: PAGE_INK_DIM,
     }, { centerX: true });
+    // The printed links and the rows beneath them are separate objects.
+    // Keep each chapter attached to its page and count on a small screen.
+    this.readingLines = lines;
   }
 
   /** Ink links belong to the printed page, rather than adding cream combat
@@ -1073,8 +1093,9 @@ export class AlmanacScene extends Phaser.Scene {
     y: number,
     text: string,
     style: Phaser.Types.GameObjects.Text.TextStyle,
-    opts: { centerX?: boolean } = {},
+    opts: { centerX?: boolean; printOnly?: boolean } = {},
   ): Phaser.GameObjects.Text {
+    if (!opts.printOnly) this.readingLines.push(text);
     const t = this.add.text(x, y, text, {
       fontFamily: SERIF,
       ...style,

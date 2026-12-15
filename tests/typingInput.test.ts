@@ -1,5 +1,6 @@
 import { TypingInputController, type ClaimMods, type WordTarget } from "../src/game/typingInput";
 import { TextWordTarget } from "../src/game/wordTarget";
+import { pickAdaptiveWords } from "../src/game/wordBank";
 import type { Difficulty, SaveStore } from "../src/game/saveState";
 import { assert, assertEqual, suite } from "./_assert";
 
@@ -72,6 +73,31 @@ await suite("typing input: duplicate priority is stable; shared prefixes still d
   assertEqual(high.completions, 1, "exact duplicate label resolves by priority");
   type(input, "icyice");
   assertEqual([low.completions, other.completions], [1, 1], "both other actions remain reachable");
+});
+
+await suite("Wave selection: every target can be typed first, even when the bank contains a shorter command", () => {
+  const practice = { g: { hits: 0, misses: 6 } };
+  for (const [bank, count] of [
+    [["mold", "flame", "molding", "gear"], 3],
+    [["growl", "growling", "frost", "snare"], 3],
+    [["ice", "iceberg", "icecap"], 2],
+    [["TOLL", "tolling", "ring", "rest"], 3],
+  ] as const) {
+    for (const stats of [{}, practice]) {
+      const words = pickAdaptiveWords(bank, count, stats);
+      assertEqual(words.length, count, "the wave keeps its authored count");
+      for (const word of words) {
+        const input = new TypingInputController();
+        const targets = words.map(w => new Target(w));
+        targets.forEach(t => input.register(t));
+        assert([...word].every(char => input.handleChar(char)), "the full label accepts each key");
+        assertEqual(targets.filter(t => t.completions).map(t => t.word), [word], "only the requested target resolves");
+      }
+    }
+  }
+  assertEqual(pickAdaptiveWords(["mold", "molding", "snare"], 1, practice), ["molding"], "practice preference still wins");
+  assertEqual(pickAdaptiveWords(["mold", "molding", "snare"], 1, {}, 7), ["molding"], "the director's length preference still wins");
+  assertEqual(pickAdaptiveWords(["ice", "icecap"], 2, {}).length, 2, "an impossible custom bank cannot leave a spawn slot undefined");
 });
 
 await suite("typing input: a word that prefixes another remains finishable", () => {

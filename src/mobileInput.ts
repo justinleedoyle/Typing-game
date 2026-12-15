@@ -29,11 +29,15 @@ export function standaloneKeyActivation(event: {
 
 /** Captions are shared with the hardware game. These are the equivalent
  * gestures for the one-letter Shift key and the locking Caps key. */
-export function touchInstructions(text: string, reading = false): string {
+export function touchInstructions(text: string, reading = false, capsOn = false): string {
+  if (text === "Type TURN in capitals to command the golem.") {
+    return capsOn ? "Type TURN to command the golem." : "Tap ⇪, then type TURN to command the golem.";
+  }
   return text
     .replace(/\bBackspace\b/g, "⌫")
     .replace(/ Press Enter or Space to continue\.$/, reading ? "" : " Tap Enter to continue.")
     .replace(/Press Enter or Space to continue\b/g, reading ? "Tap Continue" : "Tap Enter to continue")
+    .replace("Help the huntress · Type the visible phrase; Enter / Space continues each response.", "Type the phrase to help the huntress.")
     .replace("Hold Shift for capitals.", "Tap ⇪ for capitals and again for lowercase.")
     .replace(/hold Shift on the first letter/gi, m => (m.startsWith("H") ? "Tap" : "tap") + " ⇧ before the first letter")
     .replace("hold Shift for CAPITALS; release it for lowercase", "tap ⇪ for CAPITALS, then tap it again for lowercase")
@@ -42,7 +46,7 @@ export function touchInstructions(text: string, reading = false): string {
     .replace("Hold Shift through each all-caps command.", "Use ⇪ for capitals. Tap again for lowercase.")
     .replace("hold Shift through the capitals", "tap ⇪ when the capitals begin")
     .replace("Use Shift for CAPITAL order fragments.", "Tap ⇪ for capitals and again for lowercase.")
-    .replace("Shift is free required typing here.", "Use ⇧ for one capital or ⇪ for several.")
+    .replace("; Shift is free required typing here.", ". Use ⇧ for one capital or ⇪ for several.")
     .replace(/hold Shift/gi, m => m.startsWith("H") ? "Tap ⇪" : "tap ⇪");
 }
 

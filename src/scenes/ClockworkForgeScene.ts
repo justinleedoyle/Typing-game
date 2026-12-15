@@ -1677,9 +1677,10 @@ export class ClockworkForgeScene extends Phaser.Scene {
     winner: () => TextWordTarget,
     commit: () => void,
     respond: () => void,
-  ): Pick<TextWordTargetOptions, "onSettled" | "onComplete"> {
+  ): Pick<TextWordTargetOptions, "choice" | "onSettled" | "onComplete"> {
     let answered = false;
     return {
+      choice: true,
       onSettled: () => {
         const target = winner();
         const index = this.activeTargets.indexOf(target);

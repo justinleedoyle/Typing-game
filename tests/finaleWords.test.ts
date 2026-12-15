@@ -38,7 +38,8 @@ await suite("finale sabotage: every pair of distinct bank words remains distinct
     for (const first of bank) for (const second of bank) {
       if (first.toLowerCase() === second.toLowerCase()) continue;
       const labels = shortenFinaleWords([first, second], realm);
-      assert(labels[0].toLowerCase() !== labels[1].toLowerCase(), `${first}/${second} stay distinct`);
+      const [a, b] = labels.map(word => word.toLowerCase());
+      assert(!a.startsWith(b) && !b.startsWith(a), `${first}/${second} can each be typed first after shortening`);
       assert(labels.every((label, i) => label.length >= 2 &&
         (label === [first, second][i] || (label.length === [first, second][i].length - 1 &&
           FINALE_SHORT_WORDS[realm]!.includes(label)))), "only a curated complete word saves exactly one keystroke");

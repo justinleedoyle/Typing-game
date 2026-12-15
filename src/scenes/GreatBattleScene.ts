@@ -575,6 +575,7 @@ export class GreatBattleScene extends Phaser.Scene {
   // Phase 3 — companion finale
   private brassSongbirdStallTimer: Phaser.Time.TimerEvent | null = null;
   private brassSongbirdActiveTarget: TextWordTarget | null = null;
+  private betweenPhraseWords = false;
 
   private soundscape?: SceneSoundscape;
 
@@ -640,6 +641,7 @@ export class GreatBattleScene extends Phaser.Scene {
     // Phase 3
     this.brassSongbirdStallTimer = null;
     this.brassSongbirdActiveTarget = null;
+    this.betweenPhraseWords = false;
     this.facetSigil = null;
     this.facetChannel = null;
   }
@@ -901,6 +903,12 @@ export class GreatBattleScene extends Phaser.Scene {
       return;
     }
     if (!event.key || event.key.length !== 1 || event.ctrlKey || event.metaKey) return;
+    // A natural space between the separately presented words is optional.
+    // Once the first letter lands, spaces are ordinary typing again.
+    if (event.key === " " && this.betweenPhraseWords) {
+      event.preventDefault();
+      return;
+    }
     playClack();
     this.typingInput.handleChar(event.key);
   }
@@ -1818,6 +1826,7 @@ export class GreatBattleScene extends Phaser.Scene {
   }
 
   private clearActiveTargets(): void {
+    this.betweenPhraseWords = false;
     this.brassSongbirdStallTimer?.remove();
     this.brassSongbirdStallTimer = null;
     this.brassSongbirdActiveTarget = null;
@@ -4688,7 +4697,7 @@ export class GreatBattleScene extends Phaser.Scene {
   private deliverFinalPhrase(): void {
     const phrase = selectFinalPhrase(this.store.get().satchel);
     const words = phrase.split(" ");
-    this.setNarrator(`One word at a time, including punctuation:\n${phrase}`);
+    this.setNarrator(`One word at a time, including punctuation. Spaces are optional.\n${phrase}`);
     this.band.setObjective("Type the final phrase into Again.");
     this.runFinalPhraseWords(words, 0);
   }
@@ -4701,6 +4710,8 @@ export class GreatBattleScene extends Phaser.Scene {
     const word = words[idx]!;
     this.band.setObjective(`Final phrase ${idx + 1}/${words.length}: type the unfilled part of "${word}"`);
 
+    this.betweenPhraseWords = idx > 0;
+    const finalWord = idx === words.length - 1;
     const wordPos = this.finalPhraseWordPosition(idx);
     const target = this.makeFinalPhraseWord({
       scene: this,
@@ -4709,6 +4720,7 @@ export class GreatBattleScene extends Phaser.Scene {
       y: wordPos.y,
       fontSize: 44,
       onAdvance: () => {
+        this.betweenPhraseWords = false;
         // The same scene clock pauses with the chapter. Assistance consumes
         // its timer before advancing, so it cannot trigger a second song.
         if (this.brassSongbirdActiveTarget === target && this.brassSongbirdStallTimer) {
@@ -4716,14 +4728,21 @@ export class GreatBattleScene extends Phaser.Scene {
         }
       },
       onSettled: () => {
-        this.band.setObjective("");
         this.brassSongbirdStallTimer?.remove();
         this.brassSongbirdStallTimer = null;
         this.brassSongbirdActiveTarget = null;
-        if (idx === words.length - 1) this.commitFinalVictory();
+        // The input controller has released the last word. Accept the next
+        // letter while the old inscription fades and its chime plays.
+        if (!finalWord) {
+          this.runFinalPhraseWords(words, idx + 1);
+          return;
+        }
+        this.setNarrator(words.join(" "));
+        this.band.setObjective("");
+        this.commitFinalVictory();
       },
       onComplete: () => {
-        if (idx === words.length - 1) this.commitFinalVictory();
+        if (finalWord) this.commitFinalVictory();
         playChime();
         // Brighten the Again. text slightly
         const currentAlpha = this.againText.alpha;
@@ -4739,9 +4758,9 @@ export class GreatBattleScene extends Phaser.Scene {
         this.screenBrightnessOverlay.fillRect(0, 0, this.scale.width, this.scale.height);
         this.screenBrightnessOverlay.setAlpha(1);
 
-        this.time.delayedCall(200, () => {
-          this.runFinalPhraseWords(words, idx + 1);
-        });
+        if (finalWord) {
+          this.time.delayedCall(200, () => this.runFinalPhraseWords(words, idx + 1));
+        }
       },
     });
     this.registerActiveTarget(target, { idleFloat: true, idleIndex: idx });

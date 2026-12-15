@@ -28,6 +28,7 @@ function fixture() {
     constructor(readonly opts: any) {}
     isComplete() { return this.cursor === this.opts.word.length; }
     remaining() { return this.opts.word.slice(this.cursor); }
+    visibleWord() { return { typed: this.opts.word.slice(0, this.cursor), remaining: this.remaining(), choice: this.opts.choice }; }
     advance() { this.cursor++; }
     reverse() { return false; }
     resetCursor() { this.cursor = 0; }
@@ -37,6 +38,7 @@ function fixture() {
     playEntryWake() {} playIdleFloat() {} destroy() {}
   }
   const globals = {
+    difficultyLabel: (value: string) => value,
     navigationAction, SaveConflictError, SaveReloadRequiredError, TextWordTarget: Banner,
     playClack: noop, setAudioLevel: noop, playChime: noop, RESET_ACTION_Y: 562,
     Phaser: { Cameras: { Scene2D: { Events: { FADE_OUT_COMPLETE: "fade" } } } },
@@ -67,9 +69,26 @@ function fixture() {
     pending.shift()!();
     for (let i = 0; i < 14; i++) await Promise.resolve();
   };
-  return { s, key, type, settle, store, written, started, pending, resets: () => resets,
+  return { s, key, type, settle, store, written, started, pending, Banner, resets: () => resets,
     fail: (error: Error | null) => { failure = error; } };
 }
+
+await suite("Settings on screen: distinguish the Back key, a partial command and the erase decision", async () => {
+  const f = fixture();
+  const view = () => f.s.playReadout();
+  assertEqual(view().words.map((word: any) => [word.remaining, word.choice]), [["confirm", true], ["back", true]],
+    "both choices stay visible when the save is at stake");
+  f.key("Escape");
+  f.s.narrator.text = "Type a word to change it. Esc cancels typing, then goes back.";
+  f.s.typingInput.reset();
+  for (const word of ["text", "back"]) f.s.typingInput.register(new f.Banner({ word }));
+  assertEqual([view().back, view().words.map((word: any) => word.remaining)], ["Back", ["text"]], "no duplicate navigation command");
+  assert(!view().caption.includes("Release"), "the idle menu only names available actions");
+  f.type("b");
+  assertEqual([view().back, view().words[0].remaining], ["Release", "ack"], "the printed command remains usable");
+  assert(view().caption.includes("Release"), "the first letter reveals the cancel action");
+  await f.store.flush();
+});
 
 await suite("Settings reset: withdraw during a pending banner and reject late callbacks", async () => {
   const f = fixture();

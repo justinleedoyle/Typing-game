@@ -65,6 +65,7 @@ interface PortalFleckPoint {
 
 interface StudyTargetOptions {
   word: string;
+  choice?: boolean;
   x: number;
   y: number;
   fontSize: number;
@@ -395,7 +396,7 @@ export class OpeningScene extends Phaser.Scene {
     const choiceY = IDENTITY_CHOICE_TARGET.y + 4;
 
     const boy = this.makeStudyTarget({
-      word: "boy",
+      word: "boy", choice: true,
       x: boyX,
       y: choiceY,
       fontSize: 42,
@@ -405,7 +406,7 @@ export class OpeningScene extends Phaser.Scene {
       onComplete: revealSibling,
     });
     const girl = this.makeStudyTarget({
-      word: "girl",
+      word: "girl", choice: true,
       x: girlX,
       y: choiceY,
       fontSize: 42,
@@ -845,6 +846,7 @@ export class OpeningScene extends Phaser.Scene {
     target = new TextWordTarget({
       scene: this,
       word: opts.word,
+      choice: opts.choice,
       x: opts.x,
       y: opts.y,
       fontSize: opts.fontSize,

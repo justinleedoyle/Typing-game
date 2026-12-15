@@ -4,6 +4,7 @@ import { titleAction } from "../titleResume";
 import type { SaveState } from "../saveState";
 import { showRecoveryDialog, type RecoveryDialog } from "./recoveryDialog";
 import { desktopBridge } from "../desktopBridge";
+import { setKeyText } from "./keyMarks";
 import "./titlePage.css";
 
 function part<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text = "") {
@@ -51,14 +52,16 @@ function guide(close: () => void): RecoveryDialog {
   for (const key of "light") keys.append(button("", key, () => press(key)));
   content.append(sample, hint, keys);
   for (const [lead, description] of [
-    ["Choose a path", "Type one of the words in the painting, including its spaces and marks. Watch the letters change as you type."],
+    ["Choose a path", "Type one highlighted word or phrase, including spaces and marks. The last letter makes the choice."],
     ["Read at your pace", "Use Continue or press Enter or Space. R repeats a line when shown."],
     ["Use the keys", "⇧ makes one capital. ⇪ keeps capitals on until you tap it again. ␣ means Space."],
-    ["Change your mind", "⌫ or Backspace undoes a letter. Release or Esc lets you choose another word. Pause or Esc opens the menu."],
-    ["Keep your place", "Your browser remembers checkpoints. Use Save & return before leaving. Move a journey carries a copy to a different browser or site."],
+    ["Change your mind", "⌫ undoes a letter. Release or Esc clears the word. With no word started, Pause or Esc opens the menu."],
+    ["Keep your place", "This browser remembers checkpoints. Use Save & return before leaving. Move a journey copies your save to another browser or site."],
   ]) {
     const row = part("p", "guide-line");
-    row.append(part("strong", "", lead + ". "), document.createTextNode(description));
+    const copy = document.createElement("span");
+    setKeyText(copy, description);
+    row.append(part("strong", "", lead + ". "), copy);
     content.append(row);
   }
   const listen = (event: KeyboardEvent) => {
@@ -71,10 +74,28 @@ function guide(close: () => void): RecoveryDialog {
   };
   window.addEventListener("keydown", listen, true);
   const dialog = showRecoveryDialog({
-    title: "How to play", message: "Your words make things happen. Try one here without changing your journey.",
-    content, actions: [{ label: "Back to the title · Esc", shortcut: "Escape", onSelect: close }],
+    title: "How to play", message: "Practice here without changing your journey.",
+    content, actions: [{ label: screenKeysChosen() ? "Back to the title" : "Back to the title · Esc", shortcut: "Escape", onSelect: close }],
   });
-  return { ...dialog, destroy() { window.removeEventListener("keydown", listen, true); dialog.destroy(); } };
+  const body = content.parentElement!;
+  const more = part("div", "guide-more", "Scroll for more ↓");
+  body.after(more);
+  const refresh = () => {
+    const distance = body.scrollHeight - body.clientHeight;
+    more.hidden = distance <= 4;
+    more.style.visibility = distance > body.scrollTop + 4 ? "visible" : "hidden";
+  };
+  const size = new ResizeObserver(refresh);
+  size.observe(body);
+  size.observe(content);
+  body.addEventListener("scroll", refresh, { passive: true });
+  refresh();
+  return { ...dialog, destroy() {
+    window.removeEventListener("keydown", listen, true);
+    size.disconnect();
+    body.removeEventListener("scroll", refresh);
+    dialog.destroy();
+  } };
 }
 
 export function showTitlePage(options: { play(): void; transfer?: () => void; cloud?: () => void; }) {

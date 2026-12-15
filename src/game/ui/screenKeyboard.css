@@ -91,6 +91,32 @@
   padding-right: 13px;
 }
 .reader-copy p { margin: 0; white-space: pre-line; }
+.key-mark {
+  display: inline-block;
+  position: relative;
+  width: 1em;
+  height: 1em;
+  line-height: 1;
+  vertical-align: -.13em;
+  overflow: hidden;
+  text-indent: 2em;
+  pointer-events: none;
+}
+.key-mark svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.type-key .key-mark {
+  width: min(1.06em, 87%);
+  vertical-align: middle;
+}
 .reader-copy .byline, .inscriptions .cue {
   display: block;
   color: #dcad63;
@@ -102,6 +128,10 @@
 .reader-copy .instruction { font-size: .87em; color: #cee2ec; }
 .reader-copy .line:not(:empty) + .instruction:not(:empty) { margin-top: .42em; }
 .prompt-desk.book .reader-copy { align-content: start; }
+.prompt-desk.book:has(.reader-copy.more) .chapter-status::after {
+  content: " · Scroll ↓";
+  color: #e8c681;
+}
 .reader-copy.more, .inscriptions.more {
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 10'%3E%3Cpath fill='none' stroke='%23e8c681' stroke-width='2' d='m1 2 5 5 5-5'/%3E%3C/svg%3E") right 1px bottom 5px / 11px 10px no-repeat;
   scrollbar-color: #daba7e88 transparent;
@@ -171,6 +201,30 @@
   letter-spacing: .02em;
   border-bottom: 1px solid #b49152aa;
   padding: 1px 1px 2px;
+}
+.story-choices > .inscription {
+  padding-inline: .32em;
+  border-radius: 4px;
+  background: #e6b04e16;
+}
+.book .inscriptions { font-size: .9em; gap: 3px 8px; }
+.book .inscription { text-align: center; }
+/* A whole scroll is one target. Keep even short or masked lines on their
+   own row. The first untyped letter should stay in view as the beam moves. */
+.moving-scrolls .inscriptions { flex-shrink: 1; max-height: none; row-gap: 3px; }
+.moving-scrolls .inscriptions > .inscription {
+  flex-basis: 100%;
+  letter-spacing: 0;
+  line-height: 1.15;
+}
+.moving-scrolls .reader-copy { flex: none; margin-block: 2px; }
+.moving-scrolls .prompt-top { margin-bottom: auto; }
+.moving-scrolls .inscriptions { margin-bottom: auto; }
+@container page (max-height: 16em) {
+  .moving-scrolls .inscriptions { row-gap: 1px; padding-block: 2px; }
+  .moving-scrolls .inscriptions > .inscription { font-size: 1em; line-height: 1.1; padding-block: 0 1px; }
+  .moving-scrolls .reader-copy { line-height: 1.13; }
+  .moving-scrolls .optional-relics { column-gap: 6px; font-size: max(.83em, 13px); }
 }
 .optional-relics, .return-paths {
   display: flex; flex-wrap: wrap; width: 100%;
@@ -265,7 +319,12 @@
 }
 .type-key[data-key=Space] { flex: 2; }
 .type-key[data-key=Escape], .type-key[data-key=Enter] { flex: 1.3; }
-.type-key[data-key=Enter], .type-key.lit { border-color: #d5ad5e; color: #ffe5aa; background: #594425; }
+.type-key:disabled { opacity: .42; cursor: default; }
+.page-turns .key-line:first-child .type-key {
+  font-size: clamp(15px, 2.2dvh, 22px);
+  border-radius: 7px;
+}
+.type-key.lit { border-color: #d5ad5e; color: #ffe5aa; background: #594425; }
 .typewriter.hyphen-boundary .type-key[data-key="-"] {
   border-color: #ffe5aa;
   box-shadow: inset 0 0 0 1px #ffe5aa;
@@ -346,6 +405,19 @@
   .prompt-top { line-height: 1.1; }
   .inscriptions .inscription { letter-spacing: 0; font-size: 1em; }
   .keyboard-switch { padding-inline: 4px; }
+}
+
+/* The shortest screens need six lines for three long scrolls. Keep the
+   keyboard still and make room before the first scroll starts moving. */
+@media (max-height: 459px) and (orientation: landscape) {
+  .with-keys:has(.moving-scrolls:not([hidden])) {
+    grid-template-rows: min(51%, max(28%, 100% - 224px)) minmax(0, 1fr);
+  }
+}
+@media (max-height: 715px) and (orientation: portrait) {
+  .with-keys:has(.moving-scrolls:not([hidden])) {
+    grid-template-rows: min(56.25vw, 29%, max(18%, 100% - var(--keypad) - 234px)) minmax(0, 1fr) var(--keypad);
+  }
 }
 
 /* A tablet has room to keep the painting and page together above both hands.

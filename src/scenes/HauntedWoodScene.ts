@@ -1739,6 +1739,7 @@ export class HauntedWoodScene extends Phaser.Scene {
       y: offeringPos.y,
       fontSize: 30,
       frame: "banner",
+      choice: true,
       onSettled: () => this.settleForkChoice(offeringTarget, "offering"),
       onComplete: () => { if (this.pendingChoice === offeringTarget) this.startFork1Offering(); },
     }, -42);
@@ -1752,6 +1753,7 @@ export class HauntedWoodScene extends Phaser.Scene {
       y: flutePos.y,
       fontSize: 30,
       frame: "banner",
+      choice: true,
       onSettled: () => this.settleForkChoice(fluteTarget, "bone-flute"),
       onComplete: () => { if (this.pendingChoice === fluteTarget) this.startFork1BoneFlute(); },
     }, -62);
@@ -1938,6 +1940,7 @@ export class HauntedWoodScene extends Phaser.Scene {
       y: bargainPos.y,
       fontSize: 28,
       frame: "banner",
+      choice: true,
       onSettled: () => this.settleForkChoice(bargainTarget, "bargain"),
       onComplete: () => {
         if (this.pendingChoice !== bargainTarget) return;
@@ -1955,6 +1958,7 @@ export class HauntedWoodScene extends Phaser.Scene {
       y: forcePos.y,
       fontSize: 28,
       frame: "banner",
+      choice: true,
       onSettled: () => this.settleForkChoice(forceTarget, "force"),
       onComplete: () => {
         if (this.pendingChoice !== forceTarget) return;
@@ -2294,6 +2298,7 @@ export class HauntedWoodScene extends Phaser.Scene {
         y: callPos.y,
         fontSize: 30,
         frame: "banner",
+        choice: true,
         onSettled: () => this.settleCatChoice(callTarget, true),
         onComplete: () => { if (this.pendingChoice === callTarget) this.finishCatChoice(); },
       });
@@ -2304,6 +2309,7 @@ export class HauntedWoodScene extends Phaser.Scene {
         y: leavePos.y,
         fontSize: 30,
         frame: "banner",
+        choice: true,
         onSettled: () => this.settleCatChoice(leaveTarget, false),
         onComplete: () => { if (this.pendingChoice === leaveTarget) this.finishCatChoice(); },
       });

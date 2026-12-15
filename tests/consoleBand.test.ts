@@ -229,6 +229,10 @@ await suite("console readout: screen keys own gestures, hardware hints return an
   band.setObjective(task);
   assert(!band.objectiveContainer.visible, "the repeated hardware instruction stays off the canvas");
   assertEqual(band.currentTask(), task, "the gesture remains available for touch translation");
+  band.showNotice("Optional · bind holds every foe for a breath.", { label: "one-shot" });
+  assertEqual(band.currentTask(), task, "an optional relic never displaces the primary typing rule");
+  assert(band.objectiveContainer.visible && band.objectiveText.text.includes("bind"), "the painted notice still explains the relic");
+  timers.at(-1)!();
   band.showNotice("The brass bird sings.");
   assert(band.objectiveContainer.visible, "relic feedback remains available even while a rhythm cue owns the touch panel");
   timers.at(-1)!();

@@ -294,11 +294,18 @@ export class PortalChamberScene extends Phaser.Scene {
       const note = keepsakeNotes(items[this.shelfIndex]);
       display.speaker = note ? note.name + "  ·  " + (this.shelfIndex + 1) + " of " + items.length : "Your shelf";
       display.caption = note ? note.flavor + " " + note.use : "Find keepsakes beyond the portals.";
-      display.task = items.length > 1 ? "Use the arrows to inspect a keepsake." : "Read your journey in the Almanac.";
+      display.task = this.typingInput.hasPendingInput() ? "Finish the word or tap Release."
+        : items.length > 1 ? "Use the arrows to browse keepsakes." : "Type almanac to read your journey.";
       if (items.length > 1) display.arrows = "shelf";
     }
     if (this.activeZone === "desk") display.task = panelText(this.deskDisplayObjects);
     if (this.activeZone === "account") display.task = panelText(this.accountDisplayObjects);
+    if (this.activeZone !== "portals" && !this.typingInput.hasPendingInput()) {
+      // Portals is already a key. Keep the printed command available as
+      // soon as the player starts typing it, just like the book controls.
+      display.words = display.words?.filter(word => word.remaining !== "portals")
+        .map(word => ({ ...word, choice: true }));
+    }
     if (this.activeZone === "portals") {
       const state = this.store.get();
       const next = ARCHES.find(arch => !state.realms[arch.id]?.cleared);

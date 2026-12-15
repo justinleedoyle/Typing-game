@@ -135,8 +135,10 @@ await suite("Bell wave staging: every authored ghost starts in a clear approach 
   const code = ts.transpileModule(`class Harness { ${methods.join("\n")} }`, {
     compilerOptions: { target: ts.ScriptTarget.ES2022 },
   }).outputText;
+  const pools: string[][] = [];
   const Waves = new Function("playWaveSting", "reducedMotion", "pickAdaptiveWords", "SUNKEN_BELL_WORD_BANK", `${code}; return Harness;`)(
-    () => {}, () => true, (_bank: string[], count: number) => Array.from({ length: count }, (_, i) => `word${i}`), [],
+    () => {}, () => true, (bank: string[], count: number) => { pools.push(bank); return bank.slice(0, count); },
+    ["sink", "ebb", "drift", "brine", "sea", "salt", "tide"],
   );
   const wave = new Waves();
   const spawns: Array<{ word: string; startX: number; restX: number; advanceMs: number }> = [];
@@ -150,6 +152,8 @@ await suite("Bell wave staging: every authored ghost starts in a clear approach 
     },
   });
   for (const name of names) wave[name]();
+  assertEqual(pools.at(-1), ["brine", "sea", "salt", "tide"], "regular ghosts cannot steal a split parent or child label");
+  assertEqual(spawns.at(-1)?.word, "sink", "the splitting ghost keeps its unique word");
   assertEqual(spawns.length, 15, "all four authored combat waves are inspected");
   for (const spawn of spawns) {
     assert(spawn.startX < 0 ? spawn.restX < 960 : spawn.restX > 960,

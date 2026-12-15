@@ -28,6 +28,7 @@ export interface VisibleWord {
   remaining: string;
   direction?: string;
   relic?: boolean;
+  choice?: boolean;
   matchCase?: boolean;
 }
 

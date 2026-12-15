@@ -204,7 +204,10 @@ const HUB_STATIONS = {
     height: ACCOUNT_STATION.height,
   },
 } as const;
-const PORTAL_CALL_WORD_Y = HUB_STATIONS.portalFloor.y - 360;
+// Put the shared summons on the strip of stone between the five thresholds
+// (696) and Wren's hood (760 at rest). A save retry keeps its own higher lane.
+const PORTAL_CALL_WORD_Y = Math.max(...ARCHES.map(arch => arch.baseY)) + 30;
+const SAVE_RETRY_WORD_Y = HUB_STATIONS.portalFloor.y - 360;
 const PORTAL_CALL_SOURCE_Y = HUB_STATIONS.portalFloor.y - 100;
 const HUB_FIRST_ARRIVAL_CAPTION_MS = 6_400;
 const HUB_SHORT_CAPTION_MS = 2_600;
@@ -583,9 +586,10 @@ export class PortalChamberScene extends Phaser.Scene {
         const battleTarget = new TextWordTarget({
           scene: this,
           word: "defend holdfast",
-          x: this.scale.width / 2,
+          x: HUB_STATIONS.portalFloor.x,
           y: PORTAL_CALL_WORD_Y,
-          fontSize: 36,
+          fontSize: 30,
+          frame: "inscription",
           outline: true,
           idleAlpha: 0.92,
           onClaim: () => this.focusStation(HUB_STATIONS.portalFloor),
@@ -601,7 +605,7 @@ export class PortalChamberScene extends Phaser.Scene {
         this.showPortalFloorCallWake(0x8b6ad8);
         this.typingInput.register(battleTarget);
         this.zoneTargets.push(battleTarget);
-        this.stageHubTarget(battleTarget, 80);
+        battleTarget.playEntryWake({ delayMs: 80, durationMs: 230, offsetY: 0 });
         this.narration.say("hub_all_cleared");
         this.narration.clearAfter(HUB_SHORT_CAPTION_MS);
       } else {
@@ -3429,7 +3433,7 @@ export class PortalChamberScene extends Phaser.Scene {
       }
       this.narration.sayRaw("Your new journey is ready, but could not be saved. Type retry to save it before continuing.");
       const retry = new TextWordTarget({
-        scene: this, word: "retry", x: this.scale.width / 2, y: PORTAL_CALL_WORD_Y,
+        scene: this, word: "retry", x: this.scale.width / 2, y: SAVE_RETRY_WORD_Y,
         fontSize: 34, outline: true, frame: "banner",
         onComplete: () => { if (ownsScene()) void this.startNewGame(); },
       });

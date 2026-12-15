@@ -120,7 +120,10 @@ function fixture(satchel: string[] = [], cleared = 0, motionReduced = false) {
     onRelease() { if (this.isComplete()) return; this.cursor = 0; this.opts.onRelease?.(); }
     setDimmed() {} setCandidate() {}
     onComplete() { this.opts.onSettled?.(); later(320, () => { if (!this.destroyed) this.opts.onComplete(); }); }
-    destroy() { this.destroyed = true; } playEntryWake() {} playIdleFloat() {}
+    entryOffsetY?: number;
+    destroy() { this.destroyed = true; }
+    playEntryWake(opts: { offsetY?: number } = {}) { this.entryOffsetY = opts.offsetY; }
+    playIdleFloat() {}
     getAnchorX() { return this.opts.x; } getAnchorY() { return this.opts.y; }
   }
   const globals = {
@@ -334,6 +337,15 @@ await suite("Hub integration: above-arch names and carved realm glyphs stay on t
     const f = fixture([], cleared); f.hub.registerPortalZoneTargets();
     f.hub.placeWren();
     const actorTop = f.hub.wrenContainer.y + f.hub.wrenSprite.y - f.hub.wrenSprite.height * f.hub.wrenSprite.scaleY;
+    if (cleared === 5) {
+      const call = f.words.find(word => word.opts.word === "defend holdfast");
+      const { x, y, fontSize, frame } = call.opts;
+      const halfHeight = fontSize * 0.75 + 4;
+      assertEqual([x, frame, call.entryOffsetY], [f.geometry.HUB_STATIONS.portalFloor.x, "inscription", 0],
+        "the call fades into the room center without drifting over the hood");
+      assert(f.geometry.ARCHES.every((arch: any) => y - halfHeight > arch.baseY), "the summons clears all five portals");
+      assert(y + halfHeight < actorTop - 4, "the floor inscription stays above Wren through the breathing cycle");
+    }
     const labels = f.words.filter(word => f.geometry.ARCHES.some((arch: any) => arch.label === word.opts.word)).sort((a,b) => a.opts.x-b.opts.x);
     for (const word of labels) {
       const arch = f.geometry.ARCHES.find((arch: any) => arch.label === word.opts.word);

@@ -77,7 +77,7 @@ export class WinterFoxCareStage {
     for (const body of [actors.wren, actors.fox, this.owner, this.warmth]) scene.tweens.killTweensOf(body);
     actors.fox.setAlpha(1).setVisible(true).setScale(1);
     this.owner.setPosition(x, this.wrenStart.y).setScale(1);
-    this.warmth.setPosition(x + 93.5, this.wrenStart.y - 54.7).setVisible(approach === "light");
+    this.warmth.setPosition(x + 93.5, this.wrenStart.y - 54.7).setScale(1).setVisible(approach === "light");
     if (approach === "light") this.kneeling.setTint(0xd7e5ee, 0xffebca, 0xc9d7df, 0xffdfaf);
     else applySceneActorLighting(scene, this.kneeling);
     this.footprints.clear();
@@ -100,6 +100,7 @@ export class WinterFoxCareStage {
       onSettled();
     };
     if (quiet) { finish(); return; }
+    actors.wren.setVisible(true).setAlpha(this.wrenStart.alpha);
     this.owner.setVisible(false);
     this.warmth.setVisible(false);
     setWrenPose(actors.sprite, "walk", approach === "space");
@@ -110,12 +111,11 @@ export class WinterFoxCareStage {
       onComplete: () => {
         if (this.ended || token !== this.generation) return;
         tracks(1);
-        this.owner.setVisible(true).setAlpha(0);
-        scene.tweens.add({ targets: actors.wren, alpha: 0, duration: 170, onComplete: () => {
-          if (!this.ended && token === this.generation) actors.wren.setVisible(false).setAlpha(this.wrenStart.alpha);
-        } });
+        // Both poses share a snow line. Switch silhouettes on the planted
+        // step so the glow can rise without a second hood over Wren's head.
+        actors.wren.setVisible(false);
+        this.owner.setVisible(true).setAlpha(1);
         this.warmth.setVisible(approach === "light").setAlpha(0);
-        scene.tweens.add({ targets: this.owner, alpha: 1, duration: 145, ease: "Sine.easeOut" });
         scene.tweens.add({ targets: this.warmth, alpha: 1, duration: 240 });
         if (approach === "light") {
           this.warmth.setScale(.78);

@@ -121,10 +121,10 @@ await suite("Winter fox stage: normal approach waits for Wren's movement and the
     f.tick(439);
     assertEqual([f.wren.visible, settled], [true, 0], "early reading cannot arrive during the approach");
     f.tick(1);
-    assertEqual([f.wren.visible, f.stage.owner.visible, f.stage.owner.alpha, f.stage.warmth.visible, settled], [true, true, 0, approach === "light", 0], "the standing figure stays visible at the start of the crossfade, with no empty frame");
+    assertEqual([f.wren.visible, f.stage.owner.visible, f.stage.owner.alpha, f.stage.warmth.visible, settled], [false, true, 1, approach === "light", 0], "the planted step changes poses without an empty frame or a second hood");
     assertEqual(f.tweens.at(-1)!.targets, f.fox, "the second movement belongs to the fox, not a hand pulling her");
     f.tick(145);
-    assertEqual([f.stage.owner.alpha, f.wren.visible], [1, true], "a painted figure stays present before the standing one retires");
+    assertEqual([f.stage.owner.alpha, f.wren.visible], [1, false], "only one figure is visible through the entire rise of the light");
     f.tick(95);
     assertEqual([f.stage.owner.alpha, f.stage.warmth.alpha, settled], [1, 1, 0], "the pose and local illumination settle before reassurance");
     f.tick(399);
@@ -213,6 +213,7 @@ await suite("Winter fox stage: re-presenting a partial light approach restores a
   assertEqual(f.stage.warmth.alpha, 0, "the regression starts during the original light fade");
   const oldCallbacks = f.tweens.flatMap(tween => tween.onComplete ? [tween.onComplete] : []);
   f.stage.present("light", true, () => { newSettled++; });
+  assertEqual(f.stage.warmth.scaleX, 1, "restoring during ignition cannot leave a shrunken reflection");
   assertEqual([f.stage.owner.alpha, f.stage.warmth.visible, f.stage.warmth.alpha, oldSettled, newSettled], [1, true, 1, 0, 1], "a restored light approach cannot inherit a canceled fade's invisible alpha");
   oldCallbacks.forEach(callback => callback()); f.tick(5000);
   assertEqual([oldSettled, newSettled, f.stage.warmth.alpha], [0, 1, 1], "replaced callbacks preserve the latest fully visible light and its one readiness callback");

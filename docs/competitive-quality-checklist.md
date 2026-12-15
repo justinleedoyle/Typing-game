@@ -15,10 +15,10 @@ This is the durable checklist from the competitive review. Unchecked items are p
 
 ## 1. Decisions inside encounters — highest priority
 
-- [ ] Add encounters where players choose an action, order, route or use of an existing resource, then see a meaningful consequence.
+- [x] Add encounters where players choose an action, order, route or use of an existing resource, then see a meaningful consequence.
 - [ ] Keep the available action and its subject visually connected; players should understand what their word will do.
 - [ ] Make branches offer understandable competing values rather than relying only on an obviously kind versus unkind label.
-- [ ] Carry selected consequences forward into later problems, character responses or changed places.
+- [x] Carry selected consequences forward into later problems, character responses or changed places.
 - [ ] Verify every new interaction through cancellation, partial input, interruption, reload and revisit without duplicate rewards or reopened committed choices.
 
 First contained slice: the wounded fox between Winter's first two wolf fights. Let Wren offer light or give the fox room before reassurance; preserve the original option to move on and the established kindness/companion outcome. This introduces narrative agency and physical cause/effect. It is a first step toward deeper encounter design, not proof of the entire tactical-depth goal.
@@ -37,15 +37,15 @@ First contained slice: the wounded fox between Winter's first two wolf fights. L
 - [ ] Give Wren a clear emotional development across the journey.
 - [ ] Show the personal cost of the Quiet Lord's imposed silence through events and people.
 - [ ] Distinguish comforting quiet from imposed silence through the story's actions.
-- [ ] Let characters remember specific player decisions later.
-- [ ] Show how places change after important decisions and revisit those changes where useful.
+- [x] Let characters remember specific player decisions later.
+- [x] Show how places change after important decisions and revisit those changes where useful.
 - [ ] Make the finale answer the story's emotional question while retaining truthful branch summaries and the sibling payoff.
 
 ## 4. Sound and music — before voices
 
-- [ ] Finish environmental sound for wind/snow, distant bells/water, machinery/fire, Sky and Wood.
-- [ ] Add music that supports locations, discoveries, tension and resolution, with clean scene transitions and volume controls.
-- [ ] Reinforce action, material, contact and weight with sound.
+- [x] Finish environmental sound for wind/snow, distant bells/water, machinery/fire, Sky and Wood.
+- [x] Add music that supports locations, discoveries, tension and resolution, with clean scene transitions and volume controls.
+- [x] Reinforce action, material, contact and weight with sound.
 - [ ] Verify pause/resume, muted audio, interruption and re-entry without overlapping or orphaned playback.
 - [ ] Record and integrate voices only after gameplay, staging and text are stable. Preserve subtitles and deliberate reading controls.
 
@@ -61,6 +61,22 @@ Opening, the chamber bridge, all five realms, Great Battle, Homecoming and credi
 - [ ] If typing improvement is marketed, define and measure the claimed benefit; the existing adaptive-word heuristic alone does not establish learning gains.
 
 ## 6. Finished product and release
+
+### Browser first
+
+- [x] Provide an illustrated title with Begin, Continue and a no-save warmup. Keep guest play independent of accounts.
+- [x] Let players type with physical keys or the built-in keyboard. Preserve case, punctuation, masks, cues and single-letter corrections.
+- [x] Separate required actions from optional relics, light each completed keystone, and explain each keepsake where the player finds it.
+- [x] Commit story choices at the last letter, before the animation finishes. Keep interrupted guest and account saves recoverable.
+- [x] Carry a reviewed guest journey between the two play addresses using a file. Offer an explicit copy to an empty Google account only.
+- [x] Keep the family dedication warm and anonymous, and leave spoken narration for the last creative pass.
+- [ ] Complete a real signed-in journey transfer on both live addresses without risking a player’s existing progress.
+- [ ] Get a full playthrough on physical phone and tablet hardware. Record any points where the player asks what to type. Keep human difficulty tuning separate.
+
+### Optional desktop and store work
+
+Steam remains an option. None of these items is required to start a guest journey on the web.
+
 
 - [ ] Validate performance and presentation on representative hardware, resolutions and keyboard layouts.
 - [ ] Complete physical desktop focus/fullscreen/IME/OS-file behavior and real manual browser-to-desktop delivery when desktop testing resumes.
@@ -81,6 +97,16 @@ Opening, the chamber bridge, all five realms, Great Battle, Homecoming and credi
 New realms, multiplayer, broad localization and an engine rewrite are not the first priorities. Keep them as separate scope decisions. Continue concrete bug fixes alongside the authored design work.
 
 ## Current work and evidence
+
+### December 2026 browser edition
+
+- Keyboard-driven browser tests earned the five seals and both sibling endings. A phone-sized Chrome journey exported into an independent tablet-sized WebKit profile, continued at the Haunted Wood ward lesson and returned to the library after Homecoming.
+- A second journey took the fireflies, bank, forced door, clapper, apprentices, flame, cut tether and bone-flute routes. The repeated rapid-input test exposed a reversed choice during the banner exit. A new browser run kept the cairn decision after typing the other answer immediately and reloading. The first playable instruction on return was to carry the stones.
+- The story choices now settle before the visual exit. Automated coverage includes the six Winter choice sets, twelve Bell and Forge outcomes and fourteen Sky and Wood outcomes. Existing combat, pause, guest recovery and ending tests remain in the release suite.
+- Screenshot sizes describe browser viewports. They do not establish physical keyboard reach, human pacing, preference or a measurable educational benefit. The instrumental tracks remain replaceable.
+
+### Earlier passes
+
 
 - [x] First contained milestone: Winter wounded-fox encounter. Offer light or give space produces distinct spacing, a matching kneeling pose and palm-linked feedback before the original reassurance/move-on decision. Final choices retain the established companion and lore outcomes.
 - [x] Verify the milestone through ordinary earned Winter entry, approach reload, committed-answer recovery and return to the next fight; separately review alternate approach, correction/release, move-on, historical answers, malformed metadata and large-text/reduced-motion cases in an explicitly synthetic RAM-only fixture.

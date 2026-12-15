@@ -1,0 +1,13 @@
+{
+  "name": "portalwrights-almanac",
+  "compatibility_date": "2026-10-20",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [
+    { "pattern": "almanac.justindoyle.io", "custom_domain": true }
+  ],
+  "assets": {
+    "directory": "./web-dist",
+    "not_found_handling": "none"
+  }
+}

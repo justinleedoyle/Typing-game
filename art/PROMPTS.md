@@ -485,7 +485,7 @@ Save the keyed result as `art/quiet-lord/quiet-lord.png`. Run
 ### NPC sprites — Winter Mountain (Heldur & the huntress)
 
 Two narrative NPCs in Winter Mountain who are currently described only in
-narration. Painting them gives Aiden a visual to anchor the typed dialogue.
+narration. Painting them gives the player a visual to anchor the typed dialogue.
 
 Heldur the Wayshrine Knight (Act 1, frozen over a stone wayshrine, awakens
 briefly when the player types the inscription):

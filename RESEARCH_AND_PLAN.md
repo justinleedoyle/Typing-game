@@ -10,19 +10,19 @@ This document captures (1) what makes the original tick, (2) what neighboring ga
 
 These answers from the parent shape every section that follows; they're called out here so the rest of the document reads as a finalized plan rather than a survey of options.
 
-- **Player profile**: Aiden, age 11 turning 12, fluent reader, **already touch-types** with reasonable speed. The home-row prologue collapses to a brief warmup (~60 seconds); the curriculum's center of gravity moves to speed under pressure, accuracy at speed, capitals/symbols, and reforming any leftover hunt-and-peck habits. Chapters lean harder and earlier than they would for a beginner.
+- **Player profile**: a young fluent reader, **already touch-types** with reasonable speed. The home-row prologue collapses to a brief warmup (~60 seconds); the curriculum's center of gravity moves to speed under pressure, accuracy at speed, capitals/symbols, and reforming any leftover hunt-and-peck habits. Chapters lean harder and earlier than they would for a beginner.
 - **Story direction**: same medieval fairy-tale storybook vibe as Touch Type Tale, **fresh world** — kingdom of Holdfast (Nordic-medieval, fjord-side, ancient library tower), original protagonist **Wren**, original Almanac fiction. Clean homage line.
 - **Story canon (locked this round)**: cartographer **Runa**, faceless dark-armored antagonist **the Quiet Lord** whose only voiced word is `Again.` at the finale's end, gender-selectable Wren whose visual references the player's own children, **Saga** (younger sister, if boy Wren) or **Magnus** (older brother, if girl Wren) waiting at home. Five optional companion creatures, one per realm, gated by the realm's *kindness* fork choices. Realms run ~20 min each under a 3-act structure (Arrival / Path Splits / Boss & Aftermath). The Quiet Lord's signature word `Again.` builds one letter at a time across the five realm-boss defeats. Full story canon — characters, fork tables, finale composition matrix, the opening scene, and two realms (Winter Mountain and Sunken Bell) specced in full — is captured in §5.5.
-- **Game shape**: a **hub (the Portal Chamber) + magic portals to wildly different realms + choose-your-own-adventure branching + a final battle** to defend the kingdom. The composition of the final battle is shaped by Aiden's choices across the realms, giving the game real replay value.
+- **Game shape**: a **hub (the Portal Chamber) + magic portals to wildly different realms + choose-your-own-adventure branching + a final battle** to defend the kingdom. The composition of the final battle is shaped by the player's choices across the realms, giving the game real replay value.
 - **One cohesive game, not an anthology of mini-games.** Variety comes from realm settings, enemies, art, and narrative beats — not from swapping in different gameplay patterns per realm. The core verbs (type-to-act, type-to-battle, type-to-choose, type-to-cast-spells) stay consistent throughout so the experience plays as a single story-driven adventure, not a chapter book of disconnected mini-games.
-- **Art direction**: stay close to **Touch Type Tale's look** — hand-drawn, painterly, fairy-tale-storybook, low-clutter maps with strong silhouettes. Aiden likes how TTT looks, so we anchor the style there rather than chasing a different reference. All assets sourced cleanly (CC0 / commissioned / original) so the homage stays homage.
+- **Art direction**: stay close to **Touch Type Tale's look** — hand-drawn, painterly, fairy-tale-storybook, low-clutter maps with strong silhouettes. The player likes how TTT looks, so we anchor the style there rather than chasing a different reference. All assets sourced cleanly (CC0 / commissioned / original) so the homage stays homage.
 - **Voice acting**: **AI voice generation** for the narrator, the Quiet Lord, and any other speaking characters. Default tool is ElevenLabs (consistent voices, decent emotion range, commercial-use license on the Creator/Pro tier as of 2026); alternatives are PlayHT, OpenAI TTS, or Murf. The big wins: zero recording schedule, easy iteration on lines as the script evolves, distinct voices per character without hiring multiple actors. We pick the narrator voice and the Quiet Lord voice in Phase 1, lock the cast, and reuse the same voices through Phase 4 so the characters stay recognizable.
-- **Build mode**: parent codes, Aiden watches and reacts as lead playtester. Phaser 3 + TypeScript.
-- **Target platform**: **browser, hosted on GitHub Pages**. Phaser builds to a static bundle that GitHub Pages serves for free; the project ships to a URL Aiden can open from any browser on day one. If the scope ever grows past what a browser handles well, Phaser bundles cleanly into Electron or Tauri for a Steam/desktop release later — no rewrite needed.
-- **Cloud save**: progress syncs across devices and sessions via a small backend service (**Supabase** as the default — free tier covers our needs indefinitely, Postgres + auth in one). Aiden signs in once (Google OAuth, one click) and his save follows him to any computer or browser. `localStorage` still acts as a fast local cache and a fallback when offline; cloud is the source of truth. Backend stack: GitHub Pages (static frontend) ↔ Supabase (Postgres + Auth). Schema is tiny: one row per player profile, JSON columns for realm progress and satchel contents.
-- **Test environment**: **Windows PC with a standard US English keyboard.** The plan assumes a US layout for punctuation positioning, Shift behavior, and Alt-vs-AltGr semantics. We'll test in Chrome and Edge on Windows as the primary target; other browsers/OSes get casual passes.
+- **Build mode**: parent codes, the player watches and reacts as lead playtester. Phaser 3 + TypeScript.
+- **Target platform**: The browser game lives at almanac.justindoyle.io and keeps the original GitHub Pages link working. The same adventure supports physical and on-screen keys. Desktop stores are optional.
+- **Cloud save**: progress syncs across devices and sessions via a small backend service (**Supabase** as the default — free tier covers our needs indefinitely, Postgres + auth in one). The player signs in once (Google OAuth, one click) and his save follows him to any computer or browser. `localStorage` still acts as a fast local cache and a fallback when offline; cloud is the source of truth. Backend stack: GitHub Pages (static frontend) ↔ Supabase (Postgres + Auth). Schema is tiny: one row per player profile, JSON columns for realm progress and satchel contents.
+- **Test environment**: Develop on Mac. Verify browser play with physical keys, plus the in-game typewriter at phone and tablet sizes. Check punctuation, capitals and Option on Mac. Physical devices require separate evidence.
 - **Time budget**: heavy / active project. Phase 1 in roughly a week, Phase 2 in 3–4 weeks. Scope can be richer per phase without timeline slip.
-- **Sharing intent**: might share publicly later. Asset licensing, font choices, and the homage line are handled cleanly from day one so there's no rework if it ever ships on itch.io, GitHub Pages, or eventually Steam.
+- **Sharing intent**: Browser first, with a warm anonymous family dedication. Keep play available without an account and cloud saves optional.
 - **PR workflow**: changes land via PRs against `main`.
 
 ## 1. Executive summary
@@ -36,10 +36,10 @@ That points straight at a real, unfilled market gap: a **kid-aimed, narrator-led
 This document proposes a sequel that:
 
 - Keeps Touch Type Tale's medieval-storybook tone, narrator-as-companion, mini-game variety, hand-drawn art, and "typing as control" philosophy.
-- Replaces the RTS managerial layer with a **hub + magic portals + choose-your-own-adventure** structure: Aiden's apprentice opens portals to wildly different realms, makes branching choices inside each, gathers allies and relics, and brings them home for a **final battle** to defend the kingdom.
+- Replaces the RTS managerial layer with a **hub + magic portals + choose-your-own-adventure** structure: the player's apprentice opens portals to wildly different realms, makes branching choices inside each, gathers allies and relics, and brings them home for a **final battle** to defend the kingdom.
 - Bakes a real touch-typing curriculum into the realms — each realm trains a different skill (alternation, capitals, punctuation, speed) without ever naming the skill.
-- Targets the browser (Phaser 3 + TypeScript) so it runs on whatever computer Aiden sits at, with no installs.
-- Ships in small playable milestones rather than one giant push, so Aiden sees real progress within the first week.
+- Targets the browser (Phaser 3 + TypeScript) so it runs on whatever computer the player sits at, with no installs.
+- Ships in small playable milestones rather than one giant push, so the player sees real progress within the first week.
 
 ---
 
@@ -119,7 +119,7 @@ The portals only work for a Portalwright: a scribe trained to type a realm's tru
 - **Hub: the Portal Chamber** in the royal library. A circular room with portal arches set into the walls and Wren's desk at the center. Between realms, Wren returns here to write in the Almanac, talk to the cartographer, and choose the next portal.
 - **5 portal realms**, each a distinct world (medieval-fairy-tale-shaped but visually wildly different: a winter mountain, a sunken city, a clockwork forge, a sky-island temple, a haunted forest). Each realm is ~30–45 minutes of content for a touch-typer at speed.
 - **Choose-your-own-adventure branching** inside each realm. Each realm has 2–3 decision points that fork the path — different encounters, different allies/relics earned, different glimpses of the realm's story. Realms can be replayed and play differently each time.
-- **The great battle** as the climactic chapter. The allies and relics Wren gathered across the realms appear on the battlefield. The shape of the battle — who's standing next to you, what you can call on — is determined by Aiden's choices across the playthrough. This is the realization of the CYOA replay loop: a different run produces a meaningfully different finale.
+- **The great battle** as the climactic chapter. The allies and relics Wren gathered across the realms appear on the battlefield. The shape of the battle — who's standing next to you, what you can call on — is determined by the player's choices across the playthrough. This is the realization of the CYOA replay loop: a different run produces a meaningfully different finale.
 
 ### How the typewriter works (the diegetic mechanic)
 
@@ -128,7 +128,7 @@ This is the load-bearing detail, lifted carefully from Touch Type Tale.
 - **Opening a portal**: in the hub, type the realm's name (a multi-word phrase that grows in difficulty across the campaign — e.g. "The Sunken Bell," "The Sky-Island of Lanterns"). The portal hums to life.
 - **Inside a realm**: words attach to in-world targets — creatures, doors, allies, traps. Type a word to address it. Words are generated from the curriculum, not the fiction (TTT's design), so the difficulty model is independent of the story.
 - **Battles**: typing-combat in the TTT lineage. Words float above enemies; longer or punctuated words for tougher foes; modifier-key spells (Shift / Alt / Ctrl) for special attacks. Each realm's battles have a unique twist — see the realm table below.
-- **Decision points**: a CYOA branch is presented as two or three short phrases at the bottom of the screen. Aiden types the *first letter* of the choice to commit, then types the full choice phrase to seal it. (Letter-lock from Z-Type: as soon as he commits a first letter, the other choices fade out, so the input never gets ambiguous.)
+- **Decision points**: a CYOA branch is presented as two or three short phrases at the bottom of the screen. The player types the *first letter* of the choice to commit, then types the full choice phrase to seal it. (Letter-lock from Z-Type: as soon as he commits a first letter, the other choices fade out, so the input never gets ambiguous.)
 - **The Almanac**: every realm Wren clears stamps a page. The page illustration is determined by the choices he made in that realm. By the time he reaches the final battle, the Almanac is a personalized record of the run.
 
 A warm narrator (the cartographer, in voice-over) reads the world to Wren as he types. All voices are AI-generated via ElevenLabs; we lock the narrator's voice in Phase 1 and reuse it through Phase 4, so the cartographer stays recognizable across the whole story.
@@ -143,9 +143,9 @@ A side-scrolling, hand-drawn adventure with a hub-and-spokes map (think Mario Wo
 
 ### Realms & curriculum, hidden in fiction
 
-Each realm pulls double duty: a self-contained CYOA episode *and* a focused chunk of typing curriculum. Aiden never sees the curriculum framing — the narrator and the realm names do all the framing work. He just plays the realm; the typing skill it trains is what the realm happens to require.
+Each realm pulls double duty: a self-contained CYOA episode *and* a focused chunk of typing curriculum. The player never sees the curriculum framing — the narrator and the realm names do all the framing work. He just plays the realm; the typing skill it trains is what the realm happens to require.
 
-**The gameplay is the same across every realm.** Wren walks, addresses targets, fights enemies, casts spells, and chooses paths using the same core verbs throughout. What changes between realms is the **setting, the enemies, the encounters, the bosses, and the narrative beats** — not the game mechanics. The Winter Mountain feels different from the Sunken Bell because the world looks and sounds different and the enemies behave differently, not because Aiden has to learn a new control scheme.
+**The gameplay is the same across every realm.** Wren walks, addresses targets, fights enemies, casts spells, and chooses paths using the same core verbs throughout. What changes between realms is the **setting, the enemies, the encounters, the bosses, and the narrative beats** — not the game mechanics. The Winter Mountain feels different from the Sunken Bell because the world looks and sounds different and the enemies behave differently, not because the player has to learn a new control scheme.
 
 Realms can be played in different orders after the first (the hub gradually unlocks more portal arches), which is part of the replay loop. The order in the table below is the **recommended first run**.
 
@@ -157,27 +157,27 @@ Realms can be played in different orders after the first (the hub gradually unlo
 | 3 | **The Clockwork Forge** | Shift / capitals + modifier-key spells | A subterranean foundry full of clockwork golems. The boss responds to commands — Capitalized words order the golems, lowercase moves them. Direct lift of TTT's case-sensitivity verb. | Repair the forge for the smith, or steal the master-key for the rebels. |
 | 4 | **The Sky-Island of Lanterns** | Longer words, dictionary expansion, full phrases | A floating temple lit by paper lanterns. Encounters feature longer phrases inscribed on lanterns and scrolls; the boss is a riddling scholar-spirit. | Light the great beacon, or rescue the island's last scholar. |
 | 5 | **The Haunted Wood** | Punctuation `. , ? ! ; :` + speed under pressure | A misty wood where ghosts approach from every direction. Punctuation marks function as warding glyphs against them. | Bargain with the ghost-king, or burn the cursed grove. |
-| 6 | **The Great Battle of Holdfast** | Everything | Holdfast's walls and great hall. A three-phase finale: skirmish, boss duel with the Quiet Lord, and a final-phrase climax where Aiden types a long sentence to seal him. | The composition of his army, the boss's weaknesses, and the available final-phrase choices are all determined by his earlier realm choices. |
+| 6 | **The Great Battle of Holdfast** | Everything | Holdfast's walls and great hall. A three-phase finale: skirmish, boss duel with the Quiet Lord, and a final-phrase climax where the player types a long sentence to seal him. | The composition of his army, the boss's weaknesses, and the available final-phrase choices are all determined by his earlier realm choices. |
 
 ### How the CYOA branching works
 
-- **2–3 decision points per realm.** Each is a fork in the path, not a paragraph of dialogue. Aiden types to commit; the narrator reads the consequence aloud.
+- **2–3 decision points per realm.** Each is a fork in the path, not a paragraph of dialogue. The player types to commit; the narrator reads the consequence aloud.
 - **Branches diverge briefly, then reconverge** at a realm-end scene. This keeps the content tractable (a realm has ~1.5x the assets of a linear realm, not 4x) while feeling meaningfully different.
 - **Each branch leaves a different stamp on the Almanac page** and a different ally or relic in Wren's satchel. The relics aren't power-ups in the RPG sense — they're flavor that pays off in the final battle.
-- **The Quiet Lord's final form changes** depending on which realms Aiden completed and how. A different run produces a different final phrase to type.
+- **The Quiet Lord's final form changes** depending on which realms the player completed and how. A different run produces a different final phrase to type.
 
 ### Curriculum mechanics (under the hood)
 
-A realm advances when its focus skill is comfortable, not when Aiden passes a test. The per-letter error tracker is repurposed from "which letter is new" to "which letter slows him down" — those letters get seeded into the next realm's word bank silently. The narrator handles framing for any slowdowns: *"Hmm — the letter K still wants a longer pause. Let's give it one."* Aiden never sees a fail screen.
+A realm advances when its focus skill is comfortable, not when the player passes a test. The per-letter error tracker is repurposed from "which letter is new" to "which letter slows him down" — those letters get seeded into the next realm's word bank silently. The narrator handles framing for any slowdowns: *"Hmm — the letter K still wants a longer pause. Let's give it one."* the player never sees a fail screen.
 
 ### Core verbs
 
 Four verbs, all typing-driven, all directly echoing Touch Type Tale's design:
 
-1. **Address an in-world target.** A creature, ally, door, lantern, or trap has a short word floating above it. Type the word to act on it. The word is generated from the curriculum, not from the fiction — a sleepy fox might have the word `fad` over it because the curriculum wants Aiden to practice `f`, `a`, `d`. The narrator never reads the word verbatim; he reads the *action* ("Oh, the fox is yawning — go say hello!").
+1. **Address an in-world target.** A creature, ally, door, lantern, or trap has a short word floating above it. Type the word to act on it. The word is generated from the curriculum, not from the fiction — a sleepy fox might have the word `fad` over it because the curriculum wants the player to practice `f`, `a`, `d`. The narrator never reads the word verbatim; he reads the *action* ("Oh, the fox is yawning — go say hello!").
 2. **Battle.** Words float above enemies; longer/punctuated words for tougher foes. Z-Type's first-letter-lock means typing the first letter claims an enemy and visually deprioritizes the rest. Each realm puts a different spin on combat (rhythm in the Sunken Bell, bullet-hell in the Haunted Wood, command-and-control in the Clockwork Forge).
 3. **Choose a path** at a CYOA fork. Two or three short phrases appear; type the first letter to lock the choice, then complete the phrase. The narrator reads the consequence aloud.
-4. **Cast a spell.** Hold a modifier key (Shift for "big," Alt for "wild," Ctrl for "true") while typing a word for a stronger or special effect. Direct lift from TTT's modifier-as-magic design. Introduced gradually in the Clockwork Forge; never required until Aiden is comfortable.
+4. **Cast a spell.** Hold a modifier key (Shift for "big," Alt for "wild," Ctrl for "true") while typing a word for a stronger or special effect. Direct lift from TTT's modifier-as-magic design. Introduced gradually in the Clockwork Forge; never required until the player is comfortable.
 
 ### Reward loops
 
@@ -203,7 +203,7 @@ This isn't headline-feature-zero — Phase 2 of the roadmap stays single-player 
 
 ### Tone & art
 
-- **Narrator**: warm, slightly dry, willing to be a goose. Read aloud to children for a living, if possible. The narrator should react to *what Aiden does*, not just hand out approvals — surprised, delighted, occasionally bemused.
+- **Narrator**: warm, slightly dry, willing to be a goose. Read aloud to children for a living, if possible. The narrator should react to *what the player does*, not just hand out approvals — surprised, delighted, occasionally bemused.
 - **Art**: anchored to **Touch Type Tale's look** — hand-drawn, painterly, fairy-tale-storybook with strong silhouettes and low-clutter maps (Wren and his satchel always readable). Same family as Hilda, Over the Garden Wall, and the recent picture-book-illustrator-in-games tradition, but the immediate reference point is TTT itself. Avoid bright primary "Fisher-Price" palettes, mascot grins, thumbs-ups. All assets must be CC0, commissioned, or original — no direct copying of TTT's art.
 - **Music**: small-ensemble — strings, piano, recorder, harp. Quiet enough that the narrator and the typewriter sounds carry.
 - **Sound design**: the typewriter clack is the most important asset; it should be mechanical, warm, and physically satisfying. Layered with a chime on word completion and a longer flourish on Almanac unlock.
@@ -232,7 +232,7 @@ After §5's design vision, a focused design pass with the parent settled the can
   - Girl Wren → **older brother Magnus**. Latin/Old Norse for "great" — the protective elder. Half-amused, half-worried.
 - **Runa** (royal cartographer, mentor, narrator). Old Norse for "rune" or "secret lore." Deep blue coat over scribe's robes, brass astrolabe at belt, ink-stained fingertips, a rune burned into the back of her left hand (royal cartographer's mark). Half-blind in one eye from a lifetime of candlelight reading. Warm but dry. Her voice carries through every realm via the Almanac's magecraft — she is not present in body, but always present in narration.
 - **The Quiet Lord** (antagonist). Heavily armored in dark metal. Big. Faceless. A slit of cold blue light where the eyes should be. Never voiced or shown in full until the finale. Speaks throughout the campaign as scratched-out text on screen and as fragments whispered through his minions across the realms. His only audible word is **`Again.`**, voiced as a whisper at the moment he is sealed — the period clicks audibly into place. (If Wren fails, he still whispers `Again.`; Runa's voice closes the game with "we begin again, then." A loss is its own ending, not a game over.)
-- **Bjarn** (the brass typewriter, working name). A named artifact. The first thing Wren types in the opening scene is its name. *The typewriter's name is open to renaming by Aiden.*
+- **Bjarn** (the brass typewriter, working name). A named artifact. The first thing Wren types in the opening scene is its name. *The typewriter's name is open to renaming by the player.*
 
 ### 5.5.2 — The opening scene
 
@@ -562,13 +562,13 @@ If Wren fails (runs out of attempts) → the Lord still whispers `Again.`, but R
 
 ### 5.5.12 — Naming and visual references still open
 
-These are flagged for the next design pass with Aiden:
+These are flagged for the next design pass with the player:
 
-- **Bjarn the typewriter** — confirm the name, or pick another. *(Open to Aiden.)*
+- **Bjarn the typewriter** — confirm the name, or pick another. *(Open to the player.)*
 - **Wren's visual** — the parent will provide photos of his two children as reference for the character art. The boy reference and the girl reference become Wren and the sibling depending on player choice.
 - **Runa's specific voice (ElevenLabs ID)** — to be chosen when narration is generated. Lock the voice before any realm goes into Phase 1 narrator-audio production so she's recognizable across the whole campaign.
 - **Quiet Lord's voiced `Again.`** — single line, ElevenLabs, low and metallic; lock in alongside Runa.
-- **The five companion names** — Snow-fox, Glass-fish, Brass songbird, Lantern-moth, Wisp-cat are descriptive working titles. Aiden can name each one when he tames it in-game (carried over to the Almanac and the finale's narration).
+- **The five companion names** — Snow-fox, Glass-fish, Brass songbird, Lantern-moth, Wisp-cat are descriptive working titles. The player can name each one when he tames it in-game (carried over to the Almanac and the finale's narration).
 
 ---
 
@@ -610,7 +610,7 @@ This is mostly DX setup. It exists so the kid sees the loop close.
 
 ### Phase 1 — The Portal Chamber + a tutorial realm (~1 week at heavy pace)
 
-The hub + the very first realm, end-to-end. The Portal Chamber loads as Aiden's home base. The cartographer's voice introduces him to the typewriter. He types the typewriter's name to wake it, then types the name of the first available portal — **The Winter Mountain** — and steps through.
+The hub + the very first realm, end-to-end. The Portal Chamber loads as the player's home base. The cartographer's voice introduces him to the typewriter. He types the typewriter's name to wake it, then types the name of the first available portal — **The Winter Mountain** — and steps through.
 
 The Winter Mountain in Phase 1 is a short, mostly-linear realm with **one CYOA branch** and **one battle encounter** (a small wolf pack). The branch is "save the trapped huntress, or follow the firefly trail" — two short paths that reconverge at the realm-end scene. Either way Wren returns to the Portal Chamber, the realm is stamped into the Almanac, and the narrator teases the next portal.
 
@@ -631,7 +631,7 @@ What's deliberately *not* in Phase 1:
 - The final battle.
 - Family co-op.
 
-End of Phase 1, Aiden has a thing he can show his friends. The narrator says his name. He's run his first portal, made his first choice, and the Almanac has its first stamp. Every subsequent realm reuses this Phase 1 scaffolding.
+End of Phase 1, the player has a thing he can show his friends. The narrator says his name. He's run his first portal, made his first choice, and the Almanac has its first stamp. Every subsequent realm reuses this Phase 1 scaffolding.
 
 ### Phase 2 — The Sunken Bell + the Clockwork Forge (~3–4 weeks at heavy pace)
 
@@ -643,7 +643,7 @@ What ships:
 - **Realm-selection UI** on the Portal Chamber's portal arches: the second arch lights up when the Winter Mountain is cleared; the third lights up after the Sunken Bell.
 - **Allies and relics**: the satchel system. Each branch awards a different ally or relic. They appear cosmetically in the hub and will pay off in Phase 4's final battle.
 - **The narrator script** for both realms (5–10 min of audio per realm).
-- **A "replay realm" option** from the hub — Aiden can re-enter any cleared realm to take the other branch.
+- **A "replay realm" option** from the hub — the player can re-enter any cleared realm to take the other branch.
 
 End of Phase 2, the project is shareable as a small but real game with three realms and meaningful replay value. Standalone milestone.
 
@@ -664,16 +664,16 @@ End of Phase 3, five realms are playable, the Almanac is filling up with stamps,
 The climax. This is the realization of the CYOA replay loop: a different run produces a meaningfully different finale.
 
 What ships:
-- **A three-phase final battle**: (1) a defensive skirmish on the kingdom's walls; (2) a boss duel with the Quiet Lord, whose form is shaped by which realms Aiden completed; (3) a final-phrase climax where Aiden types a long sentence to seal the Quiet Lord — the available phrases depend on the allies in his satchel.
+- **A three-phase final battle**: (1) a defensive skirmish on the kingdom's walls; (2) a boss duel with the Quiet Lord, whose form is shaped by which realms the player completed; (3) a final-phrase climax where the player types a long sentence to seal the Quiet Lord — the available phrases depend on the allies in his satchel.
 - **The allies show up**: the merfolk king (if freed) sends a wave of reinforcements, the smith (if helped) forges a new typewriter ribbon, etc. Each is a short animated cameo + a mechanical effect.
-- **End credits** with Aiden named as co-designer and lead playtester.
+- **End credits** with a warm dedication to the child who helped imagine this world.
 - **A "New Game+" option** that preserves nothing but lets him replay with full knowledge of the branches.
 
 After Phase 4, the game stands on its own as a complete experience.
 
 ### Phase 5 — Polish, family co-op, publish (optional)
 
-Only if Phases 1–4 stuck and Aiden still cares:
+Only if Phases 1–4 stuck and the player still cares:
 
 - **Asymmetric family co-op mode**: two profile slots, parent gets harder words, kid gets curriculum-tuned words, shared realm clears. Easy to add now that the realm engine is stable.
 - **A trailer** (60 seconds, narrator voiceover, realm montage, the final battle teased).
@@ -706,9 +706,9 @@ If the project ever grows past this, replacing recorded narration with a hired v
 All directional decisions are locked (see §0). All story canon is locked (see §5.5). The remaining open items are production-side and naming, and none of them block the current Phase 1/2 build:
 
 1. **ElevenLabs voice IDs**. Lock specific voices for **Runa** (narrator across all realms) and **the Quiet Lord** (single voiced word `Again.`) before any realm enters narrator-audio production. Both voices reused unchanged through Phase 4.
-2. **Bjarn the typewriter — confirm or rename**. Aiden's call.
+2. **Bjarn the typewriter — confirm or rename**. The player's call.
 3. **Wren's visual**. Parent will supply photos of his children as reference for the character art (boy and girl reference, mapped to Wren and the sibling depending on player choice).
-4. **Companion names**. Snow-fox / Glass-fish / Brass songbird / Lantern-moth / Wisp-cat are working titles. Aiden names each in-game when tamed; the name carries to the Almanac and the finale's narration.
+4. **Companion names**. Snow-fox / Glass-fish / Brass songbird / Lantern-moth / Wisp-cat are working titles. The player names each in-game when tamed; the name carries to the Almanac and the finale's narration.
 5. **The Herald (optional)**. The recurring armored figure that turns out to be the Quiet Lord. Cut from v1 to avoid over-explaining; revisit during Phase 4 if the scratched-word mechanic alone reads as too quiet.
 
 Phase 0 / Phase 1 are already live (combat stakes, escalating waves, adaptive word-bank, pack-leader boss). Phase 2's first realm (Sunken Bell) is fully specced in §5.5.7 and ready to enter build.

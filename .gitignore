@@ -9,3 +9,5 @@ artifacts
 *.log
 .vite
 .claude/
+.wrangler/
+web-dist/

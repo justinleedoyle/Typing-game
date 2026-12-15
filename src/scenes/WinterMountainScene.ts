@@ -41,6 +41,8 @@ import {
   candleAfterHit,
   CANDLE_RESET_FLOOR,
   circlerY,
+  foxCanReturn,
+  winterAftermathHint,
 } from "../game/winterMechanics";
 import { MovingWordEnemy } from "../game/movingWordEnemy";
 import {
@@ -783,8 +785,8 @@ export class WinterMountainScene extends Phaser.Scene {
   private resumeBoss(): void {
     this.waveIndex = 2;
     this.checkpoint("boss");
-    this.narration.say("winter_boss_rise");
-    this.band.setObjective("Boss · Type the Old One, STIRRING. Capitals and punctuation matter; Shift here is typing, not a spell.");
+    this.setNarrator("The pack falls silent. Beyond the blowing snow, an old wolf lifts his head.");
+    this.band.setObjective("Watch for his name when the snow clears.");
     this.readThen(() => {
       this.waveActive = true;
       this.spawnBoss(0);
@@ -2403,13 +2405,13 @@ export class WinterMountainScene extends Phaser.Scene {
     if (!fox?.scene) return;
     this.band.setObjective("Reassure her or move on.");
     const wordY = Math.max(590, this.narration.bottom() + 84);
-    this.registerActiveTarget(this.makeFoxWord({
+    this.registerActiveTarget(this.foxLeaveTarget(nextWave, generation, 500, wordY), this.makeFoxWord({
       scene: this, word: "i mean no harm", x: fox.x, y: wordY, frame: "banner", fontSize: 32, burstColor: null,
       ...this.choiceCallbacks(
         () => { if (generation === this.foxCareGeneration) this.commitFoxAnswer(true); },
         () => { if (generation === this.foxCareGeneration && this.foxDecided) this.showFoxAnswer(nextWave); },
       ),
-    }, true), this.foxLeaveTarget(nextWave, generation, 500, wordY));
+    }, true));
   }
 
   /** The final character commits the answer before its visual exit. */
@@ -3006,7 +3008,9 @@ export class WinterMountainScene extends Phaser.Scene {
       : route === "crossing" ? "The mountain has settled. The pine is still braced where you left it. Type cross to use the way you prepared."
         : action === "step" ? "Snow has filled your footprints. Type step to find firm ground along the bank."
           : "The low bough still reaches across the bank. Type duck to pass beneath it and rejoin the homeward trail.");
-    this.band.setObjective(phase === "prepare" ? "Prepare the crossing · Seat, then brace. No timer is running." : "No timer on the way home.");
+    this.band.setObjective(phase === "prepare"
+      ? action === "seat" ? "Slide the pine into place. Take your time." : "Brace the pine for the way home."
+      : "No timer on the way home.");
     const target = this.makeWinterForkWord(stage.subject(action), {
       scene: this, word: action, x: action === "step" || action === "duck" ? 1490 : 980,
       y: Math.max(460, this.narration.bottom() + 90), frame: "banner", fontSize: 38, burstColor: null,
@@ -3230,7 +3234,7 @@ export class WinterMountainScene extends Phaser.Scene {
     if (this.fork2Choice) { this.startAftermathPassage(this.fork2Choice); return; }
     this.checkpoint("fork2");
     this.narration.say("winter_fork2_intro");
-    this.band.setObjective("A cairn may earn the fox’s trust. The pelt shields you from the cold in the final battle.");
+    this.band.setObjective(winterAftermathHint(this.foxSpared, this.fork1Choice));
     const cairn = this.showCairnCue();
     const pelt = this.showPeltCue();
 
@@ -3385,7 +3389,7 @@ export class WinterMountainScene extends Phaser.Scene {
     const condFox      = this.foxSpared;
     const condHuntress = this.fork1Choice === "huntress";
     const condBury     = this.fork2Choice === "bury";
-    const foxEarned    = condFox && condHuntress && condBury;
+    const foxEarned    = foxCanReturn(this.foxSpared, this.fork1Choice) && condBury;
 
     if (this.fork2Choice === "pelt") this.receivePeltVisual();
 

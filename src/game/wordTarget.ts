@@ -498,12 +498,15 @@ export class TextWordTarget implements WordTarget {
     const durationMs = opts.durationMs ?? 220;
     const offsetY = opts.offsetY ?? 12;
     const baseY = this.container.y;
-    this.container.setAlpha(0);
+    // Playable prompts (no staged delay) are visible to both the canvas
+    // and the touch readout on their very first frame. Preserve hidden
+    // clues and the deliberate staggering of room/menu labels.
+    this.container.setAlpha(delayMs || this.hidden ? 0 : this.restingAlpha() * 0.82);
     this.container.setY(baseY + offsetY);
     this.container.setScale(0.98);
 
     this.opts.scene.time.delayedCall(delayMs, () => {
-      if (!this.container.scene) return;
+      if (!this.container.scene || this.complete) return;
       this.opts.scene.tweens.add({
         targets: this.container,
         alpha: this.hidden ? 0 : this.restingAlpha(),

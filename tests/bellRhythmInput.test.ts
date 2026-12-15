@@ -261,3 +261,16 @@ await suite("Bell Warden layout: compound rows stay readable at the recess and n
     }
   }
 });
+
+await suite("Bell rhythm: no breath penalty during a rest or the last word’s departure", () => {
+  for (const phase of ["on", "off"]) {
+    const fight = encounter(["a"], false, phase);
+    const start = phase === "on" ? 0 : 1000;
+    fight.type("a", 1000 - start);
+    assertEqual(fight.stumbles, [false], "a live word still demands its start beat");
+    fight.type("a", start);
+    assertEqual(fight.targets[0].completions, 1, "the real beat completes the word");
+    fight.type("x", 1000 - start);
+    assertEqual(fight.stumbles, [false], "an offbeat idle key after completion cannot cost another breath");
+  }
+});

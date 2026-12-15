@@ -172,6 +172,7 @@ await suite("Wood choices: actual fork entries leave the new world art and Ghost
   const king = fixture();
   king.scene.ghostKingBody = { scene: true, x: 1400, y: 604 };
   king.scene.startFork2();
+  assertEqual(king.targets.map(t => t.word), ["light the grove", "speak your true name"], "the hand-held reading strip follows the painting from left to right");
   const fireChoice = king.targets.find(target => target.word === "light the grove");
   assertEqual([fireChoice.x, fireChoice.y], [520, 500], "the unchanged fire choice sits in clear left space instead of across the King's torso");
   const halfLargePlateWidth = fireChoice.word.length * 20 / 2 + 26;
@@ -289,7 +290,7 @@ await suite("Wood flute handoff: early Continue and typing cannot enter the miss
   assertEqual([menu, reading, prevented], [5, 4, 4], "Ctrl and Meta shortcuts are not consumed or forwarded");
   f.scene.clearWoodForkCues();
   let forwarded = "";
-  f.scene.typingInput = { handleChar(value: string) { forwarded += value; } };
+  f.scene.typingInput = { hasLiveTarget: () => true, handleChar(value: string) { forwarded += value; } };
   f.scene.onKeyDown(key("a"));
   assertEqual(forwarded, "a", "normal typing resumes after cancelled handoff cleanup");
 });
@@ -320,7 +321,7 @@ await suite("Wood flute completion: the final native letter protects both the ta
       }
       return false;
     } };
-    f.scene.typingInput = { handleChar(value: string) { forwarded += value; } };
+    f.scene.typingInput = { hasLiveTarget: () => true, handleChar(value: string) { forwarded += value; } };
     const key = (value: string) => ({ key: value, ctrlKey: false, metaKey: false, preventDefault() { prevented += 1; } });
     take.onAdvance(take.word.length, take.word.length);
     assert(f.scene.fluteHandoffPending && !f.gate(), "the final letter locks input before the target's delayed completion callback");

@@ -105,7 +105,7 @@ export class TypingInputController {
 
   constructor(private readonly store?: SaveStore) {}
 
-  /** Rolling Heart/Soul telemetry, ticked on every keystroke regardless of
+  /** Rolling Heart/Soul telemetry, ticked on every playable keystroke regardless of
    *  scene-level hooks. Scenes read this each frame to drive the HUD. */
   getStats(): SessionStats {
     return this.stats;
@@ -114,7 +114,7 @@ export class TypingInputController {
   /** Wire per-keystroke feedback hooks.
    *  - `onCorrect` fires for every keystroke that lands a matching character
    *    (mid-claim or pre-claim narrowing).
-   *  - `onMiss` fires for every keystroke that does not.
+   *  - `onMiss` fires for every incorrect keystroke while a word is live.
    *  - `onClaim` fires once when the prefix uniquely identifies a target and
    *    the controller locks onto it. Use for the "lock-on" sting. */
   setKeystrokeHooks(hooks: {
@@ -154,6 +154,12 @@ export class TypingInputController {
     this.typingBuffer = "";
     this.rawTypingBuffer = "";
     this.stats.reset();
+  }
+
+  /** A gap between words is not a typing attempt. Completed words may still
+   * be visible during their exit animation, but cannot receive input. */
+  hasLiveTarget(): boolean {
+    return this.targets.some((target) => !target.isComplete());
   }
 
   /** True when a target is currently claimed (prefix matched, mid-word). */
@@ -284,7 +290,7 @@ export class TypingInputController {
     }
 
     const ch = normalize(char);
-    if (!ch) return false;
+    if (!ch || !this.hasLiveTarget()) return false;
 
     // ── Mid-claim: validate against the claimed target ───────────────────────
     if (this.claimed) {

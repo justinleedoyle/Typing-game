@@ -300,3 +300,23 @@ await suite("A scroll pardon survives the real Purist release rule for precisely
   type(input, "x");
   assertEqual([target.remaining(), input.hasClaim()], ["ever", false], "second miss resets and releases normally");
 });
+
+await suite("typing input: transitions never score an idle keystroke or steal a future prefix", () => {
+  const { keys, store } = recordingStore();
+  const input = new TypingInputController(store);
+  let misses = 0;
+  input.setKeystrokeHooks({ onMiss: () => misses++ });
+  const first = new Target("h");
+  input.register(first);
+  type(input, "h");
+  const heart = input.getStats().getHeart();
+  assert(!input.hasLiveTarget() && !input.handleChar("x"), "a word exit has no key owner");
+  input.register(first);
+  assert(!input.hasLiveTarget() && !input.handleChar(" "), "a completed target cannot re-open the play window");
+  assertEqual([input.getStats().getHeart(), misses, keys.length], [heart, 0, 1], "idle keys leave Heart, feedback and practice history alone");
+  input.register(new Target("hill"));
+  input.handleChar("x");
+  assertEqual([misses, keys.at(-1)], [1, { key: "x", hit: false }], "the next live word still scores a genuine mistake");
+  type(input, "hill");
+  assert(!input.hasLiveTarget(), "the next word took precisely its own letters");
+});

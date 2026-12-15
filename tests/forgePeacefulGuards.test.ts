@@ -151,7 +151,18 @@ await suite("Forge Gregor lesson: both native static commands stay outside Wren'
   f.scene.gregorTutorialMove();
   f.scene.gregorTutorialCommand(golem);
   assertEqual(targets.map(target => target.word), ["turn", "TURN"], "both original native commands remain unchanged");
-  assertEqual(targets.map(target => target.caseSensitive ?? false), [false, true], "the capital lesson still requires Shift");
+  assertEqual(targets.map(target => target.caseSensitive ?? false), [false, true], "the capital lesson still requires uppercase");
+  const lore = { satchel: [], realms: {} as Record<string, any> };
+  let answers = 0;
+  Object.assign(f.scene, {
+    store: { update(change: (s: typeof lore) => void) { change(lore); } },
+    golemCommandFlash() {}, showTutorialCommandAnswer() { answers++; },
+  });
+  // Physical Caps Lock yields capitals with shiftKey=false. It takes the
+  // ordinary completion path, not a spell-specific one.
+  targets[1].onComplete();
+  assertEqual([answers, targets.length], [1, 2], "capitalized TURN always advances rather than replaying the same lesson");
+  assertEqual(lore.realms["clockwork-forge"].choices["almanacLore-golem-keepers-code"], "learned", "both keyboards earn the same lore");
   const wrenX = f.scene.catwalkWrenX(2);
   for (const target of targets) {
     assertEqual([target.x, target.y], [1530, 300], "both static words use the existing outer lane at their original height");

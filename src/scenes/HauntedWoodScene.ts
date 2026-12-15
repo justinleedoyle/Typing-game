@@ -122,7 +122,7 @@ const WOOD_BRANCH_WORD_Y = 500;
 const WOOD_SEAL_OPENING = ["we", "are", "remembered.", "we", "are", "quiet."];
 const WOOD_SEAL_ANSWER = ["but", "we", "are", "not", "silent."];
 const GHOST_KNOCKBACK_PAUSE_MS = 1800;
-const WARD_INPUT_HINT = "At · use the approach mark: above . / below ! / left , / right ?; type the other letters.";
+const WARD_INPUT_HINT = "At the dot, use the spirit’s mark.  ↑ .     ↓ !     ← ,     → ?";
 
 // Ghost advance durations (ms). Words with punctuation chars are faster.
 const GHOST_ADVANCE_SLOW = 18000;
@@ -211,7 +211,6 @@ export class HauntedWoodScene extends Phaser.Scene {
   private wardPracticeActive = false;
   private wardPracticeBody: Phaser.GameObjects.Container | null = null;
   private wardPracticeTarget: TextWordTarget | null = null;
-  private wardPracticeGeneration = 0;
   private shrineFigure: Phaser.GameObjects.Container | null = null;
   private offeringCue: Phaser.GameObjects.Container | null = null;
   private boneFluteCue: Phaser.GameObjects.Container | null = null;
@@ -242,6 +241,9 @@ export class HauntedWoodScene extends Phaser.Scene {
 
   playReadout(): PlayReadout {
     const display = chapterReadout(this.typingInput, this.narration, this.reading, this.band);
+    if (display.words?.some(word => word.direction) && display.task === WARD_INPUT_HINT) {
+      display.task = "Use the arrow’s mark at the dot.";
+    }
     if (this.mistBlinding && this.ghosts.some(ghost => ghost.target && !ghost.isDefeated())) display.status = "Mist";
     display.large = this.store.get().textScale === "large";
     return display;
@@ -276,7 +278,6 @@ export class HauntedWoodScene extends Phaser.Scene {
     this.wardPracticeActive = false;
     this.wardPracticeBody = null;
     this.wardPracticeTarget = null;
-    this.wardPracticeGeneration += 1;
     this.shrineFigure = null;
     this.offeringCue = null;
     this.boneFluteCue = null;
@@ -1509,43 +1510,40 @@ export class HauntedWoodScene extends Phaser.Scene {
     }
     const word = woodWardWord("howl", direction);
     const article = teaching.name === "exclamation mark" ? "an" : "a";
-    this.setNarrator(`A spirit comes from ${teaching.side}. Put ${article} ${teaching.name} (${teaching.mark}) in its hidden dot: ${word}. This spirit will wait.`);
-    this.band.setObjective(`Practice ${index + 1}/4: type ${word}. No deadline; a wrong key simply waits.`);
+    this.setNarrator(`A spirit comes from ${teaching.side}. Put ${article} ${teaching.name} (${teaching.mark}) at the dot. This spirit will wait.`);
+    this.band.setObjective(`Practice ${index + 1}/4 · Type “${word}”`);
     const position = this.spawnPositionFor(direction, 0);
     const body = this.add.container(position.startX, position.startY).setAlpha(0.6);
     this.drawGhostInto(body, true);
     this.wardPracticeBody = body;
-    const generation = this.wardPracticeGeneration;
+    // The first letter is fair as soon as Runa shows the example.
+    // Only the spirit travels. Its word already waits at the landing point.
     this.tweens.add({
       targets: body, x: position.restX, y: position.restY,
       duration: reducedMotion(this) ? 0 : 900, ease: "Sine.easeOut",
+    });
+    const target = this.makeWord({
+      scene: this, word, x: position.restX,
+      y: Math.max(this.narration.bottom() + 48, position.restY - 92),
+      fontSize: 38, maskMarks: true, direction,
       onComplete: () => {
-        if (!this.wardPracticeActive || this.wardPracticeGeneration !== generation || this.wardPracticeBody !== body) return;
-        const target = this.makeWord({
-          scene: this, word, x: position.restX,
-          y: Math.max(this.narration.bottom() + 48, position.restY - 92),
-          fontSize: 38, maskMarks: true, direction,
-          onComplete: () => {
-            if (!this.wardPracticeActive || this.wardPracticeTarget !== target) return;
-            this.clearWardPracticeVisual();
-            playChime();
-            this.checkpoint("ward", { index, response: true });
-            this.setNarrator(`The ${teaching.name} wards the spirit from ${teaching.side}. It fades back into the trees.`);
-            this.band.setObjective(index === directions.length - 1
-              ? "All four marks practiced. Press Enter or Space to meet the crossroads spirits."
-              : "Mark practiced. Press Enter or Space for the next direction.");
-            this.readThen(() => index === directions.length - 1
-              ? this.finishWardPractice() : this.startWardPractice(index + 1));
-          },
-        });
-        this.wardPracticeTarget = target;
-        this.registerActiveTarget(target);
+        if (!this.wardPracticeActive || this.wardPracticeTarget !== target) return;
+        this.clearWardPracticeVisual();
+        playChime();
+        this.checkpoint("ward", { index, response: true });
+        this.setNarrator(`The ${teaching.name} wards the spirit from ${teaching.side}. It fades back into the trees.`);
+        this.band.setObjective(index === directions.length - 1
+          ? "All four marks practiced. Press Enter or Space to meet the crossroads spirits."
+          : "Mark practiced. Press Enter or Space for the next direction.");
+        this.readThen(() => index === directions.length - 1
+          ? this.finishWardPractice() : this.startWardPractice(index + 1));
       },
     });
+    this.wardPracticeTarget = target;
+    this.registerActiveTarget(target);
   }
 
   private clearWardPracticeVisual(): void {
-    this.wardPracticeGeneration += 1;
     if (this.wardPracticeTarget) {
       const target = this.wardPracticeTarget;
       this.typingInput.unregister(target);
@@ -1918,10 +1916,10 @@ export class HauntedWoodScene extends Phaser.Scene {
   private startFork2(): void {
     this.checkpoint("fork2");
     this.setNarrator(
-      "The Ghost-King guards these lost spirits. Ask him to remember who he is, or light his grove; fire will wake its restless dead.",
+      "The Ghost-King guards these lost spirits. Light the grove to wake the restless dead, or ask the King to speak his true name.",
     );
     this.attendGhostKing();
-    this.band.setObjective("Choose a bargain or light the grove.");
+    this.band.setObjective("Light the grove or call to the Ghost-King.");
     this.showFork2Cues();
     if (this.fork2Choice === "bargain") { this.startFork2Bargain(); return; }
     if (this.fork2Choice === "force") { this.startFork2Force(); return; }
@@ -1960,7 +1958,8 @@ export class HauntedWoodScene extends Phaser.Scene {
         this.startFork2Force();
       },
     }, -58);
-    this.registerActiveTarget(bargainTarget, forceTarget);
+    // Keep the reading strip in the same left-to-right order as the grove and the King.
+    this.registerActiveTarget(forceTarget, bargainTarget);
   }
 
   // ─── Fork 2A — Bargain ────────────────────────────────────────────────────
@@ -2941,9 +2940,10 @@ export class HauntedWoodScene extends Phaser.Scene {
       event.preventDefault();
       return;
     }
+    if (event.key.length === 1 && !this.typingInput.hasLiveTarget()) return;
     if (this.wardPracticeActive && event.key.length === 1 &&
       event.key.toLowerCase() !== this.wardPracticeTarget?.remaining()[0]) {
-      this.band.setObjective("Practice: use the shown direction's mark at the dot. The spirit will wait.");
+      this.band.setObjective("Use the arrow’s mark at the dot. Try again.");
       return;
     }
     if (event.key.length === 1 || event.key === " ") {
@@ -3606,7 +3606,7 @@ export class HauntedWoodScene extends Phaser.Scene {
   private liveGhostThreats(): OneShotThreat<MovingWordEnemy>[] {
     const threats: OneShotThreat<MovingWordEnemy>[] = [];
     for (const g of this.ghosts) {
-      if (g.isDefeated() || g.isFrozen() || !g.target) continue;
+      if (g.isDefeated() || g.isFrozen() || !g.target || g.target.isComplete()) continue;
       threats.push({
         enemy: g,
         progress: g.advanceProgress(),

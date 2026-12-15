@@ -105,7 +105,7 @@ function fixture(reduced = false) {
     clearBossWordAnchors: noop, clearOlinWordAnchors: noop, clearGlassFishWordAnchors: noop,
     clearForkChoiceWordAnchors: noop, clearDescentLanternWordAnchors: noop,
     clearRhythmPractice: noop, dismissRevisitMemoryCue: noop,
-    typingInput: { reset: noop, unregister: noop, handleChar: (key: string) => typed.push(key) }, beatClock: { stop: noop },
+    typingInput: { reset: noop, unregister: noop, hasLiveTarget: () => true, handleChar: (key: string) => typed.push(key) }, beatClock: { stop: noop },
     input: { keyboard: { off: noop } },
     bellPassageWordPosition: () => ({ x: 1100, y: 520 }),
     makeAurlandWord(options: any) { options.destroy = noop; targets.push(options); return options; },

@@ -2,6 +2,18 @@
 // weave path. Kept Phaser-free so they're unit-testable (the real-time scene
 // can't be automated — hidden-tab rAF freeze).
 
+/** The wounded fox needs both Wren's reassurance and Sigrid's trail.
+ * A cairn can bring her back only along that route. */
+export function foxCanReturn(spared: boolean, trail: string | null | undefined): boolean {
+  return spared && trail === "huntress";
+}
+
+export function winterAftermathHint(spared: boolean, trail: string | null): string {
+  const cairn = foxCanReturn(spared, trail) ? "The fox may return to a cairn."
+    : "A cairn gives a token that forgives a slip in Sunken Bell.";
+  return cairn + " The pelt blocks the cold in the final battle.";
+}
+
 // ─── Candle economy ──────────────────────────────────────────────────────────
 //
 // Candles are a PERSISTENT pool across all of Act 2 (they already carried

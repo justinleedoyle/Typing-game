@@ -6,6 +6,7 @@
 // therefore looks different on every run.
 
 import type { RealmProgress } from "./saveState";
+import { foxCanReturn } from "./winterMechanics";
 import { winterRouteMemory } from "./winterReturnRoute";
 
 export interface RealmLore {
@@ -211,7 +212,7 @@ export function winterRealmSummary(
   const aftermath = choices.fork2 === "bury" || choices.fork2 === "pelt"
     ? endings[choices.fork2]
     : "The old wolf's resting place is not recorded.";
-  const eligible = choices.fox === "spared" && choices.fork1 === "huntress" && choices.fork2 === "bury";
+  const eligible = foxCanReturn(choices.fox === "spared", choices.fork1) && choices.fork2 === "bury";
   const completeChoices = (choices.fox === "spared" || choices.fox === "ignored") &&
     (choices.fork1 === "huntress" || choices.fork1 === "firefly") &&
     (choices.fork2 === "bury" || choices.fork2 === "pelt");

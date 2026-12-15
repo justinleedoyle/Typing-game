@@ -102,3 +102,32 @@ await suite("Touch prompts only name the Continue key when that label is visible
   assertEqual(touchInstructions("Press Enter or Space to continue through the forge.", true),
     "Tap Continue through the forge.", "keeps the destination");
 });
+
+await suite("Locked capitals remain visible at the next command without telling the player to enable them for lowercase", () => {
+  const keys = new TypewriterKeys();
+  const cue = (remaining: string) => keys.caseCue([{ matchCase: true, remaining }]);
+  assertEqual(cue("stand DOWN"), "Match case", "lowercase never invites Caps");
+  keys.press("Caps");
+  assertEqual(cue("DOWN"), "Match case", "a capital run is already correct");
+  assertEqual(cue("stand DOWN"), "Match case · ⇪ off", "a second command shows how to release the lock");
+  assertEqual(cue(" DOWN"), "Match case", "a space has no case");
+  assertEqual(cue("···"), "Match case", "masks reveal nothing");
+  assertEqual(keys.caseCue([{ matchCase: true, remaining: "go" }, { matchCase: true, remaining: "GET" }]), "Match case", "conflicting options never force a case");
+  keys.press("Shift");
+  assertEqual(cue("one"), "Match case", "a one-letter override already produces lowercase");
+});
+
+await suite("Newly playable words start readable while deliberate delays and the mist stay hidden", () => {
+  const container = { scene: true, y: 0, visible: true, alpha: 1, setY() {}, setScale() {}, setAlpha(a: number) { this.alpha = a; } };
+  const target = Object.assign(Object.create(TextWordTarget.prototype), {
+    opts: { scene: { time: { delayedCall() {} } } }, container, hidden: false, complete: false,
+    typedText: { text: "" }, remainingText: { text: "light" },
+  });
+  target.playEntryWake();
+  assertEqual(target.visibleWord().remaining, "light", "the very first draw includes the answer");
+  target.playEntryWake({ delayMs: 60 });
+  assertEqual(target.visibleWord(), null, "staged menus still wait their turn");
+  target.hidden = true;
+  target.playEntryWake();
+  assertEqual(target.visibleWord(), null, "hidden targets never appear during entry");
+});

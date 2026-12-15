@@ -1,6 +1,7 @@
 import type Phaser from "phaser";
 import { touchInstructions, chooseScreenKeys, LETTER_ROWS, NUMBER_ROWS, screenKeysChosen, sendStroke, suggestScreenKeys, TypewriterKeys } from "../../mobileInput";
 import type { PlayReadout, ReadableScene } from "./playReadout";
+import { WOOD_DIRECTION_PUNCTUATION } from "../wordBank";
 import type { VisibleWord } from "../typingInput";
 
 const CHAPTERS: Record<string, string> = {
@@ -49,6 +50,12 @@ function makeReadout(toggle: HTMLButtonElement) {
   const task = el("p", "instruction");
   const selected = el("strong", "current");
   const timing = el("div", "bell-light");
+  const marks = el("div", "ward-marks");
+  marks.setAttribute("aria-label", "Spirit directions and punctuation");
+  for (const direction of ["north", "south", "west", "east"] as const) {
+    const mark = WOOD_DIRECTION_PUNCTUATION[direction];
+    marks.append(el("span", "", directions[direction] + " " + mark));
+  }
   const words = el("div", "inscriptions");
   copy.setAttribute("aria-live", "polite");
   copy.setAttribute("aria-atomic", "true");
@@ -57,7 +64,7 @@ function makeReadout(toggle: HTMLButtonElement) {
     scroll.addEventListener("scroll", () =>
       scroll.classList.toggle("more", scroll.scrollHeight > scroll.clientHeight + scroll.scrollTop + 4), { passive: true });
   }
-  panel.append(top, copy, selected, timing, words);
+  panel.append(top, copy, selected, timing, marks, words);
   const refreshOverflow = (node: HTMLElement) => {
     const extra = node.scrollHeight - node.clientHeight;
     node.classList.toggle("more", extra > node.scrollTop + 4);
@@ -65,7 +72,7 @@ function makeReadout(toggle: HTMLButtonElement) {
   const overflow = new ResizeObserver(() => { refreshOverflow(copy); refreshOverflow(words); });
   overflow.observe(copy); overflow.observe(words);
   let lastWords = "", lastCopy = "", lastFill = "";
-  return { panel, destroy: () => overflow.disconnect(), update(scene: string, display: PlayReadout) {
+  return { panel, destroy: () => overflow.disconnect(), update(scene: string, display: PlayReadout, keys: TypewriterKeys) {
     showText(where, CHAPTERS[scene]);
     showText(status, display.status);
     panel.classList.toggle("large", Boolean(display.large));
@@ -81,6 +88,8 @@ function makeReadout(toggle: HTMLButtonElement) {
       lastCopy = copyKey;
       refreshOverflow(copy);
     }
+    // Keep the pairs at the word even while a relic announces itself.
+    marks.hidden = !display.words?.some(w => w.direction);
     showText(selected, display.selected);
     const cue = display.timing;
     timing.classList.toggle("ready", Boolean(cue?.ready));
@@ -95,7 +104,8 @@ function makeReadout(toggle: HTMLButtonElement) {
     const ring = cue?.color === "amber" ? "Orange" : "Blue";
     showText(timing, cue ? (cue.ready ? ring + (cue.boundary ? " · hyphen now" : " · start now")
       : "Wait for " + ring.toLowerCase() + (cue.boundary ? " · hyphen" : "")) : "");
-    const nextWords = JSON.stringify([display.reading, display.words, display.revisits]);
+    const caseCue = keys.caseCue(display.words ?? []);
+    const nextWords = JSON.stringify([display.reading, display.words, display.revisits, caseCue]);
     if (lastWords === nextWords) return;
     lastWords = nextWords;
     const position = words.scrollTop;
@@ -111,7 +121,7 @@ function makeReadout(toggle: HTMLButtonElement) {
       const actions = display.words.filter(w => !w.relic && !isRevisit(w));
       const relics = display.words.filter(w => w.relic);
       if (actions.length) {
-        const prompt = actions.some(w => w.matchCase) ? "⇪ Caps · Match case" : "Type";
+        const prompt = caseCue || "Type";
         // A long single passage already has its own typing instruction.
         // Reserve the full line for its first letters on short phones.
         if (actions.length > 1 || actions[0].matchCase || actions[0].typed.length + actions[0].remaining.length < 44) {
@@ -296,7 +306,7 @@ export function installScreenKeyboard(game: Phaser.Game) {
     strip.classList.toggle("hyphen-ready", Boolean(data.timing?.boundary && data.timing.ready));
     if (strip.inert !== !!data.automatic) strip.inert = !!data.automatic;
     renderKeys();
-    readout.update(name, data);
+    readout.update(name, data, state);
   };
   const resize = () => { suggested = suggestScreenKeys(); useKeys = screenKeysChosen(); draw(); };
   show.hidden = readout.panel.hidden = strip.hidden = true;

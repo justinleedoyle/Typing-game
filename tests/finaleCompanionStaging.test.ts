@@ -93,9 +93,8 @@ await suite("Finale fish opening: actual cameo and word envelopes stay separate 
     const f = fixture(flashesReduced);
     let done = 0;
     f.s.applyGlassFishHitWindow(() => { done += 1; });
-    assertEqual(f.targets.length, 0, "the target keeps its original delayed appearance");
-    assertEqual(f.timers[0].ms, 500, "the corridor delay remains exactly500ms");
-    f.timers[0].next();
+    assertEqual(f.targets.length, 1, "light accepts its first key on the same frame as the corridor");
+    assertEqual(f.timers.length, 0, "no deferred registration can duplicate the word");
     const word = f.targets[0]!;
     const spec = f.specs[0]!;
     const fish = f.images.find(image => image.key === "finale-companion-glass-fish")!;
@@ -107,7 +106,7 @@ await suite("Finale fish opening: actual cameo and word envelopes stay separate 
     assertEqual([word.word, word.x, spec.x, spec.y, spec.height], ["light", 1920 * 0.64, 1920 * 0.62, 650, 94], "native action and all companion staging stay unchanged");
     assertEqual(word.fx.sourceY, word.y + 46, "the original corridor tether follows its word");
     assertEqual(f.s.activeTargets.length, 1, "the actual target is registered for normal keyboard input");
-    assertEqual(f.flashes(), flashesReduced ? 0 : 1, "the existing reduced-flash preference is preserved");
+    assertEqual(f.flashes(), 0, "the corridor stays legible without a full-screen flash in either preference");
     word.onComplete();
     assertEqual(f.s.activeTargets.length, 0, "completion clears the native word");
     assertEqual(done, 0, "the next duel round still waits for the original hit animation");

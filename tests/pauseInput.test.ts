@@ -172,7 +172,7 @@ function fixture(escapeHint?: () => string) {
     sys: { pause: () => { state.ownerActive = false; } },
     game: { events: gameEvents }, events: sceneEvents,
     add: { text: (_x: number, _y: number, value: string) => { const result = text(value); texts.push(result); return result; } }, time: { addEvent: () => ({ remove() {} }) },
-    reading: { handleKey: () => false }, typingInput: { handleChar: (key: string) => typed.push(key) }, beatPhase: "free",
+    reading: { handleKey: () => false }, typingInput: { hasLiveTarget: () => true, handleChar: (key: string) => typed.push(key) }, beatPhase: "free",
   });
   owner.chapterMenu = installMenu(owner, { store, escapeHint, hasClaim: () => { state.claimReads++; return state.claim; }, onLeave() {} });
   pause = new Pause();

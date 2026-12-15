@@ -265,7 +265,13 @@ await suite("console held cards: default full chrome detects a reader created be
   assert(!band.objectiveContainer.visible, "late-created bands still avoid a duplicate Continue strip");
   reader.clear();
   assert(band.fullChrome.visible && !band.storySurface.visible, "unconfigured scenes keep their original full console between held cards");
-  assert(band.objectiveContainer.visible, "the persistent task returns immediately after the gate clears");
+  assert(!band.objectiveContainer.visible && !band.currentTask(), "a dismissed Continue does not return during the next animation");
+  band.setObjective("First trial complete. Press Enter or Space to continue.");
+  reader.show(() => {}, null);
+  band.showNotice("A token warms.");
+  reader.clear();
+  assertEqual(band.currentTask(), "A token warms.", "a short-lived relic notice remains readable");
+  assertEqual(band.objectiveValue, "", "its timer cannot restore a dead Continue prompt");
   events.emit("shutdown"); reader.destroy();
 });
 

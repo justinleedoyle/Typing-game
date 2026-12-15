@@ -580,7 +580,7 @@ export class GreatBattleScene extends Phaser.Scene {
 
   playReadout(): PlayReadout {
     // Echo the painted seal at reading size. It is never another typing target.
-    if (this.closingWord) return { caption: this.closingWord, large: true, back: "Pause" };
+    if (this.closingWord) return { speaker: "The Quiet Lord", caption: this.closingWord, large: true, automatic: true };
     const display = chapterReadout(this.typingInput, this.narration, undefined, this.band);
     if (this.runOver) display.automatic = true;
     if (this.candleGroup?.visible) display.status = `${this.candles} candles`;
@@ -3905,6 +3905,7 @@ export class GreatBattleScene extends Phaser.Scene {
       x: wordPos.x,
       y: wordPos.y,
       fontSize: 44,
+      onSettled: () => this.band.setObjective(""),
       onComplete: () => {
         playChime();
 
@@ -3950,6 +3951,7 @@ export class GreatBattleScene extends Phaser.Scene {
         x: wordPos.x,
         y: wordPos.y,
         fontSize: 44,
+        onSettled: () => this.band.setObjective(""),
         onComplete: () => {
           playChime();
           this.clearActiveTargets();
@@ -3965,6 +3967,7 @@ export class GreatBattleScene extends Phaser.Scene {
   }
 
   private runPhase2bRounds(): void {
+    this.narration.clear();
     // §5.5.11 — master-key: unlock a flank route — extra hit window before round 1
     const satchel = this.store.get().satchel;
     if (satchel.includes("master-key") && !this.masterKeyFlankUsed) {
@@ -3978,6 +3981,7 @@ export class GreatBattleScene extends Phaser.Scene {
         x: this.scale.width * 0.15,
         y: 500,
         fontSize: 38,
+        onSettled: () => this.band.setObjective(""),
         onComplete: () => {
           playChime();
           this.clearActiveTargets();
@@ -4071,47 +4075,45 @@ export class GreatBattleScene extends Phaser.Scene {
     }
   }
 
-  // §5.5.9 — glass-fish: brief flash + bonus hit window word
+  // §5.5.9 — glass-fish: a lit corridor through the duel
   private applyGlassFishHitWindow(onDone: () => void): void {
     this.showRelicNotice("finale_companion_glass_fish", "ally");
     this.band.setObjective("Type light while the glass-fish opens the corridor.");
     const companion = this.showFinaleCompanionAction("glass-fish");
-    // Flash the screen briefly (light corridor effect)
-    if (!reducedFlashes(this)) this.cameras.main.flash(400, 160, 220, 255, false);
-    this.time.delayedCall(500, () => {
-      const wordPos = { x: this.scale.width * 0.64, y: 500 };
-      this.playGlassFishCorridorCue();
-      const bonusTarget = this.makeWindowStrikeWord({
-        scene: this,
-        word: "light",
-        x: wordPos.x,
-        y: wordPos.y,
-        fontSize: 40,
-        onComplete: () => {
-          playChime();
-          this.clearActiveTargets();
-          // Extra hit on the Lord
-          this.tweens.add({
-            targets: this.quietLordContainer,
-            alpha: { from: this.quietLordContainer.alpha, to: 0.5 },
-            duration: 300,
-            yoyo: true,
-            onComplete: () => {
-              playActorAttention(this, companion, { scale: 1.05, durationMs: 220 });
-              this.dismissFinaleCompanionAction(companion, this.scale.width * 0.48, 610);
-              onDone();
-            },
-          });
-        },
-      }, {
-        kind: "bubble",
-        color: 0xa7d2dd,
-        sourceX: wordPos.x,
-        sourceY: wordPos.y + 46,
-        ringRadius: 38,
-      });
-      this.registerActiveTarget(bonusTarget, { idleFloat: true });
+    // The corridor is the cue. Keep the word readable and playable throughout.
+    const wordPos = { x: this.scale.width * 0.64, y: 500 };
+    this.playGlassFishCorridorCue();
+    const bonusTarget = this.makeWindowStrikeWord({
+      scene: this,
+      word: "light",
+      x: wordPos.x,
+      y: wordPos.y,
+      fontSize: 40,
+      onSettled: () => this.band.setObjective(""),
+      onComplete: () => {
+        playChime();
+        this.clearActiveTargets();
+        // Extra hit on the Lord
+        this.tweens.add({
+          targets: this.quietLordContainer,
+          alpha: { from: this.quietLordContainer.alpha, to: 0.5 },
+          duration: 300,
+          yoyo: true,
+          onComplete: () => {
+            playActorAttention(this, companion, { scale: 1.05, durationMs: 220 });
+            this.dismissFinaleCompanionAction(companion, this.scale.width * 0.48, 610);
+            onDone();
+          },
+        });
+      },
+    }, {
+      kind: "bubble",
+      color: 0xa7d2dd,
+      sourceX: wordPos.x,
+      sourceY: wordPos.y + 46,
+      ringRadius: 38,
     });
+    this.registerActiveTarget(bonusTarget, { idleFloat: true });
   }
 
   // §5.5.9 — lantern-moth: lights throne when shadow falls
@@ -4122,7 +4124,7 @@ export class GreatBattleScene extends Phaser.Scene {
     if (this.runOver || !roundTargets.some((target) =>
       this.activeTargets.includes(target) && !target.isComplete())) return;
     this.showRelicNotice("finale_companion_lantern_moth", "ally");
-    this.band.setObjective("Optional opening: type throne for an extra hit, or finish the duel words.");
+    this.band.setObjective("Type throne to light the hall, or finish the duel words.");
     const companion = this.showFinaleCompanionAction("lantern-moth");
     // Warm light overlay
     const throneLight = this.add.graphics().setDepth(3).setAlpha(0);
@@ -4142,6 +4144,11 @@ export class GreatBattleScene extends Phaser.Scene {
     const bonusTarget = this.makeWindowStrikeWord({
       scene: this,
       word: "throne",
+      onSettled: () => {
+        if (roundTargets.some(target => this.activeTargets.includes(target) && !target.isComplete())) {
+          this.band.setObjective("Clear the remaining duel words to weaken the Quiet Lord.");
+        }
+      },
       x: this.scale.width * 0.15,
       y: 460,
       fontSize: 36,
@@ -4160,9 +4167,6 @@ export class GreatBattleScene extends Phaser.Scene {
         const idx = this.activeTargets.indexOf(bonusTarget);
         if (idx >= 0) this.activeTargets.splice(idx, 1);
         bonusTarget.destroy();
-        if (roundTargets.some((target) => this.activeTargets.includes(target) && !target.isComplete())) {
-          this.band.setObjective("Clear the remaining duel words to weaken the Quiet Lord.");
-        }
       },
     }, {
       kind: "mote",
@@ -4244,6 +4248,10 @@ export class GreatBattleScene extends Phaser.Scene {
       x: wordPos.x,
       y: wordPos.y,
       fontSize: 48,
+      onSettled: () => {
+        this.narration.clear();
+        this.band.setObjective("");
+      },
       onComplete: () => {
         playChime();
         swirlTween.stop();
@@ -4275,6 +4283,7 @@ export class GreatBattleScene extends Phaser.Scene {
       x: this.scale.width * 0.85,
       y: 500,
       fontSize: 38,
+      onSettled: () => this.band.setObjective(""),
       onComplete: () => {
         playChime();
         this.clearActiveTargets();
@@ -4452,7 +4461,7 @@ export class GreatBattleScene extends Phaser.Scene {
         : "One last binding — mind the capitals:";
     this.setNarrator(`${lead}  ${word}`);
     this.band.setObjective(`Type "un" in lowercase, then hold Shift for "${word.slice(2)}".`
-      + (this.isKindnessDuel ? " The first mistake on this word costs a candle." : ""));
+      + (this.isKindnessDuel ? " After the first letter, one mistake costs a candle." : ""));
 
     const wordPos = this.lordDuelWordPosition(idx, words.length, 520);
     let target!: TextWordTarget;

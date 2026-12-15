@@ -137,13 +137,13 @@ await suite("guided Wood: four real masked examples precede original combat with
   const input = new TypingInputController();
   const entries: Array<{ word: string; maskMarks: boolean; done: () => void }> = [];
   const gates: Array<() => void> = [];
-  const arrivals: Array<{ duration: number; onComplete: () => void; targets: ReturnType<typeof display> }> = [];
+  const arrivals: Array<{ duration: number; onComplete?: () => void; targets: ReturnType<typeof display> }> = [];
   const loadout: Array<() => void> = [];
   const waves: unknown[] = [];
   let mistGraphics = 0, caption = "";
   Object.assign(wood, {
     checkpoint() {},
-    typingInput: input, activeTargets: [] as Target[], ghosts: [], wardPracticeGeneration: 0,
+    typingInput: input, activeTargets: [] as Target[], ghosts: [],
     wardPracticeBody: null, wardPracticeTarget: null, wardPracticeActive: false,
     mistTimer: { paused: false }, narration: { bottom: () => 200 },
     band: { setObjective() {} }, setNarrator(value: string) { caption = value; }, ensureCompassDrawn() {},
@@ -170,14 +170,17 @@ await suite("guided Wood: four real masked examples precede original combat with
     assertEqual(mistGraphics, 0, "even an already-queued mist callback cannot obscure practice");
     assertEqual(wood.ghosts, [], "no advancing or one-shot-eligible enemies exist during the example");
     const arrival = arrivals.shift()!;
-    assertEqual(arrival.duration, 900, "only a decorative approach precedes the waiting word");
-    arrival.onComplete();
+    assertEqual(arrival.duration, 900, "a decorative approach still accompanies the word");
+    assert(input.hasLiveTarget(), "the real word is live on the frame its instruction appears");
+    wood.onKeyDown(key("h"));
+    assertEqual(input.peekClaimedNext(), "o", "the first letter lands before the figure finishes arriving");
     assertEqual(entries[index]!.word, word, "the real compass insertion supplies the taught key");
     assert(entries[index]!.maskMarks, "the real target still masks the mark as a dot");
     const heart = input.getStats().getHeart();
     wood.onKeyDown(key("x"));
     assertEqual(input.getStats().getHeart(), heart, "a wrong practice key simply waits without a Heart cost");
-    for (const char of word) wood.onKeyDown(key(char));
+    for (const char of word.slice(1)) wood.onKeyDown(key(char));
+    arrival.onComplete?.();
     assert(!wood.wardPracticeTarget && !wood.wardPracticeBody, "completion removes that spirit and target before its reading response");
     assertEqual(waves.length, 0, "a demonstration cannot start combined threats by completing a word");
     entries[index]!.done();
@@ -195,14 +198,14 @@ await suite("guided Wood: four real masked examples precede original combat with
   const staleArrival = arrivals.shift()!;
   const before = entries.length;
   wood.clearWardPracticeVisual();
-  staleArrival.onComplete();
+  staleArrival.onComplete?.();
   assertEqual(entries.length, before, "a cleared/re-entered practice cannot register an orphaned arrival target");
   assert(staleArrival.targets.destroyed, "cleanup removes the previous practice actor");
   reduced = true;
   wood.startWardPractice();
   const reducedArrival = arrivals.shift()!;
   assertEqual(reducedArrival.duration, 0, "reduced motion skips the decorative approach");
-  reducedArrival.onComplete();
+  reducedArrival.onComplete?.();
   assertEqual(entries.at(-1)!.word, "ho.wl", "reduced motion keeps the exact north mark and real target");
   wood.clearWardPracticeVisual();
   assertEqual(wood.activeTargets.length, 0, "practice teardown unregisters the reduced-motion target too");

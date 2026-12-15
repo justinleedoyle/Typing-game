@@ -1,3 +1,4 @@
+import { foxCanReturn, winterAftermathHint } from "../src/game/winterMechanics";
 import { spellLetter } from "../src/mobileInput";
 import { attachWrenHeldPropFixture } from "./_wrenHeldProp";
 import { winterFoxCareBindings } from "./_winterFoxCare";
@@ -39,6 +40,7 @@ const huntressFactory = npcSource.statements.find(node => ts.isFunctionDeclarati
 const npcCode = ts.transpileModule(`const ${huntressHeight.getText(npcSource)};\n${huntressFactory.getText(npcSource).replace(/^export /, "")}`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
 const makeHuntressSprite = new Function(npcCode + ";return makeHuntressSprite;")();
 const globals = {
+  foxCanReturn, winterAftermathHint,
   ...winterFoxCareBindings,
     attachWrenHeldProp: attachWrenHeldPropFixture,
     // Artwork failure lifecycle is covered by assetLoadRecovery.test; this fixture isolates staging.
@@ -818,5 +820,15 @@ await suite("Winter fox refusal: normal departure is finite during the same read
     f.next();
     assertEqual([f.state.checkpoint.step, f.gates.length, f.state.satchel], ["true-name", 1, []], "the same Continue keeps the original true-name gate and rewards");
     assertEqual(f.s.heldPeltSprite, null, "the existing Continue still stows any received pelt");
+  }
+});
+
+await suite("Winter’s burial choice only offers the fox along a route where she can return", () => {
+  for (const spared of [true, false]) for (const trail of ["huntress", "firefly", null]) {
+    const eligible = spared && trail === "huntress";
+    const hint = winterAftermathHint(spared, trail);
+    assertEqual(hint.includes("fox"), eligible, "only the eligible route suggests a reunion");
+    assertEqual(hint.includes("token"), !eligible, "ineligible routes explain the cairn’s actual benefit");
+    assert(hint.includes("pelt"), "both choices remain understandable on every route");
   }
 });

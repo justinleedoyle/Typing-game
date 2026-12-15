@@ -114,6 +114,15 @@
   padding: 5px 0;
   overflow-wrap: anywhere;
 }
+.ward-marks:not([hidden]) {
+  display: flex;
+  flex: none;
+  justify-content: center;
+  gap: 1.15em;
+  color: #cee2ec;
+  font: bold clamp(15px, 1em, 23px)/1.25 Georgia, serif;
+}
+.ward-marks span { white-space: nowrap; }
 .bell-light:not(:empty) {
   position: relative;
   text-align: center;

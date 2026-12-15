@@ -290,6 +290,12 @@ export class ConsoleBand {
         this.satchelHeading.setY(compact ? 78 : SATCHEL_LABEL_Y);
       }
     }
+    // Reading owns Continue. Once dismissed, its old instruction must
+    // never return during an animation or when a relic notice expires.
+    if (this.readingActive && !reading && this.objectiveValue.includes("Press Enter or Space")) {
+      this.objectiveValue = "";
+      if (!this.noticeActive) this.renderObjective("task", "");
+    }
     this.readingActive = reading;
     this.updateReadoutVisibility();
   }

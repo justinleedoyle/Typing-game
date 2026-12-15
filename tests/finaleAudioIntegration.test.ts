@@ -134,7 +134,7 @@ await suite("Finale: the last counter gives way to a readable seal on the origin
   f.scene.startPhase3(); f.tick(800);
   f.scene.onFinalPhraseComplete();
   assertEqual([caption, task], ["", ""], "the final typing prompt clears before the mark");
-  assertEqual(f.scene.playReadout(), { caption: "Again", large: true, back: "Pause" },
+  assertEqual(f.scene.playReadout(), { speaker: "The Quiet Lord", caption: "Again", large: true, automatic: true },
     "the phone shows the same unpunctuated word without asking the player to type it");
   f.tick(800);
   assertEqual([f.scene.playReadout().caption, f.snaps()], ["Again.", 1], "both the period and original snap land on the same beat");

@@ -1619,15 +1619,14 @@ export class SkyIslandScene extends Phaser.Scene {
       "The first gate. Read ahead before the lantern beams hide the untyped letters.",
       "The second gate. Two scrolls now, on different winds. Save what you can.",
       "The third scroll trial. Two scrolls at once now.", // unused — idx 2 is the sealed scroll
-      "Fourth trial. Three scrolls. Which will you read first?",
+      "Fourth trial. Three scrolls, one after another on the wind.",
       "Final trial. Catch all three scrolls before they fly away.",
     ];
     this.setNarrator(templeNames[idx] ?? "");
-    this.band.setObjective(
-      cfg.count === 1
-        ? "Type original letters and spaces; dots hide letters. Finish before the scroll leaves."
-        : "Type spaces and the letters hidden by dots.",
-    );
+    this.band.setObjective("Watch for the writing on the scroll.");
+    const scrollTask = cfg.count === 1
+      ? "Copy the whole scroll, including spaces. Dots hide letters. Finish before it leaves."
+      : "Copy each scroll, including spaces. Dots hide letters.";
 
     // Pick `cfg.count` distinct phrases from the long-phrase bank.
     const phrases = shuffleArr(
@@ -1653,6 +1652,9 @@ export class SkyIslandScene extends Phaser.Scene {
           y: this.wrenContainer.y - 116,
         }),
         claimLineColor: 0xf5c842,
+        onReady: () => {
+          if (this.activePhrases.includes(phraseObj)) this.band.setObjective(scrollTask);
+        },
         onComplete: () => this.onPhraseResolved(true),
         onMissCue: (source) => this.playPhraseMissCue(source),
         onMiss: () => this.onPhraseResolved(false),

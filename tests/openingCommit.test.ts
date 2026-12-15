@@ -67,7 +67,7 @@ await suite("Opening: a sibling choice survives an immediate reload and cannot b
   }
 });
 await suite("Opening: name, typewriter and first arch settle on the actual final letter", async () => {
-  for (const [method, word, step] of [["beat4", "Wren", "typewriter"], ["beat5", "Bjarn", "almanac"], ["beat8", "Winter Mountain", "farewell"]]) {
+  for (const [method, word, step] of [["beat4", "Wren", "typewriter"], ["beat5", "Bjarn", "almanac"], ["beat8", "wake", "farewell"]]) {
     const f = fixture();
     f.scene[method](); f.type(word);
     await new Promise(resolve => setTimeout(resolve, 0));

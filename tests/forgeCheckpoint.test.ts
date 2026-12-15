@@ -225,14 +225,14 @@ await suite("Forge checkpoints: boss word boundaries preserve capitals and both 
       assert(f.props.includes("boss"), "each resumed phase reconstructs its boss body before its word");
       if (step !== "boss1") assert(f.props.includes("commanded"), "later phases restore the commanded boss appearance");
       if (step === "boss3") {
-        assert(objective.includes("Command " + (index + 1) + " of 2") && objective.includes("hold Shift for DOWN"),
+        assert(objective.includes("Command " + (index + 1) + " of 2") && objective.includes("stand in lowercase, a space, then DOWN in capitals"),
           "a restored command gives the exact remaining count and capitalization");
         word.onSettled();
         assertEqual([objective, f.captions.at(-1)], ["", ""], "typing stops being requested during the banner exit");
       }
       word.onComplete();
       if (step === "boss3" && index === 0) {
-        assert(!objective && f.captions.at(-1)?.includes("Once more"), "only one repeat is requested during the echo");
+        assert(!objective && !f.captions.at(-1)?.includes("Once more"), "an echo cannot request a word before it is playable");
         f.tick();
         assert(objective.includes("Command 2 of 2") && !objective.includes("twice"), "the final live command agrees with the echo");
       }

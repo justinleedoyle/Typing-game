@@ -78,7 +78,7 @@ await suite("Wood live wards: held story yields the top lane before every ghost 
     }
     assertEqual(ghosts.map(ghost => ghost.direction), [...directions], `${entry}: authored direction composition is unchanged`);
     assertEqual(ghosts.map(ghost => ghost.delay), directions.map((_direction, i) => i * stagger), `${entry}: stagger timing is unchanged`);
-    assert(objective.includes("above . / below ! / left , / right ?"), `${entry}: direction guide remains in the console`);
+    assert(/↑\s*\.\s+↓\s*!\s+←\s*,\s+→\s*\?/.test(objective), `${entry}: direction guide remains in the console`);
     assertEqual([clears, waveProcs], [1, 1], `${entry}: one batch clears the card and arms existing combat procs once`);
   }
 });

@@ -28,6 +28,8 @@ export interface ScrollingPhraseOptions {
   durationMs: number;
   /** Optional delay before the banner appears. */
   delayMs?: number;
+  /** Called when the painted parchment can take its first keystroke. */
+  onReady?: () => void;
   /** Called when the phrase is fully typed before the banner exits. */
   onComplete?: () => void;
   /** Called when the banner exits the far side without being typed. */
@@ -203,6 +205,7 @@ export class ScrollingPhrase {
       onComplete: () => this.handleComplete(),
     });
     this.opts.typingInput.register(this.target);
+    this.opts.onReady?.();
     this.target.playEntryWake({
       durationMs: 180,
       offsetY: 0,
@@ -378,7 +381,7 @@ export class ScrollingPhrase {
 
   /** True once the parchment has arrived and the phrase is actually typeable. */
   isReady(): boolean {
-    return this.target !== null && !this.resolved;
+    return !this.resolved && this.target !== null && !this.target.isComplete();
   }
 
   private dropTarget(): void {
@@ -393,7 +396,7 @@ export class ScrollingPhrase {
    *  tear down the still-live typing target, burst + dissolve, and fire onComplete.
    *  No-op once resolved. */
   strike(): void {
-    if (this.resolved || !this.target) return;
+    if (!this.isReady()) return;
     this.resolved = true;
     this.clearWordAttachTimer();
     this.entryTween?.stop();
@@ -434,7 +437,7 @@ export class ScrollingPhrase {
    *  overlay reads the seized state. Stays held until typed or torn down. No-op
    *  once resolved or already frozen. */
   freeze(): void {
-    if (this.resolved || this.frozen || !this.target) return;
+    if (this.frozen || !this.isReady()) return;
     this.frozen = true;
     this.scrollTween?.stop();
     this.scrollTween = null;

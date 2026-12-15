@@ -1367,7 +1367,9 @@ export class SunkenBellScene extends Phaser.Scene {
     // Ignore bare modifiers / navigation keys (Shift on its own, arrows, etc.)
     // so holding Shift for the caseSensitive OPEN isn't punished as off-beat.
     const printable = key.length === 1 || key === " ";
-    if (!printable) return;
+    // A rest or a word fading out has no beat to miss. Ignore it before
+    // touching breath, a relic charge, or the practice coach.
+    if (!printable || !this.typingInput.hasLiveTarget()) return;
 
     playClack();
 
@@ -2485,9 +2487,11 @@ export class SunkenBellScene extends Phaser.Scene {
     this.doorChantCue = null;
     // The story choice preserves the full capitalized order. Rhythm belongs
     // to combat; caseSensitive still makes lowercase 'o' miss this target.
-    this.setNarrator("Hold Shift through uppercase OPEN.");
-    this.setStoryObjective("Type at your own pace.");
+    this.setNarrator("The doors shudder. A single command will break the seal.");
+    this.setStoryObjective("");
     this.readThen(() => {
+      this.setNarrator("Hold Shift through uppercase OPEN.");
+      this.setStoryObjective("Type at your own pace.");
       const pos = this.bellPassageWordPosition(this.doorForceCue, -48, {
         side: "left",
       });

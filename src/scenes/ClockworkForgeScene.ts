@@ -1157,9 +1157,9 @@ export class ClockworkForgeScene extends Phaser.Scene {
   private gregorTutorialCommand(tutorialGolem: StaticGolem): void {
     this.checkpoint("tutorial-command");
     this.clearActiveTargets();
-    this.band.setObjective("Hold Shift through TURN to command the golem.");
+    this.band.setObjective("Type TURN in capitals to command the golem.");
     this.setNarrator(
-      "Now hold Shift and type 'TURN' — give it a command.",
+      "Now make the letters tall. A capital command tells the golem who’s in charge.",
       "Old Gregor",
     );
 
@@ -1170,19 +1170,10 @@ export class ClockworkForgeScene extends Phaser.Scene {
       x: wordPos.x,
       y: wordPos.y,
       fontSize: 36,
-      // Capital tutorial: must actually be typed with Shift now.
+      // Physical Caps Lock does not set Shift. Both ways to type capitals
+      // must reach the same lesson and lore reward.
       caseSensitive: true,
       onComplete: () => {
-        this.golemTurnHead(tutorialGolem);
-        this.setNarrator(
-          "The golem snaps to attention. A command — not just a nudge.",
-        );
-        this.clearActiveTargets();
-        this.readThen(() =>
-          this.gregorTutorialCommand(tutorialGolem),
-        );
-      },
-      onSpellComplete: () => {
         this.golemCommandFlash(tutorialGolem);
         this.store.update((s) => {
           if (!s.satchel.includes("gregor-lore-learned")) {
@@ -1925,7 +1916,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
     this.setNarrator(
       "The Command-Golem — massive, iron-crowned, its eye burning orange. Phase one begins.",
     );
-    this.band.setObjective("Break the Command-Golem's first words.");
+    this.band.setObjective("Watch the golem’s crown.");
 
     let phaseIdx = startIndex;
     const nextWord = (): void => {
@@ -1934,6 +1925,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
         return;
       }
       this.checkpoint("boss1", { index: phaseIdx });
+      this.band.setObjective("Break the Command-Golem’s words.");
       const word = BOSS_PHASE1_WORDS[phaseIdx];
       const target = this.makeCommandGolemWord({
         scene: this,
@@ -1941,6 +1933,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
         x: this.bossContainer.x,
         y: this.bossContainer.y - 220,
         fontSize: 38,
+        onSettled: () => this.band.setObjective(""),
         onComplete: () => {
           playChime();
           if (!reducedMotion(this)) this.cameras.main.shake(120, 0.003);
@@ -1971,7 +1964,6 @@ export class ClockworkForgeScene extends Phaser.Scene {
     this.playCommandGolemStagePulse(true);
 
     this.narration.say("forge_command_golem_phase2");
-    this.band.setObjective("Hold Shift through each all-caps command.");
 
     let phaseIdx = startIndex;
     const nextWord = (): void => {
@@ -1980,6 +1972,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
         return;
       }
       this.checkpoint("boss2", { index: phaseIdx });
+      this.band.setObjective("Hold Shift through each all-caps command.");
       const word = BOSS_PHASE2_WORDS[phaseIdx];
       const target = this.makeCommandGolemWord({
         scene: this,
@@ -1987,9 +1980,9 @@ export class ClockworkForgeScene extends Phaser.Scene {
         x: this.bossContainer.x,
         y: this.bossContainer.y - 220,
         fontSize: 38,
-        // BOSS_PHASE2_WORDS are all-caps — enforce case so the player
-        // actually has to hold Shift.
+        // BOSS_PHASE2_WORDS are all capitals, including with Caps Lock.
         caseSensitive: true,
+        onSettled: () => this.band.setObjective(""),
         onComplete: () => {
           playChime();
           if (!reducedMotion(this)) this.cameras.main.shake(140, 0.003);
@@ -2024,11 +2017,6 @@ export class ClockworkForgeScene extends Phaser.Scene {
     this.checkpoint("boss3", { index: startIndex });
     this.clearActiveTargets();
     this.playCommandGolemStagePulse(true);
-    this.setNarrator(
-      startIndex > 0 ? "The command rings through the forge. Once more — finish it."
-        : "Its true name is a command turned on itself — half-spoken, half-SHOUTED. Type it as it reads.",
-    );
-
     // The Command-Golem's true name is ONE mixed-case phrase (canon §5.5.8):
     // "stand" lowercase into "DOWN" capitalized — a single mid-phrase Shift-
     // switch the player must land, not two separate tokens. Repeated twice;
@@ -2037,7 +2025,9 @@ export class ClockworkForgeScene extends Phaser.Scene {
     let repeatCount = startIndex;
     const runSequence = (): void => {
       this.checkpoint("boss3", { index: repeatCount });
-      this.band.setObjective(`Command ${repeatCount + 1} of 2. Type stand in lowercase, then hold Shift for DOWN.`);
+      this.setNarrator(repeatCount > 0 ? "Once more, Wren. He’s listening."
+        : "Its true name is a command turned on itself, half spoken and half shouted.");
+      this.band.setObjective(`Command ${repeatCount + 1} of 2. Type stand in lowercase, a space, then DOWN in capitals.`);
       const target = this.makeCommandGolemWord({
         scene: this,
         word: "stand DOWN",
@@ -2059,9 +2049,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
           if (repeatCount >= 2) {
             this.time.delayedCall(600, () => this.bossDefeated());
           } else {
-            this.setNarrator(
-              "The command rings through the forge. Once more — finish it.",
-            );
+            this.setNarrator("The command rings through the forge.");
             this.time.delayedCall(1000, runSequence);
           }
         },
@@ -3942,7 +3930,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
   private liveGolemThreats(): OneShotThreat<MovingWordEnemy>[] {
     const threats: OneShotThreat<MovingWordEnemy>[] = [];
     for (const g of this.golems) {
-      if (g.isDefeated() || g.isFrozen() || !g.target) continue;
+      if (g.isDefeated() || g.isFrozen() || !g.target || g.target.isComplete()) continue;
       threats.push({
         enemy: g,
         progress: g.advanceProgress(),

@@ -49,6 +49,18 @@ export class TypewriterKeys {
   alt = false;
   numbers = false;
 
+  /** Caps stays locked between commands. Describe it only when it would
+   * produce the wrong case for every available letter, never for a space,
+   * masked word or an ambiguous choice that allows either case. */
+  caseCue(words: readonly { matchCase?: boolean; remaining: string; relic?: boolean }[]): string {
+    const actions = words.filter(w => !w.relic);
+    if (!actions.some(w => w.matchCase)) return "";
+    if (this.caps && !this.shift && actions.every(w => w.matchCase && /^[a-z]/.test(w.remaining))) {
+      return "Match case · ⇪ off";
+    }
+    return "Match case";
+  }
+
   reset() { this.shift = this.caps = this.alt = this.numbers = false; }
   legend(name: string): string {
     return /^[a-z]$/.test(name) && this.caps !== this.shift ? name.toUpperCase() : name;

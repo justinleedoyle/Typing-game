@@ -538,13 +538,13 @@ export class OpeningScene extends Phaser.Scene {
     this.readThen(() => this.beat8());
   }
 
-  /** Beat 8 — Type the portal name. */
+  /** Beat 8 — Wake the arch. The player names the destination in the chamber. */
   private beat8(): void {
     this.checkpoint("portal-name");
     this.narration.say("opening_beat8_winter_woken");
 
     const target = this.makeStudyTarget({
-      word: "Winter Mountain",
+      word: "wake",
       x: PORTAL_TARGET.x,
       y: PORTAL_TARGET.y,
       fontSize: 38,

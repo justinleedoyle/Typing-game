@@ -179,13 +179,13 @@ await suite("Winter fox care: final approach character is durable before any sta
     assertEqual([f.store.get().almanacLore, f.store.get().satchel, f.scene.candles, f.stats.captureCheckpoint()], [[], [], 2, beforeStats], "the approach awards no resource, lore or companion and changes no saved stakes");
     const restored = await f.reload(); restored.scene.resumeWinter();
     assertEqual(restored.stageInstances.at(-1)!.presented.map(value => [value.approach, value.restored]), [[approach, true]], "a durable unfinished approach reconstructs its settled physical state");
-    assertEqual(restored.active().map(target => target.word), ["i mean no harm", "i don't have time"], "restoration directly exposes reassurance, not the already-completed approach");
+    assertEqual(restored.active().map(target => target.word), ["i don't have time", "i mean no harm"], "restoration directly exposes reassurance, not the already-completed approach");
     assertEqual([restored.scene.foxCareTransitionPending, restored.scene.candles, restored.stats.captureCheckpoint()], [false, 2, beforeStats], "restored care is interactive with identical resources and no timed staging wait");
     choice.onComplete();
     assertEqual(f.stageInstances.at(-1)!.presented.map(value => [value.approach, value.restored]), [[approach, false]], "normal completion starts the original visual staging path");
     assertEqual([f.active(), f.scene.foxCareTransitionPending, f.waves], [[], true, []], "no live reassurance or wolf arrives during staging");
     f.settleStage();
-    assertEqual(f.active().map(target => target.word), ["i mean no harm", "i don't have time"], "only a settled stage releases the visible reassurance commands");
+    assertEqual(f.active().map(target => target.word), ["i don't have time", "i mean no harm"], "only a settled stage releases the visible reassurance commands");
   }
 });
 

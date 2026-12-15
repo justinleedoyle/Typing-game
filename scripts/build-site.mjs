@@ -33,10 +33,12 @@ writeFileSync(join(outDir, "_headers"), [
   "  Permissions-Policy: camera=(), microphone=(), geolocation=()",
   "/assets/*",
   "  Cache-Control: public, max-age=31536000, immutable",
+  // Serve the game and sign-in return page exactly as built, without
+  // automatic analytics injection from the parent site's provider.
   "/",
-  "  Cache-Control: no-cache",
+  "  Cache-Control: public, no-transform, no-cache",
   "/index.html",
-  "  Cache-Control: no-cache",
+  "  Cache-Control: public, no-transform, no-cache",
   "/build-info.json",
   "  Cache-Control: no-store",
   "",

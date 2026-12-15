@@ -546,7 +546,9 @@ export class WinterMountainScene extends Phaser.Scene {
     });
     this.wrenContainer = this.drawWren(
       this.scale.width / 2,
-      WINTER_WREN_STAGE_Y,
+      // The centre of the trail opens into the valley in this painting.
+      // On a return the path is empty and Wren can stand on its near lip.
+      this.revisit ? 900 : WINTER_WREN_STAGE_Y,
     );
     playSceneEventPulse(this, {
       kind: "snow",
@@ -885,6 +887,7 @@ export class WinterMountainScene extends Phaser.Scene {
   private showRevisitMemoryCue(idx: number, total: number): void {
     this.dismissRevisitMemoryCue(false);
     const pos = this.revisitMemoryCuePosition(idx, total);
+    if (Math.abs(pos.x - this.wrenContainer.x) > 64) listenToSpeaker(this.wrenSprite, pos.x);
     const cue = this.add.container(pos.x, pos.y).setDepth(-1).setAlpha(0);
     this.revisitMemoryCue = cue;
 
@@ -2636,8 +2639,8 @@ export class WinterMountainScene extends Phaser.Scene {
     const handoff = owner === "huntress" && step === HUNTRESS_PASSAGES.length - 1;
     const present = () => {
       if (owner === "firefly") {
-        if (step === 0) this.showFireflyHollow();
-        else this.receiveFireflyLanternVisual();
+        if (step === 0) this.showFireflyHollow(restored);
+        else this.receiveFireflyLanternVisual(restored);
       }
       if (owner === "pelt" && step === PELT_PASSAGES.length - 1) {
         this.receivePeltVisual();
@@ -2744,7 +2747,7 @@ export class WinterMountainScene extends Phaser.Scene {
 
   /** Reuse the snowy fallen pine and the actual paper-lantern keepsake. The
    * tree is planted; only the earlier loose fireflies float above the snow. */
-  private showFireflyHollow(): Phaser.GameObjects.Container {
+  private showFireflyHollow(restored = false): Phaser.GameObjects.Container {
     if (this.fireflyCue?.getByName("winter-firefly-tree")) return this.fireflyCue;
     const lights = this.fireflyCue;
     if (lights?.scene) {
@@ -2753,21 +2756,26 @@ export class WinterMountainScene extends Phaser.Scene {
     }
     const cue = this.add.container(1330, 790).setDepth(43);
     cue.add(addLocalGroundShadow(this, 420, 26, { x: 70, y: 52, alpha: 0.22 }));
-    const tree = this.add.image(80, 52, "winter-fallen-pine")
+    // Centre the painted splintered end on the existing lantern anchor.
+    const tree = this.add.image(92, 50, "winter-fallen-pine")
       .setName("winter-firefly-tree").setOrigin(0.5, 0.83);
     tree.setScale(520 / tree.width);
     applySceneActorLighting(this, tree);
     cue.add(tree);
     const hollow = this.add.graphics().setName("winter-firefly-hollow");
-    hollow.fillStyle(0x100e12, 0.96);
-    hollow.fillEllipse(-80, -4, 62, 88);
-    hollow.lineStyle(4, 0x514344, 0.88);
-    hollow.strokeEllipse(-80, -4, 64, 90);
-    hollow.lineStyle(2, 0xb8c8d4, 0.5);
-    hollow.strokeEllipse(-82, -7, 68, 94);
+    // Shade the grain inside the split. Leave the painted bark, rings and
+    // snow to make the rim, particularly once the lantern has gone home.
+    for (let i = 0; i < 6; i++) {
+      hollow.fillStyle(0x100e18, .20);
+      hollow.fillEllipse(-80 + i, -4 - i, 50 - 5 * i, 82 - 7 * i);
+    }
     cue.add(hollow);
     const icon = satchelIconFor("firefly-lantern");
-    if (icon && this.textures.exists(icon.key)) {
+    if (!this.revisit && icon && this.textures.exists(icon.key)) {
+      const spill = this.add.container(-80, -4).setName("winter-firefly-spill");
+      spill.add(addSoftLocalLight(this, 142, 128, 0xffb752, .35));
+      spill.add(addSoftLocalLight(this, 172, 32, 0xffc474, .23).setPosition(-42, 54));
+      cue.add(spill);
       const lantern = this.add.image(-80, -4, icon.key).setName("winter-firefly-lantern");
       lantern.setScale(88 / lantern.height);
       applySceneActorLighting(this, lantern);
@@ -2775,24 +2783,59 @@ export class WinterMountainScene extends Phaser.Scene {
       this.fireflyLanternSprite = lantern;
     }
     this.fireflyCue = cue;
+    if (!this.revisit && this.fireflyLanternSprite) {
+      // The fingertips are 82px right of centre, the near side of the lamp
+      // another 20px from its middle. Typing stays live during the walk.
+      const x = cue.x - 80 - 102, y = cue.y + 50;
+      const kneel = () => {
+        if (cue.scene && this.fireflyCue === cue && this.fireflyLanternSprite?.parentContainer === cue) {
+          setWrenPose(this.wrenSprite, "duck");
+        }
+      };
+      if (restored) {
+        this.tweens.killTweensOf(this.wrenContainer);
+        this.wrenContainer.setPosition(x, y).setAlpha(1);
+        kneel();
+        addIdleBreath(this, this.wrenContainer, { dy: -4, durationMs: 2100 });
+      } else {
+        this.moveWrenTo(x, y, { durationMs: 460, quiet: true, onComplete: kneel });
+      }
+    }
     return cue;
   }
 
   /** The existing take-the-lantern result empties the hollow and carries the
    * same painting. Its inventory award stays at the original realm ending. */
-  private receiveFireflyLanternVisual(): void {
-    const cue = this.showFireflyHollow();
+  private receiveFireflyLanternVisual(restored: boolean): void {
+    const cue = this.showFireflyHollow(restored);
     const lantern = this.fireflyLanternSprite;
     if (!lantern?.scene) return;
     if (lantern.parentContainer === cue) {
+      cue.getByName("winter-firefly-spill")?.destroy();
       cue.remove(lantern);
       this.add.existing(lantern);
     }
     lantern.setScale(58 / lantern.height).setOrigin(0.5, 0.04).setDepth(61);
     this.holdWinterProp(lantern, 46, -65);
+    const glow = addSoftLocalLight(this, 132, 120, 0xffbe62, .30).setPosition(46, -38);
+    const reflection = addSoftLocalLight(this, 172, 26, 0xffc273, .22).setPosition(54, 3);
+    this.wrenContainer.addAt(glow, this.wrenContainer.getIndex(lantern));
+    this.wrenContainer.addAt(reflection, 0);
+    lantern.once(Phaser.GameObjects.Events.DESTROY, () => {
+      if (glow.scene) glow.destroy();
+      if (reflection.scene) reflection.destroy();
+    });
+    if (restored) {
+      this.tweens.killTweensOf(this.wrenContainer);
+      this.wrenContainer.setPosition(this.scale.width / 2, WINTER_WREN_STAGE_Y).setAlpha(1);
+      addIdleBreath(this, this.wrenContainer, { dy: -4, durationMs: 2100 });
+    } else {
+      this.resetWrenToWinterStage();
+    }
   }
 
   private clearFireflyLantern(): void {
+    this.fireflyCue?.getByName("winter-firefly-spill")?.destroy();
     const lantern = this.fireflyLanternSprite;
     this.fireflyLanternSprite = null;
     if (!lantern?.scene) return;
@@ -3718,7 +3761,10 @@ export class WinterMountainScene extends Phaser.Scene {
     if (body === this.peltCue) return this.winterForkChoiceWordPosition("pelt");
     if (body === this.fireflyCue) {
       const position = this.winterForkChoiceWordPosition("firefly");
-      if (this.fireflyCue?.getByName("winter-firefly-hollow")) position.x -= 80;
+      if (this.fireflyCue?.getByName("winter-firefly-hollow")) {
+        position.x -= 80;
+        position.y = Math.max(544, this.narration.bottom() + 78);
+      }
       return position;
     }
 
@@ -3749,7 +3795,7 @@ export class WinterMountainScene extends Phaser.Scene {
     let step = checkpointIndex(resume.index, passages.length);
     let resumeReading = resume.reading === true;
     if (checkpointStep && this.resumeCheckpoint?.step === checkpointStep) this.resumeCheckpoint = null;
-    if (owner === "firefly" && step > 0) this.showFireflyHollow();
+    if (owner === "firefly" && step > 0) this.showFireflyHollow(true);
     if (!resumeReading && (owner === "cairn" || owner === "pelt")) {
       // Retire the unanswered question on both live entry and reload.
       // A held response belongs to presentWinterPassageReaction below.
@@ -4025,7 +4071,8 @@ export class WinterMountainScene extends Phaser.Scene {
     this.setBandSpeaker(speakerName);
     const speaker = speakerName === "Heldur" ? this.heldurSprite
       : speakerName === "Huntress" ? this.huntressSprite : null;
-    listenToSpeaker(this.wrenSprite, speaker?.scene ? speaker.getWorldTransformMatrix().tx : null);
+    const memory = this.revisit ? this.cairnCue?.x ?? this.fireflyCue?.x ?? null : null;
+    listenToSpeaker(this.wrenSprite, speaker?.scene ? speaker.getWorldTransformMatrix().tx : memory);
     if (speaker?.scene) playActorAttention(this, speaker, {
       towardX: this.wrenContainer.x, lightFrom: "above", tint: PALETTE_HEX.frost,
     });

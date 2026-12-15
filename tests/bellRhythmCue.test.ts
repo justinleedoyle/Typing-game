@@ -25,7 +25,7 @@ const code = ts.transpileModule(`${constants}\nclass Harness { static nave = NAV
 const noop = () => {};
 const Harness = new Function("attachWrenHeldProp", "bellIndex", "reducedFlashes", "reducedMotion", "PALETTE_HEX", "Phaser",
   "applySceneActorLighting", "playWrenFocus", "playWrenAction", "playBodyImpact", "playDamageThud", "BELL_BURST_COLOR",
-  "setWrenPose", "isPuristToggleKey", "playClack", "satchelIconFor", "playBellToll",
+  "setWrenPose", "isPuristToggleKey", "playClack", "satchelIconFor", "playBellToll", "addLocalGroundShadow",
   `${code}; return Harness;`)(
   attachWrenHeldPropFixture, bellIndex, (scene: { reducedFlashes: boolean }) => scene.reducedFlashes,
   (scene: { reducedMotion: boolean }) => scene.reducedMotion,
@@ -34,7 +34,7 @@ const Harness = new Function("attachWrenHeldProp", "bellIndex", "reducedFlashes"
   (_scene: unknown, actor: { lit: boolean }) => { actor.lit = true; }, noop, noop, noop, noop, 0x4ab8d6,
   (actor: { pose: string }, pose: string) => { actor.pose = pose; }, () => false, noop,
   (id: string) => ({ key: `almanac-icon-${id}` }),
-  noop,
+  noop, () => new DoorPart(),
 );
 
 function encounter(tempo: number, phase: "on" | "off" | "free", reducedFlashes = true) {
@@ -299,6 +299,8 @@ await suite("Bell doorway: one static painted room and one clipped leaf pair ser
   }
   f.bell.showDoorCues();
   assertEqual(f.bell.doorwayStage, stage, "repeated choice setup reuses the same architectural owner");
+  assertEqual(f.wren.children.filter(part => part.name === "bell-nave-contact").length, 1,
+    "nave footing stays with the boots and cannot stack on repeated setup");
   assertEqual(f.images.length, 3, "repeated setup cannot duplicate background or leaves");
   assertEqual(f.canvases.size, 2, "clipped leaf textures are prepared once");
   const other = { scene: true, x: 690, y: 812 };
@@ -438,8 +440,10 @@ await suite("Bell force door: original OPEN and four breaking words open that sa
 await suite("Bell doorway cleanup: interrupted openings cannot survive shutdown or contaminate re-entry", () => {
   const f = doorFixture(); f.bell.showDoorCues();
   const prior = f.bell.doorwayStage as DoorPart;
+  const contact = f.wren.getByName("bell-nave-contact")!;
   f.bell.openForceDoorCue();
   f.bell.clearBellForkCues();
+  assertEqual(contact.scene, null, "the floor contact cannot follow Wren into open water");
   assertEqual([prior.scene, f.bell.doorChantCue, f.bell.doorForceCue, f.bell.doorwayStage], [null, null, null, null], "the actual shutdown cleanup owns every architectural reference");
   const before = f.animations.length; f.bell.openForceDoorCue();
   assertEqual(f.animations.length, before, "a late force callback cannot start motion after cleanup");

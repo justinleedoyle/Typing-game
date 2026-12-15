@@ -246,7 +246,7 @@ assert.deepEqual(winter.winterPassageWordPosition(lantern, -34, "follow the ligh
   { x: 1330, y: 650 }, "the live firefly passage stays over the actual light group instead of Wren");
 hollowVisible = true;
 assert.deepEqual(winter.winterPassageWordPosition(lantern, -4, "take the lantern"),
-  { x: 1250, y: 650 }, "the take passage follows the real hollow80px left of its tree owner");
+  { x: 1250, y: 544 }, "the take passage follows the hollow and clears the approaching hood");
 assert.deepEqual(winter.winterPassageWordPosition({ scene: true, x: 1330, y: 790 }, -34, "take the lantern"),
   { x: 1150, y: 654 }, "unrecognized owners retain their existing generic placement");
 console.log("chapterFlow: actual cairn and pelt passage layouts stay clear of Wren");
@@ -255,7 +255,7 @@ console.log("chapterFlow: actual cairn and pelt passage layouts stay clear of Wr
 // bounds. In particular Winter's middle "one" and Wood's "remembered" crossed
 // the hood despite the ground memory marker being correctly placed.
 for (const [sceneName, feetY, passages] of [
-  ["WinterMountainScene", 842, [
+  ["WinterMountainScene", 900, [
     ["the", "old", "one", "rests", "now"],
     ["the", "snow", "keeps", "the", "quiet"],
     ["cold,", "and", "still,", "and", "clean"],

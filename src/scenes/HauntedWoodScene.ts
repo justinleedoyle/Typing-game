@@ -796,6 +796,7 @@ export class HauntedWoodScene extends Phaser.Scene {
   private showRevisitMemoryCue(idx: number, total: number): void {
     this.dismissRevisitMemoryCue(false);
     const pos = this.revisitMemoryCuePosition(idx, total);
+    if (Math.abs(pos.x - this.wrenContainer.x) > 64) listenToSpeaker(this.wrenSprite, pos.x);
     const cue = this.add.container(pos.x, pos.y).setDepth(42).setAlpha(0);
     this.revisitMemoryCue = cue;
 
@@ -3528,7 +3529,8 @@ export class HauntedWoodScene extends Phaser.Scene {
     const speaker = speakerName === "Inga" ? this.ingaFigure
       : speakerName === "Lost ghost" ? this.ingaFigure
       : (speakerName === "Ghost-King" || this.checkpointStep === "bargain") ? this.ghostKingBody : null;
-    listenToSpeaker(this.wrenSprite, speaker?.scene ? speaker.getWorldTransformMatrix().tx : null);
+    const memory = this.revisit ? this.offeringCue?.x ?? this.boneFluteCue?.x ?? null : null;
+    listenToSpeaker(this.wrenSprite, speaker?.scene ? speaker.getWorldTransformMatrix().tx : memory);
     if (speakerName === "Inga" || speakerName === "Lost ghost") {
       this.attendInga();
     } else if (speakerName === "Ghost-King") {

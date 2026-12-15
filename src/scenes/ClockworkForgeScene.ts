@@ -842,6 +842,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
   private showRevisitMemoryCue(idx: number, total: number): void {
     this.dismissRevisitMemoryCue(false);
     const pos = this.revisitMemoryCuePosition(idx, total);
+    if (Math.abs(pos.x - this.wrenContainer.x) > 64) listenToSpeaker(this.wrenSprite, pos.x);
     const cue = this.add.container(pos.x, pos.y).setDepth(42).setAlpha(0);
     this.revisitMemoryCue = cue;
 
@@ -3776,7 +3777,8 @@ export class ClockworkForgeScene extends Phaser.Scene {
     const speaker = speakerName === "Forn" ? this.fornSprite
       : speakerName === "Old Gregor" ? this.gregorSprite
       : speakerName === "Apprentice" ? this.apprenticeSprite : null;
-    listenToSpeaker(this.wrenSprite, speaker?.scene ? speaker.getWorldTransformMatrix().tx : null);
+    const memory = this.revisit ? this.bellowsWorkstation?.x ?? this.apprenticeCue?.x ?? this.revisitGolem?.x ?? null : null;
+    listenToSpeaker(this.wrenSprite, speaker?.scene ? speaker.getWorldTransformMatrix().tx : memory);
     if (speaker?.scene) playActorAttention(this, speaker, {
       towardX: this.wrenContainer.x, lightFrom: "below", tint: PALETTE_HEX.ember,
     });

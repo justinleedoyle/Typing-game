@@ -1010,6 +1010,7 @@ export class SkyIslandScene extends Phaser.Scene {
   private showRevisitMemoryCue(idx: number, total: number): void {
     this.dismissRevisitMemoryCue(false);
     const pos = this.revisitMemoryCuePosition(idx, total);
+    if (Math.abs(pos.x - this.wrenContainer.x) > 64) listenToSpeaker(this.wrenSprite, pos.x);
     const cue = this.add.container(pos.x, pos.y).setDepth(42).setAlpha(0);
     this.revisitMemoryCue = cue;
 
@@ -3912,7 +3913,8 @@ export class SkyIslandScene extends Phaser.Scene {
     const speaker = speakerName === "Etta" ? this.ettaSprite
       : speakerName === "Scholar-Spirit" ? this.bossContainer
       : speakerName === "Lantern-Lighter" ? this.lighterSprite : null;
-    listenToSpeaker(this.wrenSprite, speaker?.scene ? speaker.getWorldTransformMatrix().tx : null);
+    const memory = this.revisit ? this.ettaBookShelf?.x ?? this.beaconFlameCue?.x ?? null : null;
+    listenToSpeaker(this.wrenSprite, speaker?.scene ? speaker.getWorldTransformMatrix().tx : memory);
     if (speaker?.scene) playActorAttention(this, speaker, {
       towardX: this.wrenContainer.x, lightFrom: "left", tint: PALETTE_HEX.brass,
     });

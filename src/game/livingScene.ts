@@ -1529,13 +1529,15 @@ export function addAmbientDrift(
   const defaultColor = colorFor(opts.kind);
   for (let i = 0; i < opts.count; i++) {
     const particle = scene.add.graphics();
-    drawParticle(
-      particle,
-      opts.kind,
-      opts.color ?? defaultColor,
-      Phaser.Math.FloatBetween(opts.minSize ?? 2, opts.maxSize ?? 7),
-      opts.alpha ?? alphaFor(opts.kind),
-    );
+    const size = Phaser.Math.FloatBetween(opts.minSize ?? 2, opts.maxSize ?? 7);
+    const alpha = opts.alpha ?? alphaFor(opts.kind);
+    if (opts.kind === "mist") {
+      // Broad drifting vapour has no hard outline. The small, fast combat
+      // particles keep their distinct silhouettes and original drawing cost.
+      paintSoftEllipse(particle, 0, 0, size * 12, size * 3.7, opts.color ?? defaultColor, alpha);
+    } else {
+      drawParticle(particle, opts.kind, opts.color ?? defaultColor, size, alpha);
+    }
     container.add(particle);
     launchParticle(scene, particle, opts, area, true, () => alive);
   }

@@ -21,12 +21,13 @@ const code = ts.transpileModule(`${constants}\nclass Winter {
 }`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
 const noop = () => {};
 const globals = {
-    attachWrenHeldProp: attachWrenHeldPropFixture,
+  attachWrenHeldProp: attachWrenHeldPropFixture,
+  setWrenPose: (actor: any, pose: string) => { actor.pose = pose; },
   checkpointIndex, committedWinterChoices, winterReturnPending,
   PALETTE_HEX: { frost: 1, brass: 2 },
   Phaser: { Math: { Clamp: (value: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, value)) }, GameObjects: { Events: { DESTROY: "destroy" } } },
   reducedMotion: (scene: any) => scene.store.get().reducedMotion, satchelIconFor: (id: string) => ({ key: `almanac-icon-${id}` }),
-  addLocalGroundShadow: () => display(), addContainerWake: noop, addIdleBreath: noop,
+  addLocalGroundShadow: () => display(), addSoftLocalLight: () => display(), addContainerWake: noop, addIdleBreath: noop,
   decorativeTween: noop, applySceneActorLighting: (_scene: unknown, item: any) => { item.lit = true; },
   playWrenAction: noop, playWrenFocus: noop, playBodyImpact: noop,
   playClaimLine: (scene: any, ...points: any[]) => scene.claimLines.push(points),
@@ -76,6 +77,10 @@ function fixture(initial: SaveState = emptySave()) {
     candles: 3, foxDecided: true, foxSpared: true, fork1Choice: null, fork2Choice: null,
     fireflyCue: null, fireflyLanternSprite: null, scale: { width: 1920, height: 1080 },
     forkChoiceWordAnchors: [], anchors: [], pulses: [], claimLines: [],
+    moveWrenTo(x: number, y: number, options: any) {
+      scene.wrenContainer.setPosition(x, y); options.onComplete();
+    },
+    resetWrenToWinterStage() { scene.wrenContainer.setPosition(960, 842); },
     wrenContainer: display(960, 842), wrenSprite: display(), textures: { exists: () => true },
     add: { container: display, graphics: () => display(),
       image(x: number, y: number, key: string) { const image = display(x, y, key); images.push(image); return image; },
@@ -109,6 +114,8 @@ await suite("Winter fireflies: the first earned response reveals a grounded holl
   f.target().onComplete();
   assert(!looseLights.scene, "loose floating fireflies retire when they enter the paper lantern");
   const tree = f.scene.fireflyCue.getByName("winter-firefly-tree"), lantern = f.scene.fireflyLanternSprite;
+  assertEqual([f.scene.wrenContainer.x + 82, f.scene.wrenContainer.y - 54, f.scene.wrenSprite.pose],
+    [f.scene.fireflyCue.x + lantern.x - 20, f.scene.fireflyCue.y + lantern.y, "duck"], "Wren reaches the actual lamp with a cupped hand");
   assert(tree.lit && lantern.lit, "both existing paintings share the chapter lighting");
   assertEqual([tree.key, lantern.key], ["winter-fallen-pine", "almanac-icon-firefly-lantern"], "the hollow reuses accepted winter wood and paper-lantern art");
   assertEqual([f.scene.fireflyCue.x, f.scene.fireflyCue.y, lantern.parentContainer], [1330, 790, f.scene.fireflyCue], "the lantern waits inside a stationary tree at the original choice anchor");
@@ -119,7 +126,7 @@ await suite("Winter fireflies: the first earned response reveals a grounded holl
   assert(restored.gate() && restored.scene.fireflyLanternSprite.parentContainer === restored.scene.fireflyCue, "the actual earned first response restores the waiting lantern");
   restored.continue();
   assertEqual(restored.target().word, "take the lantern", "one original Continue reaches the second phrase");
-  assertEqual([restored.target().x, restored.target().y], [1250, 650], "the restored take phrase follows the actual hollow80px left of the tree owner");
+  assertEqual([restored.target().x, restored.target().y], [1250, 544], "the restored take phrase follows the hollow and clears the approach");
   const anchor = restored.scene.anchors.at(-1);
   assertEqual([anchor.body, anchor.sourceOffsetX, anchor.sourceOffsetY], [restored.scene.fireflyCue, -80, -4], "the actual word tether meets the lantern in its hollow");
   restored.target().onClaim({ spell: false, alt: false }); restored.target().onAdvance(1, 16);
@@ -132,18 +139,22 @@ await suite("Winter firefly passages: large dialogue preserves subject alignment
   const f = fixture(save); f.scene.startFireflyBranch(2); f.continue();
   assertEqual([f.target().x, f.target().y], [f.scene.fireflyCue.x, 650], "large-dialogue follow input uses its actual firefly owner");
   f.target().onComplete(); f.continue();
-  assertEqual([f.target().x, f.target().y], [f.scene.fireflyCue.x - 80, 650], "large-dialogue taking input stays above the real hollow");
+  assertEqual([f.target().x, f.target().y], [f.scene.fireflyCue.x - 80, 544], "large-dialogue taking input stays above the real hollow");
   for (const target of [f.target()]) {
     assert(target.y - 36 > f.scene.narration.bottom() + 24, "the complete phrase clears the larger narration card");
     const halfWidth = target.word.length * target.fontSize * 0.6 / 2 + 24;
-    assert(target.x - halfWidth > f.scene.wrenContainer.x + 90, "the entire take phrase clears Wren's hood");
+    assert(target.x - halfWidth > f.scene.wrenContainer.x + 90 || target.y + 36 < f.scene.wrenContainer.y - 240, "the take phrase clears Wren throughout the approach");
   }
 });
 
 await suite("Winter fireflies: taking and reloading carry the same lantern and leave the hollow empty", async () => {
   const f = fixture(); f.scene.startFireflyBranch(2); f.continue(); f.target().onComplete(); f.continue();
   const lantern = f.scene.fireflyLanternSprite, hollow = f.scene.fireflyCue;
+  const spill = hollow.getByName("winter-firefly-spill");
+  assertEqual([spill.x, spill.y, spill.children.length], [lantern.x, lantern.y, 2], "wood and snow are lit from the lantern's actual position");
   f.target().onComplete();
+  assertEqual([f.scene.wrenContainer.x, f.scene.wrenContainer.y], [960, 842], "Wren brings the lantern back to the path");
+  assert(!spill.scene, "the light inside the tree leaves as soon as Wren takes the lantern");
   assertEqual([f.scene.fireflyLanternSprite, lantern.parentContainer, lantern.x, lantern.y, lantern.depth], [lantern, f.scene.wrenContainer, 46, -65, 61], "the same lantern leaves the hollow and its loop meets Wren's fingers in the breathing body container");
   assertEqual([lantern.scale * lantern.height, ...lantern.origin], [58, 0.5, 0.04], "the resized lantern hangs from its actual top loop, not a centered chest anchor");
   assert(f.scene.wrenContainer.children.indexOf(lantern) > f.scene.wrenContainer.children.indexOf(f.scene.wrenSprite), "the lantern remains visible above the opaque cloak");
@@ -161,6 +172,16 @@ await suite("Winter fireflies: taking and reloading carry the same lantern and l
   assertEqual(restored.store.get().satchel, [], "the original realm ending still owns the reward");
   f.scene.clearWinterForkCues();
   assert(!lantern.scene && !hollow.scene, "scene cleanup releases both held art and the planted tree");
+});
+
+await suite("Winter fireflies: the empty tree on a revisit retains its bark without a second light", () => {
+  const f = fixture();
+  f.scene.revisit = true;
+  const tree = f.scene.showFireflyHollow();
+  assertEqual(f.scene.wrenContainer.x, 960, "revisiting the empty hollow never replays the search");
+  f.scene.clearFireflyLantern();
+  assert(!tree.getByName("winter-firefly-spill") && !f.scene.fireflyLanternSprite, "a collected lamp cannot light the old hollow");
+  assert(tree.getByName("winter-firefly-tree").scene, "the pine remains in the valley");
 });
 
 await suite("Winter firefly task: each live phrase names the current action after normal or saved Continue", async () => {

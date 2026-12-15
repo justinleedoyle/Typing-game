@@ -805,6 +805,7 @@ export class SunkenBellScene extends Phaser.Scene {
   private showRevisitMemoryCue(idx: number, total: number): void {
     this.dismissRevisitMemoryCue(false);
     const pos = this.revisitMemoryCuePosition(idx, total);
+    if (Math.abs(pos.x - this.wrenContainer.x) > 64) listenToSpeaker(this.wrenSprite, pos.x);
     const cue = this.add.container(pos.x, pos.y).setDepth(-1).setAlpha(0);
     this.revisitMemoryCue = cue;
 
@@ -3966,6 +3967,11 @@ export class SunkenBellScene extends Phaser.Scene {
       this.tweens.killTweensOf(this.wrenContainer);
       this.resetWrenToFront();
       this.wrenContainer.setPosition(NAVE_DOOR.wrenX, NAVE_DOOR.wrenY).setScale(1).setAlpha(1).setVisible(true);
+      // Only the nave has a solid floor. Carry contact across the threshold
+      // with the boots and leave it behind for swimming in open water.
+      this.wrenContainer.addAt(addLocalGroundShadow(this, 130, 19, {
+        y: 1, alpha: .58, color: 0x0c181b,
+      }).setName("bell-nave-contact"), 0);
       if (this.wrenSprite?.scene) this.wrenSprite.setAlpha(1).setVisible(true);
     }
     if (!this.doorChantCue?.scene) {
@@ -4135,6 +4141,7 @@ export class SunkenBellScene extends Phaser.Scene {
       stage.destroy();
     }
     if ((stage || wasCrossing) && this.wrenContainer?.scene) {
+      this.wrenContainer.getByName("bell-nave-contact")?.destroy();
       this.tweens.killTweensOf(this.wrenContainer);
       this.wrenContainer.setPosition(WREN_X, WREN_Y).setScale(1).setAlpha(1).setVisible(true);
       this.resetWrenToFront();
@@ -4729,7 +4736,8 @@ export class SunkenBellScene extends Phaser.Scene {
     this.setBandSpeaker(speakerName);
     const speaker = speakerName === "Old Olin" ? this.olinImage
       : speakerName === "King Aurland" ? this.aurlandImage : null;
-    listenToSpeaker(this.wrenSprite, speaker?.scene ? speaker.getWorldTransformMatrix().tx : null);
+    const memory = this.revisit ? (this.doorwayStage?.scene ? NAVE_DOOR.centerX : null) : null;
+    listenToSpeaker(this.wrenSprite, speaker?.scene ? speaker.getWorldTransformMatrix().tx : memory);
     if (speaker?.scene) playActorAttention(this, speaker, {
       towardX: this.wrenContainer.x, lightFrom: "above", tint: BELL_BURST_COLOR,
     });

@@ -246,6 +246,48 @@ await suite("saveSync: auth timeout exposes only guest data and causes no late w
   assertEqual(cloud.writes.length, 0, "late auth resolution does not mutate cloud");
 });
 
+await suite("saveSync: a failed identity check can recover as guest without touching an account", async () => {
+  const { local, account, cloud, synced } = fixture();
+  await local.save(state("Guest", 50));
+  const other = state("Account", 100);
+  await account.save(other);
+  let offline = true, checks = 0;
+  cloud.currentUserId = async () => {
+    checks++;
+    if (offline) throw new CloudSaveError();
+    return null;
+  };
+  assert(!synced.matchesSaveOwner(null), "unbound has no selected save yet");
+  const store = await SaveStore.load(synced);
+  assert(store.matchesSaveOwner(null) && !store.matchesSaveOwner("account-a"), "guest fallback is always distinct from an account");
+  store.recordKeystroke("g", true);
+  assert(await rejects(store.flush(), CloudSaveError), "a second failed check is still visible to the caller");
+  assertEqual((await local.load())?.keyStats.g.hits, 1, "offline guest typing is durable");
+  offline = false;
+  await Promise.all([store.flush(), store.flush()]);
+  await store.flush();
+  assertEqual([checks, store.getLastError()], [3, null], "concurrent retries share verification and a confirmed guest no longer needs it");
+  assertEqual([cloud.reads, cloud.writes, await account.load()], [0, [], other], "guest retry neither fetches nor writes account progress");
+  const offlineStore = new SaveStore({ load: async () => null, save: async () => {} }, emptySave());
+  assert(offlineStore.matchesSaveOwner(null) && offlineStore.matchesSaveOwner("account-a"), "offline and review stores do not require a browser account");
+});
+
+await suite("saveSync: a signed-in identity found after guest fallback requires Title and never silently changes the save", async () => {
+  const { local, account, cloud, synced } = fixture();
+  const guest = state("Guest", 10), other = state("Account", 20);
+  await local.save(guest); await account.save(other); cloud.rows.set("account-a", other);
+  cloud.currentUserId = async () => { throw new CloudSaveError(); };
+  const store = await SaveStore.load(synced);
+  cloud.currentUserId = async () => "account-a";
+  assert(await rejects(store.flush(), SaveReloadRequiredError), "an account requires a deliberate reload");
+  assertEqual([store.get(), store.matchesSaveOwner(null), store.matchesSaveOwner("account-a")], [guest, true, false], "the guest store remains bound to the guest");
+  assertEqual([cloud.reads, cloud.writes, await account.load()], [0, [], other], "retry cannot read or overwrite the newly discovered account");
+  const opened = await SaveStore.load(synced);
+  assertEqual([opened.get(), opened.matchesSaveOwner("account-a"), opened.matchesSaveOwner(null), opened.matchesSaveOwner("account-b")],
+    [other, true, false, false], "fresh load binds exactly the new account");
+  assertEqual(await local.load(), guest, "the guest original is unchanged");
+});
+
 await suite("saveSync: Supabase error results reject rather than pretending to save", async () => {
   const db = supabaseFixture();
   const backend = new SupabaseBackend(async () => db.client);
@@ -729,7 +771,8 @@ await suite("saveSync: newly available cloud progress requires choice instead of
     assert(await rejects(store.flush(), SaveConflictError), `${kind}: recovered remote needs an explicit choice`);
     assertEqual(synced.getConflict(), { local, cloud: remote }, `${kind}: the real alternatives are exposed without losing either`);
     assertEqual(store.get(), local, `${kind}: current scene retains its unchanged local state`);
-    assertEqual([...storage.values.entries()], before, `${kind}: no primary/backup mutation precedes selection`);
+    assertEqual([...storage.values.entries()], [...before, [`${account.storageKey}.cloud-conflict.pending`,
+      JSON.stringify({ version: 1, local, cloud: remote })]], `${kind}: only a pending comparison is added, primary and backup stay unchanged`);
     assertEqual(cloud.writes, [], `${kind}: retry never overwrites the returned cloud journey`);
     assertEqual(cloud.rows.get("account-a"), remote, `${kind}: account progress stays exact`);
   }
@@ -905,7 +948,8 @@ await suite("saveSync: repeating failed-load retry cannot bypass a discovered sa
     assert(await rejects(store.flush(), SaveConflictError), "another retry does not count as selecting a journey");
     assertEqual(cloud.reads, reads, "an unresolved choice is not reinterpreted as a fresh boot read");
     assertEqual(synced.getConflict(), { local, cloud: remote }, "both alternatives remain stable until explicit choice");
-    assertEqual([...storage.values.entries()], before, "repeated retry changes no original primary or backup");
+    assertEqual([...storage.values.entries()], [...before, [`${account.storageKey}.cloud-conflict.pending`,
+      JSON.stringify({ version: 1, local, cloud: remote })]], "repeated retry keeps a single comparison and changes no original primary or backup");
     assertEqual(cloud.writes, [], "the newer account is never overwritten by retry alone");
     cloud.rows.set("account-a", copy(local));
     assert(await rejects(store.flush(), SaveConflictError), "a later remote change still cannot silently close the unresolved choice");
@@ -1033,6 +1077,184 @@ await suite("saveSync: Title loading cannot silently choose an already discovere
     cloud.readError = null;
     const selected = await synced.resolveConflict("cloud");
     assertEqual((await SaveStore.load(synced)).get(), selected, `${offline}: explicit choice releases normal Title loading`);
+  }
+});
+
+await suite("saveSync: a new Title backend and offline reload both remember a conflicting chapter position", async () => {
+  for (const source of ["local", "cloud"] as const) {
+    const { storage, account, cloud, synced } = fixture();
+    const shared: SaveState = { ...state("Mountain journey", 100), typewriterAwakened: true,
+      checkpoint: { scene: "WinterMountainScene", step: "trail", data: { index: 1 } } };
+    await account.save(shared); cloud.rows.set("account-a", shared);
+    const active = await SaveStore.load(synced);
+    const remote = copy(shared);
+    remote.checkpoint!.data.index = 3; remote.updatedAt = 200;
+    cloud.rows.set("account-a", remote);
+    active.update(save => { save.audioLevel = "quiet"; });
+    assert(await rejects(active.flush(), SaveConflictError), "the other device advanced while this one changed volume");
+    active.update(save => { save.reducedMotion = true; });
+    assert(await rejects(active.flush(), SaveConflictError), "ordinary play cannot revoke a pending decision");
+    const local = copy(active.get());
+    const reopen = () => new SyncedBackend(new LocalStorageBackend(storage), cloud, { cloudDelayMs: 60_000 });
+    cloud.readError = new CloudSaveError();
+    const offline = reopen();
+    assert(await rejects(SaveStore.load(offline), SaveConflictError), "a new offline backend remembers the account comparison");
+    assertEqual(offline.getConflict(), { local, cloud: remote }, "offers the latest durable device save and the last observed account save");
+    cloud.readError = null;
+    const title = reopen();
+    assert(await rejects(SaveStore.load(title), SaveConflictError), "a newer device timestamp cannot choose for the player after reload");
+    assert(await rejects(title.flush(), SaveConflictError), "flush cannot accept either candidate");
+    assertEqual([title.getConflict(), await account.load(), cloud.rows.get("account-a"), cloud.writes],
+      [{ local, cloud: remote }, local, remote, []], "both exact positions are preserved before confirmation");
+    const selected = await title.resolveConflict(source);
+    assertEqual(selected.checkpoint, source === "cloud" ? remote.checkpoint : local.checkpoint, "only an explicit choice changes the active chapter");
+    assertEqual((await SaveStore.load(reopen())).get(), selected, "a successful choice clears the pending comparison across backend instances");
+    assertEqual(cloud.writes.map(write => write.state), [selected], "only the selected journey reaches the account");
+  }
+});
+
+await suite("saveSync: Title notices a comparison discovered in another tab during its cloud read", async () => {
+  for (const offline of [false, true]) {
+    const { storage, account, cloud, synced } = fixture();
+    const base = state("Same journey", 100);
+    await account.save(base); cloud.rows.set("account-a", base);
+    await synced.load();
+    const local = { ...base, updatedAt: 200, reducedMotion: true };
+    const remote = { ...base, updatedAt: 300, checkpoint: { scene: "OpeningScene" as const, step: "typewriter", data: {} } };
+    await synced.save(local); cloud.rows.set("account-a", remote);
+    const read = cloud.load.bind(cloud), entered = deferred(), resume = deferred();
+    cloud.load = async owner => {
+      cloud.load = read;
+      entered.resolve();
+      await resume.promise;
+      if (offline) throw new CloudSaveError();
+      return read(owner);
+    };
+    const title = new SyncedBackend(new LocalStorageBackend(storage), cloud);
+    const rejected = rejects(title.load(), SaveConflictError);
+    await entered.promise;
+    assert(await rejects(synced.flush(), SaveConflictError), "first tab discovers a conflict");
+    resume.resolve();
+    assert(await rejected, "the tab opening Title cannot choose for the player");
+    assertEqual([title.getConflict(), await account.load(), cloud.writes], [{ local, cloud: remote }, local, []],
+      "the newer online copy cannot overwrite the device during a delayed load");
+  }
+});
+
+await suite("saveSync: a newer clock cannot wipe an unfinished chapter before a conflict has been noticed", async () => {
+  for (const scene of ["OpeningScene", "WinterMountainScene"] as const) {
+    const { account, cloud, synced } = fixture();
+    const pending: SaveState = { ...state("In progress", 100), typewriterAwakened: scene !== "OpeningScene",
+      checkpoint: { scene, step: scene === "OpeningScene" ? "typewriter" : "trail", data: {} } };
+    const stale: SaveState = { ...pending, checkpoint: null, audioLevel: "quiet", updatedAt: 300 };
+    await account.save(stale); cloud.rows.set("account-a", pending);
+    assert(await rejects(synced.load(), SaveConflictError), "an unfinished checkpoint cannot disappear because of a preference change");
+    assertEqual([await account.load(), cloud.rows.get("account-a"), cloud.writes], [stale, pending, []], "both original copies survive");
+    const other = fixture();
+    const complete = copy(stale);
+    if (scene === "OpeningScene") complete.typewriterAwakened = true;
+    else complete.realms["winter-mountain"] = { cleared: true, choices: {} };
+    await other.account.save(complete); other.cloud.rows.set("account-a", pending);
+    assertEqual(await other.synced.load(), complete, "earned chapter completion can still retire a marker");
+    await other.synced.flush();
+  }
+});
+
+await suite("saveSync: pending comparisons belong only to that account and survive interrupted resolution", async () => {
+  const { local, account, cloud, storage, synced } = fixture();
+  const a = state("Device", 100), remote = state("Cloud", 200), b = state("Second account", 300), guest = state("Guest", 400);
+  await local.save(guest); await local.forUser("account-b").save(b);
+  await account.save(a); cloud.rows.set("account-a", a); cloud.rows.set("account-b", b);
+  await synced.load(); cloud.rows.set("account-a", remote); await synced.save({ ...a, updatedAt: 500 });
+  assert(await rejects(synced.flush(), SaveConflictError), "changed remote requires review");
+  cloud.writeError = new CloudSaveError();
+  assert(await rejects(synced.resolveConflict("local"), CloudSaveError), "selection reached the device but the network failed");
+  const reopen = () => new SyncedBackend(new LocalStorageBackend(storage), cloud);
+  for (const identity of [null, "account-b"]) {
+    cloud.user = identity;
+    const different = reopen();
+    assertEqual([await different.load(), different.getConflict()], [identity ? b : guest, null], "unrelated slots are unaffected");
+  }
+  cloud.user = "account-a"; cloud.writeError = null;
+  const returned = reopen();
+  assert(await rejects(returned.load(), SaveConflictError), "an interrupted upload cannot be retried by an unconfirmed fresh session");
+  const latest = { ...remote, updatedAt: 600, textScale: "large" as const };
+  cloud.rows.set("account-a", latest);
+  assert(await rejects(returned.resolveConflict("cloud"), SaveConflictError), "changed account data needs fresh consent");
+  cloud.readError = new CloudSaveError();
+  const offline = reopen();
+  assert(await rejects(offline.load(), SaveConflictError), "refreshed comparison is still available offline");
+  assertEqual([offline.getConflict()?.cloud, cloud.writes], [latest, []], "an outdated choice cannot reach the account");
+});
+
+await suite("saveSync: delayed guest verification and old Title requests cannot replace a new account", async () => {
+  for (const phase of ["guest retry", "identity", "remote", "remote failure"] as const) {
+    const { local, cloud, synced } = fixture();
+    const selected = state("Second account", 200);
+    await local.forUser("account-b").save(selected);
+    cloud.rows.set("account-b", selected);
+    await local.forUser("account-a").save(state("First account", 100));
+    cloud.rows.set("account-a", { ...state("Old remote", 300), runId: "other" });
+    const entered = deferred(), resume = deferred();
+    const earlier = async () => {
+      entered.resolve();
+      await resume.promise;
+    };
+    let old: Promise<unknown>;
+    if (phase === "guest retry") {
+      cloud.currentUserId = async () => { throw new CloudSaveError(); };
+      const guest = await SaveStore.load(synced);
+      cloud.currentUserId = async () => { await earlier(); return null; };
+      old = guest.flush();
+    } else {
+      if (phase === "identity") cloud.currentUserId = async () => { await earlier(); return "account-a"; };
+      const read = cloud.load.bind(cloud);
+      cloud.load = async owner => {
+        if (owner === "account-a") {
+          await earlier();
+          if (phase === "remote failure") throw new CloudSaveError();
+        }
+        return read(owner);
+      };
+      old = synced.load();
+    }
+    const rejected = rejects(old, CloudSaveError);
+    await entered.promise;
+    cloud.user = "account-b";
+    cloud.currentUserId = async () => "account-b";
+    const current = await SaveStore.load(synced);
+    resume.resolve();
+    assert(await rejected, phase + ": obsolete owner cannot finish a delayed request");
+    await current.flush();
+    assertEqual([current.matchesSaveOwner("account-b"), current.get(), current.getLastError(), synced.getConflict()], [true, selected, null, null],
+      phase + ": stale results cannot replace the active save or create an unrelated decision");
+    assertEqual([local.forUser("account-b").pendingCloudChoice(), cloud.writes], [null, []], phase + ": owner changes write no cloud data or stale comparisons");
+  }
+});
+
+await suite("saveSync: failed comparison storage is retried before sending the player to Title", async () => {
+  for (const initialReadFailed of [false, true]) {
+    const { account, storage, synced, cloud } = fixture();
+    const base = state("Shared", 100), other = state("Other device", 200);
+    await account.save(base); cloud.rows.set("account-a", base);
+    if (initialReadFailed) cloud.readError = new CloudSaveError();
+    const store = await SaveStore.load(synced);
+    cloud.readError = null; cloud.rows.set("account-a", other);
+    if (!initialReadFailed) store.update(s => { s.audioLevel = "off"; });
+    const write = storage.setItem.bind(storage);
+    storage.setItem = (key, value) => {
+      if (key.endsWith(".cloud-conflict.pending")) throw new Error("Simulated full device");
+      write(key, value);
+    };
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const error = await store.flush().then(() => null, reason => reason);
+      assert(error instanceof Error && !(error instanceof SaveConflictError), "insufficient storage cannot claim a choice is ready on Title");
+    }
+    storage.setItem = write;
+    assert(await rejects(store.flush(), SaveConflictError), "a later retry saves the pending choice before allowing review");
+    const title = new SyncedBackend(new LocalStorageBackend(storage), cloud);
+    assert(await rejects(title.load(), SaveConflictError), "the fresh backend can now recover the choice");
+    assertEqual([title.getConflict(), cloud.writes], [{ local: store.get(), cloud: other }, []], "both originals are intact");
   }
 });
 

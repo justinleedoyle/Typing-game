@@ -1,6 +1,6 @@
 import { cloudReturnUrl } from "../cloudReturn";
 import { saveJourneySummary } from "../saveChoice";
-import { type SaveStore, type SyncedBackend, type SaveState } from "../saveState";
+import { SaveReloadRequiredError, type SaveStore, type SyncedBackend, type SaveState } from "../saveState";
 import { currentUserId, signInWithGoogle, signOut } from "../supabaseClient";
 import { showRecoveryDialog, type RecoveryDialog, type RecoveryDialogAction } from "./recoveryDialog";
 
@@ -31,11 +31,15 @@ export function showCloudSaves(options: CloudOptions): { destroy(): void } {
   const show = (title: string, message: string, actions: RecoveryDialogAction[], detail?: string) => {
     if (closed) return;
     dialog?.destroy();
-    dialog = showRecoveryDialog({ title, message, detail, actions });
+    dialog = showRecoveryDialog({ title, message, detail, actions, journey: true });
   };
   const fail = (reason: string) => {
     changed = !!options.backend;
     show("Cloud saves", reason, [cancel("Go back")]);
+  };
+  const accountChanged = () => {
+    changed = true;
+    show("Account changed", "Return to the title to open the current journey. Your other journey has been kept.", [cancel("Return to the title")]);
   };
   const run = async (task: "leave" | "connect" | "copy", owner: string | null, guest?: SaveState) => {
     dialog.setBusy(true);
@@ -43,8 +47,9 @@ export function showCloudSaves(options: CloudOptions): { destroy(): void } {
     try {
       await options.store.flush();
       if (closed) return;
-      if (await currentUserId() !== owner) return fail("Your account changed in another window. Reopen the title to check the current journey.");
-    } catch {
+      if (await currentUserId() !== owner || !options.store.matchesSaveOwner(owner)) return accountChanged();
+    } catch (error) {
+      if (error instanceof SaveReloadRequiredError) return accountChanged();
       return fail("Saving could not finish. Keep the game open and try again when connected.");
     }
     if (closed) return;
@@ -78,6 +83,7 @@ export function showCloudSaves(options: CloudOptions): { destroy(): void } {
   async function open() {
     const owner = await currentUserId();
     if (closed) return;
+    if (!options.store.matchesSaveOwner(owner)) return accountChanged();
     if (!owner) {
       if (!cloudReturnUrl(location)) return fail("Cloud saves are available at almanac.justindoyle.io and the original GitHub Pages address. You can play here as a guest.");
       show(options.returning ? "Sign-in didn’t finish" : "Cloud saves",

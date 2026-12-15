@@ -67,15 +67,20 @@ function chooseBrowserJourney(signal: AbortSignal): Promise<SaveState | null> {
 function comparison(preview: SaveImportPreview): HTMLElement | undefined {
   if (typeof document === "undefined") return undefined;
   const row = document.createElement("div");
-  Object.assign(row.style, { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(250px, 100%), 1fr))", gap: "18px", textAlign: "left", margin: "0 0 28px" });
+  row.className = "journey-comparison";
   for (const [label, state] of [["Saved here", preview.current], ["From the journey file", preview.incoming]] as const) {
     const card = document.createElement("section");
-    Object.assign(card.style, { border: "1px solid #9e7f3c", borderRadius: "8px", background: "#211c13", padding: "20px" });
     const heading = document.createElement("h2"); heading.textContent = label;
-    Object.assign(heading.style, { color: "#e6c574", fontSize: "21px", fontWeight: "normal", margin: "0 0 12px" });
     const summary = document.createElement("p"); summary.textContent = state ? saveJourneySummary(state) : "No saved journey yet";
-    Object.assign(summary.style, { whiteSpace: "pre-line", fontSize: "20px", lineHeight: "1.5", margin: "0" });
-    card.append(heading, summary); row.append(card);
+    card.append(heading, summary);
+    if (state && Number.isFinite(new Date(state.updatedAt).getTime())) {
+      const saved = document.createElement("time");
+      const date = new Date(state.updatedAt);
+      saved.dateTime = date.toISOString();
+      saved.textContent = date.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+      card.append(saved);
+    }
+    row.append(card);
   }
   return row;
 }
@@ -101,7 +106,7 @@ export function showJourneyTransfer(options: {
   const clearDownload = () => { download?.dispose(); download = undefined; };
   const destroy = () => { destroyed = true; generation++; picker.abort(); clearDownload(); dialog?.destroy(); dialog = undefined; };
   const close = () => { if (busy || destroyed) return; destroy(); options.onClose(); };
-  const render = (model: Parameters<typeof showRecoveryDialog>[0]) => { dialog?.destroy(); dialog = show(model); };
+  const render = (model: Parameters<typeof showRecoveryDialog>[0]) => { dialog?.destroy(); dialog = show({ ...model, journey: true }); };
   const perform = async <T>(phase: "read" | "export" | "commit", work: () => Promise<T>, success: (result: T) => void) => {
     if (busy || destroyed) return;
     busy = true; const token = ++generation; dialog?.setBusy(true);
@@ -131,12 +136,12 @@ export function showJourneyTransfer(options: {
     if (options.download) options.download(state);
     else download = downloadJourneyTransfer(state);
     return true;
-  }, result => menu(result === null ? "There is no saved journey to export yet. Begin playing, then save and return to the title." : result === false ? "The file dialog was cancelled. Your journey has not changed." : options.native ? "The journey file was saved. Keep it somewhere safe." : "Your browser has been asked to download the journey file. Open the file on the other device or website using Move a journey.")); };
+  }, result => menu(result === null ? "There is no saved journey to export yet. Begin playing, then save and return to the title." : result === false ? "The file dialog was cancelled. Your journey has not changed." : options.native ? "The journey file was saved. Keep it somewhere safe." : "Your browser has been asked to download the file. Check your downloads.")); };
   const review = (preview: SaveImportPreview) => {
     render({
       title: "Review the journey before importing",
-      message: preview.current ? "The journey in the file will open here next time. Your current journey will first be kept in a separate recovery copy." : "The journey in the file will open here next time.",
-      detail: "The original file stays unchanged. Nothing has been replaced yet.",
+      message: preview.current ? "We’ll keep your current journey in a separate recovery copy before opening the file here." : "Importing lets you continue this journey here.",
+      detail: "Your file stays unchanged.",
       content: comparison(preview),
       actions: [
         { label: "Cancel import · Esc", shortcut: "Escape", onSelect: () => menu("The import was cancelled. Your current journey has not changed.") },
@@ -159,7 +164,7 @@ export function showJourneyTransfer(options: {
     title: "Move a journey",
     message: status ?? (options.native ? "Keep a portable copy of this computer's journey, or bring a journey file here from the browser game." : "Save a copy of your journey to play on another device or website."),
     detail: options.native ? "Importing is separate from Google sign-in and cloud saving. You will review the file before anything is replaced." : canImport()
-      ? "To bring a journey here, choose its file. You can compare both journeys before deciding. Saving a copy leaves the original here."
+      ? "Choose a file to compare it with your journey here. Saving a copy keeps the original."
       : "You can export a copy here. Open a guest game to import a journey. Account saves stay separate.",
     content: download?.link,
     actions: [

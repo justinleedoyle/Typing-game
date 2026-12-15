@@ -267,3 +267,23 @@ await suite("Guest browser transfer reads bounded local files and asks before wr
   f.release(); await f.settle(); f.action("Escape");
   assertEqual([f.counts().writes, f.counts().imported], [1, 1], "only an acknowledged explicit import reloads the title");
 });
+
+await suite("Journey dialogs: reading a comparison keeps the safe action visible and focused", () => {
+  const f = downloadDOM(); let dialog: ReturnType<typeof showRecoveryDialog> | undefined;
+  let selected = 0;
+  try {
+    dialog = showRecoveryDialog({ journey: true, title: "Compare your journeys", message: "Review both copies.",
+      actions: [{ label: "Cancel", onSelect() {} }, { label: "Import", onSelect() { selected++; } }] });
+    const panel = f.document.body.children[0].children[0];
+    const reader = Object.assign(panel.children[0], { scrollHeight: 540, clientHeight: 100, scrollTop: 0 });
+    const buttons = f.buttons();
+    assertEqual([reader.contains(buttons[0]), panel.children[1].contains(buttons[0])], [false, true],
+      "button group is independent of the scrolling text");
+    assert(f.key("ArrowDown").defaultPrevented, "down scrolls the comparison instead of moving a game menu");
+    assertEqual(reader.scrollTop, 44, "one line of travel");
+    f.key("PageDown"); assertEqual(reader.scrollTop, 129, "paging keeps an overlap");
+    f.key("End"); assertEqual(reader.scrollTop, 540, "reach the end");
+    f.key("Home"); assertEqual(reader.scrollTop, 0, "review again from the top");
+    assert(f.document.activeElement === buttons[0] && selected === 0, "no navigation key can accept the incoming save");
+  } finally { dialog?.destroy(); f.restore(); }
+});

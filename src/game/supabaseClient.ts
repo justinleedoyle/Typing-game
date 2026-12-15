@@ -31,7 +31,8 @@ export const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
 });
 
 export async function currentUserId(): Promise<string | null> {
-  const { data } = await supabase.auth.getSession();
+  const { data, error } = await supabase.auth.getSession();
+  if (error) throw new Error("Account status is temporarily unavailable.");
   return data.session?.user.id ?? null;
 }
 

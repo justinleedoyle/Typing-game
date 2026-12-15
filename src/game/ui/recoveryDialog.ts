@@ -19,6 +19,8 @@ export function showRecoveryDialog(options: {
   detail?: string;
   content?: HTMLElement;
   actions: RecoveryDialogAction[];
+  /** Keep the safe action and its alternatives in view during a save comparison. */
+  journey?: boolean;
 }): RecoveryDialog {
   const previousFocus = document.activeElement;
   const overlay = document.createElement("div");
@@ -39,6 +41,12 @@ export function showRecoveryDialog(options: {
     border: "2px solid #c9a14a", borderRadius: "12px", background: "#1a1610",
     boxShadow: "0 18px 80px rgba(0,0,0,.45)", textAlign: "center",
   });
+  const body = options.journey ? document.createElement("div") : panel;
+  if (options.journey) {
+    panel.dataset.journeyDialog = "";
+    body.className = "journey-copy";
+    panel.append(body);
+  }
   const heading = document.createElement("h1");
   heading.textContent = options.title;
   Object.assign(heading.style, { margin: "0 0 24px", fontSize: "clamp(26px, 3vw, 42px)", fontWeight: "normal", lineHeight: "1.2" });
@@ -46,14 +54,14 @@ export function showRecoveryDialog(options: {
   message.textContent = options.message;
   message.setAttribute("role", "status");
   Object.assign(message.style, { fontSize: "clamp(19px, 2vw, 25px)", lineHeight: "1.5", whiteSpace: "pre-line", margin: "0 0 28px" });
-  panel.append(heading, message);
+  body.append(heading, message);
   if (options.detail) {
     const detail = document.createElement("p");
     detail.textContent = options.detail;
     Object.assign(detail.style, { fontSize: "18px", lineHeight: "1.5", color: "#cbbf9f", whiteSpace: "pre-line", margin: "0 0 28px" });
-    panel.append(detail);
+    body.append(detail);
   }
-  if (options.content) panel.append(options.content);
+  if (options.content) body.append(options.content);
   const controls = document.createElement("div");
   Object.assign(controls.style, { display: "flex", flexDirection: "column", gap: "14px", alignItems: "stretch", maxWidth: "560px", margin: "0 auto" });
   let destroyed = false;
@@ -74,6 +82,7 @@ export function showRecoveryDialog(options: {
     controls.append(button);
     return button;
   });
+  if (options.journey) controls.className = "journey-buttons";
   panel.append(controls);
   const links = Array.from(panel.querySelectorAll<HTMLAnchorElement>("a[href]"));
   const linkAttributes = links.map(link => ({ link, tabIndex: link.getAttribute("tabindex"), disabled: link.getAttribute("aria-disabled") }));
@@ -101,6 +110,15 @@ export function showRecoveryDialog(options: {
       const index = focusable.indexOf(document.activeElement as HTMLButtonElement | HTMLAnchorElement);
       const next = index < 0 ? (event.shiftKey ? focusable.length - 1 : 0) : (index + (event.shiftKey ? focusable.length - 1 : 1)) % focusable.length;
       focusable[next]?.focus();
+      return;
+    }
+    if (options.journey && !busy && ["ArrowDown", "ArrowUp", "PageDown", "PageUp", "Home", "End"].includes(event.key)) {
+      event.preventDefault();
+      const reader = body.scrollHeight > body.clientHeight ? body : panel;
+      const distance = event.key.startsWith("Page") ? reader.clientHeight * 0.85 : 44;
+      if (event.key === "Home") reader.scrollTop = 0;
+      else if (event.key === "End") reader.scrollTop = reader.scrollHeight;
+      else reader.scrollTop += event.key.endsWith("Up") ? -distance : distance;
       return;
     }
     if (event.repeat || busy) { event.preventDefault(); return; }

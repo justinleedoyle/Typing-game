@@ -184,3 +184,82 @@
   .guide-panel > p { font-size: 16px !important; }
   .guide-panel > div:last-child button { font-size: 17px !important; padding: 10px 12px !important; }
 }
+
+/* Save and account choices share a fixed row of controls. Let only the text
+   and file details scroll on short screens, including after a rotation. */
+[data-journey-dialog] {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden !important;
+  padding: clamp(14px, 3vmin, 32px) !important;
+}
+.journey-copy {
+  min-height: 0;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #cda764 #2b231b;
+}
+.journey-copy > h1 {
+  font-size: clamp(22px, 3.3vmin, 34px) !important;
+  margin-bottom: 12px !important;
+  text-wrap: balance;
+}
+.journey-copy > p { font-size: clamp(16px, 2.3vmin, 21px) !important; line-height: 1.35 !important; margin-bottom: 12px !important; }
+.journey-copy > a { font-size: clamp(17px, 2.4vmin, 22px) !important; margin-bottom: 6px !important; }
+.journey-comparison {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(232px, 100%), 1fr));
+  text-align: left;
+  gap: 10px;
+}
+.journey-comparison section {
+  min-width: 0;
+  border-radius: 7px;
+  border: 1px solid #836c3b;
+  background: #241e15;
+  padding: clamp(10px, 2vmin, 20px);
+  font-size: clamp(16px, 2.4vmin, 21px);
+  line-height: 1.26;
+}
+.journey-comparison h2 { color: #f7d58d; margin: 0 0 5px; font-size: 1.07em; font-weight: 600; }
+.journey-comparison p { white-space: pre-line; margin: 0; }
+.journey-comparison time { display: block; color: #d0bea3; font-size: .86em; margin-top: 6px; }
+.journey-buttons {
+  flex: none;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 12px 6px 6px;
+  gap: 12px !important;
+}
+.journey-buttons button {
+  min-height: 44px;
+  touch-action: manipulation;
+  font-size: clamp(16px, 2.45vmin, 22px) !important;
+  padding: 9px 12px !important;
+}
+.journey-buttons button:active { background: #4a3720 !important; }
+@media (max-height: 685px) {
+  .journey-copy > h1 { font-size: 20px !important; margin-bottom: 7px !important; }
+  .journey-copy > p { margin-bottom: 7px !important; line-height: 1.25 !important; }
+  .journey-comparison section { padding: 7px 10px; line-height: 1.17; }
+  .journey-comparison h2, .journey-comparison time { margin: 0; }
+  .journey-comparison { gap: 7px; }
+}
+@media (max-height: 520px) and (min-width: 480px) {
+  .journey-buttons { flex-direction: row !important; max-width: none !important; }
+  .journey-buttons button { flex: 1 1 0; padding: 6px !important; }
+  .journey-comparison { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-height: 390px) and (min-width: 480px) {
+  [data-recovery-dialog]:has(> [data-journey-dialog]) {
+    padding: max(6px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right))
+      max(6px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left)) !important;
+  }
+  [data-journey-dialog] { padding: 8px !important; }
+}
+@media (max-height: 180px), (max-height: 275px) and (max-width: 479px) {
+  [data-journey-dialog] { overflow-y: auto !important; }
+  .journey-copy { flex: none; overflow: visible; }
+}

@@ -236,6 +236,8 @@ export interface SaveBackend {
   /** Drain optional remote work after the durable local write. */
   flush?(): Promise<void>;
   getLastError?(): Error | null;
+  /** The active save slot, which can differ from a newly signed-in browser. */
+  matchesSaveOwner?(userId: string | null): boolean;
   getConflict?(): SaveConflict | null;
   resolveConflict?(source: SaveSource): Promise<SaveState>;
   getRecovery?(): Promise<SaveRecoverySnapshot | null>;
@@ -333,6 +335,30 @@ export class LocalStorageBackend implements SaveBackend {
   forUser(userId: string | null): LocalStorageBackend { return new LocalStorageBackend(this.storage, userId, this.lock); }
   private get pendingKey(): string { return `${this.storageKey}.device-conflict.pending`; }
   private get recoveryKey(): string { return `${this.storageKey}.device-conflict.previous`; }
+  private get cloudChoiceKey(): string { return `${this.storageKey}.cloud-conflict.pending`; }
+  /** One unresolved comparison per account, separate from the primary, its
+   * rotating backup, and the permanent archives made on explicit selection. */
+  pendingCloudChoice(): SaveConflict | null {
+    if (this.userId === null) return null;
+    const raw = this.storage.getItem(this.cloudChoiceKey);
+    if (raw === null || raw === "null") return null;
+    let value: unknown;
+    try { value = JSON.parse(raw); } catch { throw new InvalidSaveError("The saved account comparison could not be read. Both journeys have been kept."); }
+    if (record(value) && typeof value.version === "number" && value.version > 1) throw new UnsupportedSaveVersionError(value.version);
+    if (!record(value) || value.version !== 1) return invalid("account comparison");
+    return { local: migrate(value.local), cloud: migrate(value.cloud) };
+  }
+  keepCloudChoice(choice: SaveConflict): void {
+    if (this.userId === null) throw new CloudSaveError();
+    const raw = JSON.stringify({ version: 1, local: choice.local, cloud: choice.cloud });
+    if (this.storage.getItem(this.cloudChoiceKey) !== raw) this.storage.setItem(this.cloudChoiceKey, raw);
+  }
+  clearCloudChoice(expected: SaveState): void {
+    const pending = this.pendingCloudChoice();
+    if (!pending) return;
+    if (!sameSave(pending.cloud, expected)) throw new SaveConflictError();
+    this.storage.setItem(this.cloudChoiceKey, "null");
+  }
   private readDeviceRecord(key: string): DeviceConflictRecord | null {
     return this.parseDeviceRecord(this.storage.getItem(key));
   }
@@ -768,6 +794,22 @@ function sameNullableSave(a: SaveState | null, b: SaveState | null): boolean {
 function retainsProgress(candidate: SaveState, previous: SaveState): boolean {
   if (previous.typewriterAwakened && !candidate.typewriterAwakened) return false;
   if (previous.wrenGender && candidate.wrenGender !== previous.wrenGender) return false;
+  // A preference change on an older device can have the newest clock. Do
+  // not drop an unfinished marker without evidence of chapter progress.
+  const chapter = previous.checkpoint?.scene;
+  if (chapter && candidate.checkpoint?.scene !== chapter) {
+    if (chapter === "OpeningScene") {
+      if (!candidate.typewriterAwakened) return false;
+    } else {
+      const realm = CHECKPOINT_REALMS[chapter];
+      const next = candidate.realms[realm];
+      // Legacy saves occasionally recorded a resolved choice in place of a
+      // pending placeholder, before every encounter had a checkpoint.
+      if (!next?.cleared && !Object.entries(previous.realms[realm]?.choices ?? {}).some(([key, value]) =>
+        !resolvedChoice(previous, realm, key, value) && next?.choices[key] !== undefined &&
+        resolvedChoice(candidate, realm, key, next.choices[key]))) return false;
+    }
+  }
   for (const [id, realm] of Object.entries(previous.realms)) {
     const next = candidate.realms[id];
     if (realm.cleared && !next?.cleared) return false;
@@ -801,6 +843,7 @@ export class SyncedBackend implements SaveBackend {
   private cloudChain: Promise<void> = Promise.resolve();
   private cloudError: Error | null = null;
   private cloudSequence = 0;
+  private loadSequence = 0;
   private conflict: SaveConflict | null = null;
   private choiceUpload: SaveState | null = null;
   private applyingChoice = false;
@@ -814,6 +857,7 @@ export class SyncedBackend implements SaveBackend {
     this.scoped = local;
   }
   getLastError(): Error | null { return this.cloudError; }
+  matchesSaveOwner(userId: string | null): boolean { return this.bound && this.owner === userId; }
   getConflict(): SaveConflict | null {
     const device = this.scoped.getConflict();
     if (device) return device;
@@ -896,9 +940,15 @@ export class SyncedBackend implements SaveBackend {
       if (scoped !== this.scoped || !this.canImportJourney()) throw new SaveConflictError();
     });
   }
+  private retainCloudChoice(local: SaveState, cloud: SaveState): void {
+    this.conflict = { local: migrate(local), cloud: migrate(cloud) };
+    this.choiceUpload = null;
+    this.cloudError = new SaveConflictError();
+    this.scoped.keepCloudChoice(this.conflict);
+  }
   private checkCompatibility(local: SaveState, cloud: SaveState): void {
     try { assertCompatible(local, cloud); }
-    catch (error) { this.conflict = { local: migrate(local), cloud: migrate(cloud) }; this.choiceUpload = null; throw error; }
+    catch (error) { this.retainCloudChoice(local, cloud); throw error; }
   }
   private bind(owner: string | null): void {
     this.reviewedGuest = undefined;
@@ -910,25 +960,42 @@ export class SyncedBackend implements SaveBackend {
     this.owner = owner; this.scoped = this.local.forUser(owner); this.bound = true;
   }
   async load(): Promise<SaveState | null> {
+    const sequence = ++this.loadSequence;
+    const requireCurrent = () => {
+      if (sequence !== this.loadSequence) throw new CloudSaveError("A different journey has been opened. Retry from the title.");
+    };
     this.observedCloud = undefined;
     this.loadFallback = undefined;
     // A Title reload creates a new scoped writer. An older read can finish
     // only for its old caller; it cannot block or change the new binding.
     this.readRetry = null;
-    try {
-      this.bind(await deadline(this.cloud.currentUserId(), this.options.loadTimeoutMs ?? CLOUD_TIMEOUT_MS));
-    } catch (error) {
+    let owner: string | null;
+    try { owner = await deadline(this.cloud.currentUserId(), this.options.loadTimeoutMs ?? CLOUD_TIMEOUT_MS); }
+    catch (error) {
+      requireCurrent();
       // Without verified identity, never expose another account's cached save.
       // Guest progress remains playable; account caches stay untouched.
       this.bind(null);
       this.cloudError = asError(error);
-      return this.scoped.load();
+      const guest = await this.scoped.load();
+      requireCurrent();
+      return guest;
     }
+    requireCurrent();
+    this.bind(owner);
     const local = await this.scoped.load();
-    if (this.owner === null) { this.cloudError = null; return local; }
+    requireCurrent();
+    if (owner === null) { this.cloudError = null; return local; }
+    // Returning to Title normally constructs a fresh backend. Check after
+    // the request, since another tab may discover a conflict while we wait.
+    const restoreChoice = () => {
+      requireCurrent();
+      this.conflict = this.scoped.pendingCloudChoice() ?? this.conflict;
+    };
     let remote: SaveState | null;
-    try { remote = await deadline(this.cloud.load(this.owner), this.options.loadTimeoutMs ?? CLOUD_TIMEOUT_MS); }
+    try { remote = await deadline(this.cloud.load(owner), this.options.loadTimeoutMs ?? CLOUD_TIMEOUT_MS); }
     catch (error) {
+      restoreChoice();
       // Invalid/newer cloud data is protected just like local data. Network
       // failure permits local play but NEVER implies there is no cloud row.
       if (error instanceof InvalidSaveError || error instanceof UnsupportedSaveVersionError) throw error;
@@ -940,19 +1007,21 @@ export class SyncedBackend implements SaveBackend {
       }
       this.cloudError = asError(error); return local;
     }
+    restoreChoice();
     this.cloudError = null;
     const cloud = remote === null ? null : migrate(remote);
     this.observedCloud = cloud;
     if (this.conflict) {
       // A player already needs an explicit choice for this owner. Title
       // reload may refresh its candidates, but cannot choose the newer one.
-      this.conflict = { local: local ?? this.conflict.local, cloud: cloud ?? this.conflict.cloud };
-      this.cloudError = new SaveConflictError();
+      this.retainCloudChoice(local ?? this.conflict.local, cloud ?? this.conflict.cloud);
       throw this.cloudError;
     }
     if (cloud && local) this.checkCompatibility(local, cloud);
     if (cloud && (!local || cloud.updatedAt > local.updatedAt)) {
-      await this.scoped.save(cloud); return cloud;
+      await this.scoped.save(cloud);
+      requireCurrent();
+      return cloud;
     }
     if (local && (!cloud || !sameSave(local, cloud))) this.queueCloud(local);
     return local ?? cloud;
@@ -1045,10 +1114,22 @@ export class SyncedBackend implements SaveBackend {
     return write;
   }
   private requireCloudChoice(snapshot: SaveState): void {
-    if (this.conflict && (!this.choiceUpload || !sameSave(snapshot, this.choiceUpload))) throw new SaveConflictError();
+    // Another tab may have discovered a conflict after this writer loaded.
+    const pending = this.scoped.pendingCloudChoice();
+    if (pending && (!this.conflict || !sameSave(pending.cloud, this.conflict.cloud))) {
+      this.conflict = { local: migrate(snapshot), cloud: pending.cloud };
+      this.choiceUpload = null;
+    }
+    if (this.conflict && (!this.choiceUpload || !sameSave(snapshot, this.choiceUpload))) {
+      // A previous storage failure must be retried before the caller can
+      // safely leave for a fresh Title backend to review this comparison.
+      if (!pending) this.scoped.keepCloudChoice(this.conflict);
+      throw new SaveConflictError();
+    }
   }
   private finishCloudChoice(snapshot: SaveState): void {
     if (this.choiceUpload && sameSave(snapshot, this.choiceUpload)) {
+      if (this.conflict) this.scoped.clearCloudChoice(this.conflict.cloud);
       this.conflict = null; this.choiceUpload = null; this.loadFallback = undefined;
     }
     // A later ordinary save may have revoked this upload's choice while the
@@ -1057,18 +1138,20 @@ export class SyncedBackend implements SaveBackend {
   }
   private cloudChanged(local: SaveState, cloud: SaveState | null): never {
     if (cloud) {
-      this.conflict = { local: migrate(local), cloud: migrate(cloud) };
-      this.choiceUpload = null;
+      this.retainCloudChoice(local, cloud);
       throw new SaveConflictError("The cloud save changed on another device. Both journeys are preserved; choose which to continue.");
     }
     throw new CloudSaveError("The cloud copy changed while you were playing. Your device progress is preserved; reopen the game before syncing.");
   }
   private retryFailedLoad(): Promise<void> {
     if (this.readRetry) return this.readRetry;
-    if (this.loadFallback === undefined || this.owner === null || !this.cloudError) return Promise.resolve();
+    if (!this.bound || !this.cloudError || (this.owner !== null && this.loadFallback === undefined)) return Promise.resolve();
     // Once recovery discovers another journey, retry is not permission to
     // select either alternative, even if the remote row changes again.
-    if (this.conflict) return Promise.reject(this.cloudError instanceof SaveConflictError ? this.cloudError : new SaveConflictError());
+    if (this.conflict) {
+      if (!this.scoped.pendingCloudChoice()) this.scoped.keepCloudChoice(this.conflict);
+      return Promise.reject(this.cloudError instanceof SaveConflictError ? this.cloudError : new SaveConflictError());
+    }
     const local = this.loadFallback, owner = this.owner, scoped = this.scoped;
     const sequence = this.cloudSequence;
     const verify = async () => {
@@ -1082,6 +1165,15 @@ export class SyncedBackend implements SaveBackend {
     };
     const retry = (async () => {
       try {
+        if (owner === null) {
+          // The first identity lookup timed out. A verified guest can sign
+          // in again. A newly discovered account needs a separate Title load.
+          const current = await deadline(this.cloud.currentUserId(), this.options.loadTimeoutMs ?? CLOUD_TIMEOUT_MS);
+          if (owner !== this.owner || scoped !== this.scoped) throw new CloudSaveError();
+          if (current !== null) throw new SaveReloadRequiredError("You are now signed in. Return to the title to open your account. Your guest journey stays on this device.");
+          this.cloudError = null;
+          return;
+        }
         await verify();
         const remote = await deadline(this.cloud.load(owner), this.options.loadTimeoutMs ?? CLOUD_TIMEOUT_MS);
         const current = remote === null ? null : migrate(remote);
@@ -1153,7 +1245,7 @@ export class SyncedBackend implements SaveBackend {
       const latest = await this.cloud.load(owner);
       requireBinding();
       if (latest && !sameSave(migrate(latest), conflict.cloud)) {
-        this.conflict = { local: conflict.local, cloud: migrate(latest) }; this.choiceUpload = null;
+        this.retainCloudChoice(this.conflict?.local ?? conflict.local, latest);
         throw new SaveConflictError("The cloud save changed while this choice was open. Review the refreshed choices before continuing.");
       }
       // An ordinary device save may have completed while the remote read was
@@ -1232,6 +1324,7 @@ export class SaveStore {
   }
   get(): Readonly<SaveState> { return this.state; }
   getLastError(): Error | null { return this.lastError ?? this.backend.getLastError?.() ?? null; }
+  matchesSaveOwner(userId: string | null): boolean { return this.backend.matchesSaveOwner?.(userId) ?? true; }
   update(mutator: (state: SaveState) => void): void {
     const previousCheckpoint = this.state.checkpoint;
     mutator(this.state);

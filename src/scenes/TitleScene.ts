@@ -12,6 +12,7 @@ import { titleCheckpoint, titleHomecoming } from "../game/titleResume";
 import { saveChoicePresentation } from "../game/saveChoice";
 import { showSaveChoicePanel } from "../game/ui/saveChoicePanel";
 import { returningFromGoogle } from "../game/supabaseClient";
+import { canUseJourney, watchSaveOwner } from "../game/saveOwner";
 import { showCloudSaves } from "../game/ui/cloudSaves";
 import { showTitlePage } from "../game/ui/titlePage";
 import {
@@ -151,15 +152,27 @@ export class TitleScene extends Phaser.Scene {
       transfer: dev.unlock ? undefined : () => { void this.openTransfer(); },
     });
     const token = this.run.token();
-    void this.loadStore().then(store => {
+    const loading = this.loadStore();
+    // Claim the return before Play can start during an account lookup.
+    if (!dev.unlock && returningFromGoogle()) void this.openTransfer("cloud", true);
+    const stopWatching = this.backend?.matchesSaveOwner
+      ? watchSaveOwner(() => {
+          if (this.store) return this.store;
+          // Account events can arrive during the initial lookup. Only act
+          // on an established journey or an unresolved recovery choice.
+          if (this.saveChoicePanel || (this.recoveryDialog && !this.transferring)) return this.backend;
+        }, () => this.reloadForOwner(token))
+      : undefined;
+    void loading.then(store => {
       if (!this.run.isCurrent(token) || this.run.has("transition")) return;
+      this.store = store;
       this.cover?.ready(store.get());
-      if (!dev.unlock && returningFromGoogle()) void this.openTransfer("cloud", true);
     }, () => {
       if (this.run.isCurrent(token)) this.cover?.message("Open your journey to review the saved copies.");
     });
     this.input.keyboard?.on("keydown", this.onKeyDown, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      stopWatching?.();
       this.run.end();
       this.cover?.destroy(); this.cover = undefined;
       this.saveChoicePanel?.destroy(); this.saveChoicePanel = undefined;
@@ -171,6 +184,12 @@ export class TitleScene extends Phaser.Scene {
       this.store = undefined;
       this.storePromise = undefined;
     });
+  }
+
+  private reloadForOwner(token: number): void {
+    if (!this.run.isCurrent(token)) return;
+    this.run.end();
+    this.scene.restart();
   }
 
   private loadStore(): Promise<SaveStore> {
@@ -259,7 +278,10 @@ export class TitleScene extends Phaser.Scene {
     this.recoveryDialog = showRecoveryDialog({ title: kind === "cloud" ? "Cloud saves" : "Opening journey transfer", message: "Reading the saved journey…", actions: [] });
     this.recoveryDialog.setBusy(true);
     try {
-      this.store = await (this.storePromise ?? this.loadStore());
+      const loaded = await (this.storePromise ?? this.loadStore());
+      if (!this.run.isCurrent(token)) return;
+      this.store = loaded;
+      if (this.backend?.matchesSaveOwner && !await canUseJourney(loaded)) return this.reloadForOwner(token);
       if (!this.run.isCurrent(token)) return;
       this.recoveryDialog.destroy(); this.recoveryDialog = undefined;
       if (!this.backend) { this.transferring = false; return; }
@@ -269,7 +291,7 @@ export class TitleScene extends Phaser.Scene {
           close: reload => {
             if (!this.run.isCurrent(token)) return;
             this.transfer = undefined; this.transferring = false;
-            if (reload) this.scene.restart();
+            if (reload) this.reloadForOwner(token);
           },
         });
         return;
@@ -299,6 +321,8 @@ export class TitleScene extends Phaser.Scene {
       const loaded = await (this.storePromise ?? this.loadStore());
       if (!this.run.isCurrent(token)) return;
       this.store = loaded;
+      if (this.backend?.matchesSaveOwner && !await canUseJourney(loaded)) return this.reloadForOwner(token);
+      if (!this.run.isCurrent(token)) return;
     } catch (error) {
       if (!this.run.isCurrent(token)) return;
       this.storePromise = undefined;

@@ -12,7 +12,7 @@ import { assert, assertEqual, suite } from "./_assert";
 const url = new URL("../src/scenes/TitleScene.ts", import.meta.url);
 const source = ts.createSourceFile(url.pathname, readFileSync(url, "utf8"), ts.ScriptTarget.Latest, true);
 const owner = source.statements.find(ts.isClassDeclaration)!;
-const names = ["loadStore", "beginTransition", "createTemporaryDevStore", "presentSaveLoadFailure"];
+const names = ["loadStore", "beginTransition", "play", "openTransfer", "reloadForOwner", "createTemporaryDevStore", "presentSaveLoadFailure"];
 const code = ts.transpileModule(`class Title { ${names.map(name => owner.members.find(member => member.name?.getText(source) === name)!.getText(source)).join("\n")} }`,
   { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
 
@@ -31,8 +31,13 @@ function fixture(search: string, conflict?: SaveConflict) {
     getConflict: () => conflict ?? null,
     async resolveConflict() { return durable; },
   };
-  const Title = new Function("location", "parseDevTarget", "applyDevUnlock", "emptySave", "SaveStore", "defaultSaveBackend", "setAudioLevel", "titleCheckpoint", "titleHomecoming", "Phaser", "InvalidSaveError", "UnsupportedSaveVersionError",
+  const activity = { restarts: 0, clacks: 0, cloud: 0, waiting: 0, returning: false, valid: true };
+  class Cloud { }
+  const Title = new Function("canUseJourney", "playClack", "showRecoveryDialog", "SyncedBackend", "showCloudSaves", "location", "parseDevTarget", "applyDevUnlock", "emptySave", "SaveStore", "defaultSaveBackend", "setAudioLevel", "titleCheckpoint", "titleHomecoming", "Phaser", "InvalidSaveError", "UnsupportedSaveVersionError",
     `${code}; return Title;`)(
+    async () => activity.valid, () => activity.clacks++,
+    () => { activity.waiting++; return { setBusy() {}, destroy() { activity.waiting--; } }; },
+    Cloud, ({ returning }: { returning: boolean }) => { activity.cloud++; activity.returning = returning; return { destroy() {} }; },
     { search }, parseDevTarget, applyDevUnlock, emptySave, SaveStore,
     () => { throw new Error("unexpected default account backend"); }, () => {}, titleCheckpoint, titleHomecoming,
     { Cameras: { Scene2D: { Events: { FADE_OUT_COMPLETE: "fade" } } } },
@@ -48,9 +53,9 @@ function fixture(search: string, conflict?: SaveConflict) {
     showSaveChoice(value: SaveConflict) { choices.push(value); },
     time: { delayedCall(_delay: number, next: () => void) { timers.push(next); } },
     cameras: { main: { fadeOut() {}, once(_event: string, next: () => void) { timers.push(next); } } },
-    scene: { start(key: string, data: any) { entered.push({ key, data }); } },
+    scene: { restart() { activity.restarts++; }, start(key: string, data: any) { entered.push({ key, data }); } },
   });
-  return { scene, run, counts, durable, original, entered, choices, prompts,
+  return { scene, run, counts, activity, backend, Cloud, durable, original, entered, choices, prompts,
     settle() { while (timers.length) timers.shift()!(); } };
 }
 
@@ -131,4 +136,32 @@ await suite("Begin, Continue and Visit the library name the actual saved destina
   assertEqual(titleAction(state).detail, "Homecoming · 5 of 5 realms restored", "the reunion takes precedence");
   state.realms["great-battle"].choices.homecomingCompleted = "yes";
   assertEqual(titleAction(state).action, "Visit the library", "completed games stay playable");
+});
+
+await suite("Title: stale accounts stop play and transfer before a checkpoint can open", async () => {
+  for (const method of ["beginTransition", "openTransfer"]) {
+    const f = fixture("");
+    f.backend.matchesSaveOwner = () => true;
+    f.activity.valid = false;
+    await f.scene.loadStore();
+    await f.scene[method]();
+    f.scene.reloadForOwner(f.run.token());
+    f.settle();
+    assertEqual([f.activity.restarts, f.activity.cloud, f.entered.length, f.counts.save], [1, 0, 0, 0],
+      "one clean reload, no transition, menu or write for the wrong player");
+  }
+});
+
+await suite("Title: the Google return owns input until the journey choice is ready", async () => {
+  const f = fixture("");
+  f.scene.backend = Object.assign(new f.Cloud(), f.backend, { matchesSaveOwner: () => true });
+  const loading = f.scene.openTransfer("cloud", true);
+  f.scene.play();
+  await f.scene.openTransfer();
+  assertEqual([f.activity.waiting, f.activity.clacks, f.run.has("transition")], [1, 0, false],
+    "a quick Play or transfer during loading cannot skip the return dialog");
+  await loading;
+  f.scene.play(); f.settle();
+  assertEqual([f.activity.waiting, f.activity.cloud, f.activity.returning, f.entered.length, f.counts.save],
+    [0, 1, true, 0, 0], "the comparison is offered exactly once before any player action");
 });

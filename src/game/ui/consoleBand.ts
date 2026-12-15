@@ -192,6 +192,7 @@ export class ConsoleBand {
   private readonly quietPanels: boolean;
   private compact = false;
   private readingActive = false;
+  private taskOnScreenKeys = false;
   private satchelHeading?: Phaser.GameObjects.Text;
   private customSatchelHeading = false;
   private readonly satchelFrames: Phaser.GameObjects.Graphics[] = [];
@@ -264,6 +265,7 @@ export class ConsoleBand {
 
     this.refreshPresentation();
     scene.events.on(ChapterReading.STATE_CHANGED, this.refreshPresentation, this);
+    scene.events.on("almanac-screen-keys", this.moveTask, this);
     scene.events.on(Phaser.Scenes.Events.PRE_UPDATE, this.refreshPresentation, this);
 
     scene.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.destroy());
@@ -320,18 +322,22 @@ export class ConsoleBand {
     }
   }
 
+  private moveTask(onScreen: boolean): void {
+    this.taskOnScreenKeys = onScreen;
+    this.updateReadoutVisibility();
+  }
+
   private updateReadoutVisibility(): void {
-    // The held card already supplies Continue and replay. Notices still explain
-    // a newly answering keepsake; the stored task returns at the playable beat.
-    this.objectiveContainer.setVisible(this.renderedReadoutKey !== "" &&
-      (!this.readingActive || this.noticeActive));
+    // The touch panel supplies its own gestures, such as tapping Caps instead
+    // of holding Shift. Keep relic notices even during a dedicated rhythm cue.
+    this.objectiveContainer.setVisible((!this.taskOnScreenKeys || this.noticeActive) && !!this.currentTask());
   }
 
   /** Small persistent "what now" line inside the console band. It keeps wave,
    *  fork, and boss instructions in UI chrome instead of relying entirely on
    *  fast narration cards. */
   currentTask(): string {
-    return this.objectiveContainer.visible ? this.readoutText : "";
+    return this.renderedReadoutKey && (!this.readingActive || this.noticeActive) ? this.readoutText : "";
   }
 
   setObjective(text: string): void {
@@ -392,7 +398,7 @@ export class ConsoleBand {
       colors.textColor ?? "",
     ].join("\n");
     const changed = readoutKey !== this.renderedReadoutKey;
-    if (!changed && this.objectiveContainer.visible) return;
+    if (!changed) return;
     this.objectiveLabel.setText(label);
     this.objectiveLabel.setColor(colors.labelColor ?? "#a59b89");
     this.objectiveText.setColor(colors.textColor ?? "#f3ead2");
@@ -456,6 +462,7 @@ export class ConsoleBand {
 
   private destroy(): void {
     this.scene.events.off(ChapterReading.STATE_CHANGED, this.refreshPresentation, this);
+    this.scene.events.off("almanac-screen-keys", this.moveTask, this);
     this.scene.events.off(Phaser.Scenes.Events.PRE_UPDATE, this.refreshPresentation, this);
     this.noticeGeneration += 1;
     this.noticeTimer?.remove(false);

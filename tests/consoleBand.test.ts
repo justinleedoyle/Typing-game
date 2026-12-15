@@ -9,7 +9,7 @@ const path = new URL("../src/game/ui/consoleBand.ts", import.meta.url);
 const source = ts.createSourceFile(path.pathname, readFileSync(path, "utf8"), ts.ScriptTarget.Latest, true);
 const owner = source.statements.find(ts.isClassDeclaration)!;
 const names = ["setObjective", "showNotice", "renderObjective", "fitObjectiveText",
-  "objectiveTextFits", "redrawObjectivePlate", "updateReadoutVisibility"];
+  "objectiveTextFits", "redrawObjectivePlate", "updateReadoutVisibility", "currentTask"];
 const code = ts.transpileModule(`class Harness { ${names.map((name) =>
   owner.members.find((member) => member.name?.getText(source) === name)!.getText(source)).join("\n")} }`, {
   compilerOptions: { target: ts.ScriptTarget.ES2022 },
@@ -134,10 +134,10 @@ class SceneEvents {
     this.listeners = this.listeners.filter(value => value.event !== event || value.callback !== callback || value.context !== context);
     return this;
   }
-  emit(event: string) {
+  emit(event: string, ...args: unknown[]) {
     for (const value of [...this.listeners]) if (value.event === event) {
       if (value.once) this.off(event, value.callback, value.context);
-      value.callback.call(value.context);
+      value.callback.apply(value.context, args);
     }
   }
 }
@@ -216,6 +216,38 @@ await suite("console story mode: actual held cards quiet chrome, retain resource
     assert(!events.listeners.some(value => value.event === "preupdate" || value.event === ChapterReading.STATE_CHANGED), "shutdown removes mode listeners");
     reader.destroy();
   }
+});
+
+await suite("console readout: screen keys own gestures, hardware hints return and keepsakes still answer", () => {
+  const { band, events, timers, reader, setActivity } = liveBand("standard");
+  const task = "Hold Shift for capitals.";
+  setActivity("combat");
+  band.setObjective(task);
+  assert(band.objectiveContainer.visible, "hardware players see the gesture");
+  events.emit("almanac-screen-keys", true);
+  events.emit("preupdate");
+  band.setObjective(task);
+  assert(!band.objectiveContainer.visible, "the repeated hardware instruction stays off the canvas");
+  assertEqual(band.currentTask(), task, "the gesture remains available for touch translation");
+  band.showNotice("The brass bird sings.");
+  assert(band.objectiveContainer.visible, "relic feedback remains available even while a rhythm cue owns the touch panel");
+  timers.at(-1)!();
+  assert(!band.objectiveContainer.visible, "notice expiry keeps the hardware cue hidden");
+  reader.show(() => {}, null);
+  assertEqual(band.currentTask(), "", "the held card owns Continue");
+  reader.clear();
+  assertEqual(band.currentTask(), task, "the task returns to the touch panel");
+  band.setObjective("Type TURN.");
+  assert(!band.objectiveContainer.visible, "new gestures also belong to the touch panel");
+  events.emit("almanac-screen-keys", false);
+  assert(band.objectiveContainer.visible && band.objectiveText.text === "Type TURN.", "the latest task returns immediately");
+  band.setObjective("");
+  events.emit("almanac-screen-keys", true);
+  events.emit("almanac-screen-keys", false);
+  assertEqual(band.currentTask(), "", "cleared tasks stay cleared");
+  assert(!band.objectiveContainer.visible, "toggling cannot reveal a stale task");
+  events.emit("shutdown"); reader.destroy();
+  assert(!events.listeners.some(value => value.event === "almanac-screen-keys"), "the scene releases both handlers");
 });
 
 await suite("console story mode: custom resource heading remains above its unchanged meter", () => {

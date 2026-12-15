@@ -215,6 +215,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
   /** Silent subjects of the peaceful final order; never enter combat/input. */
   private peacefulGuards: StaticGolem[] = [];
   private activeTargets: TextWordTarget[] = [];
+  private pendingChoice: TextWordTarget | null = null;
   private bossWordAnchors: WordBodyAnchorHandle[] = [];
   private tutorialWordAnchors: WordBodyAnchorHandle[] = [];
   private fornWordAnchors: WordBodyAnchorHandle[] = [];
@@ -311,6 +312,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
     this.golems = [];
     this.peacefulGuards = [];
     this.activeTargets = [];
+    this.pendingChoice = null;
     this.bossWordAnchors = [];
     this.tutorialWordAnchors = [];
     this.fornWordAnchors = [];
@@ -516,7 +518,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
       showSoul: !this.revisit,
       getCombo: () => this.typingInput.getStats().getCombo(),
       getCastReady: () => this.typingInput.getStats().canCast(this.spellCost),
-      onCastReady: () =>
+      onCastReady: () => this.waveActive &&
         showSpellReadyFeedback({
           scene: this,
           band: this.band,
@@ -564,6 +566,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.reading.destroy();
       this.chapterMenu?.destroy();
+      this.pendingChoice = null;
       this.typingInput.reset();
       this.oneShotInvoker?.destroy();
       this.oneShotInvoker = null;
@@ -1672,6 +1675,42 @@ export class ClockworkForgeScene extends Phaser.Scene {
     this.dismissForgeChoiceCue("fight", animate);
   }
 
+  /** Settle only a paired story decision. Keep the winning banner alive for
+   * its original exit, and let the pause menu interrupt that exit safely. */
+  private storyChoice(
+    winner: () => TextWordTarget,
+    commit: () => void,
+    respond: () => void,
+  ): Pick<TextWordTargetOptions, "onSettled" | "onComplete"> {
+    let answered = false;
+    return {
+      onSettled: () => {
+        const target = winner();
+        const index = this.activeTargets.indexOf(target);
+        if (this.pendingChoice || index < 0) return;
+        this.pendingChoice = target;
+        this.activeTargets.splice(index, 1);
+        this.clearActiveTargets();
+        commit();
+      },
+      onComplete: () => {
+        if (answered || this.pendingChoice !== winner()) return;
+        answered = true;
+        respond();
+      },
+    };
+  }
+
+  private settleForgeFork(choice: "forn" | "cabal" | "peaceful" | "fought"): void {
+    if (choice === "forn" || choice === "cabal") {
+      this.fork1Choice = this.commitFork("fork1", choice) as "forn" | "cabal";
+      this.checkpoint(this.fork1Choice, { intro: true });
+    } else {
+      this.fork2Choice = this.commitFork("fork2", choice) as "peaceful" | "fought";
+      this.checkpoint(this.fork2Choice === "peaceful" ? "peaceful" : "fight");
+    }
+  }
+
   private startFork1(): void {
     this.checkpoint("fork1");
     this.clearActiveTargets();
@@ -1684,15 +1723,15 @@ export class ClockworkForgeScene extends Phaser.Scene {
     if (this.fork1Choice === "forn") { this.startFornBranch(); return; }
     if (this.fork1Choice === "cabal") { this.startCabalBranch(); return; }
 
-    const helpForn = this.makeFornWord({
+    const helpForn: TextWordTarget = this.makeFornWord({
       scene: this,
       word: "help smith forn",
       ...this.forgeForkWordPosition("forn"),
       fontSize: 32,
       frame: "banner",
-      onComplete: () => this.startFornBranch(),
+      ...this.storyChoice(() => helpForn, () => this.settleForgeFork("forn"), () => this.startFornBranch()),
     });
-    const joinCabal = this.makeForgeChoiceWord(
+    const joinCabal: TextWordTarget = this.makeForgeChoiceWord(
       this.apprenticeCue,
       {
         scene: this,
@@ -1700,7 +1739,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
         ...this.forgeForkWordPosition("apprentices"),
         fontSize: 32,
         frame: "banner",
-        onComplete: () => this.startCabalBranch(),
+        ...this.storyChoice(() => joinCabal, () => this.settleForgeFork("cabal"), () => this.startCabalBranch()),
       },
       { sourceOffsetY: -68 },
     );
@@ -1708,10 +1747,11 @@ export class ClockworkForgeScene extends Phaser.Scene {
   }
 
   private startFornBranch(): void {
-    this.fork1Choice = this.commitFork("fork1", "forn") as typeof this.fork1Choice;
+    if (!this.pendingChoice) this.fork1Choice = this.commitFork("fork1", "forn") as typeof this.fork1Choice;
     if (this.fork1Choice !== "forn") { this.startCabalBranch(); return; }
     const resumedPassage = this.hasSavedPassage("forn", FORN_PASSAGES.length);
-    this.checkpoint("forn", resumedPassage ? this.savedStageData("forn") : { intro: true });
+    if (!this.pendingChoice) this.checkpoint("forn", resumedPassage ? this.savedStageData("forn") : { intro: true });
+    this.pendingChoice = null;
     this.clearActiveTargets();
     this.dismissForgeChoiceCue("apprentice");
     this.hideApprenticeSprite();
@@ -1741,10 +1781,11 @@ export class ClockworkForgeScene extends Phaser.Scene {
   }
 
   private startCabalBranch(): void {
-    this.fork1Choice = this.commitFork("fork1", "cabal") as typeof this.fork1Choice;
+    if (!this.pendingChoice) this.fork1Choice = this.commitFork("fork1", "cabal") as typeof this.fork1Choice;
     if (this.fork1Choice !== "cabal") { this.startFornBranch(); return; }
     const resumedPassage = this.hasSavedPassage("cabal", CABAL_PASSAGES.length);
-    this.checkpoint("cabal", resumedPassage ? this.savedStageData("cabal") : { intro: true });
+    if (!this.pendingChoice) this.checkpoint("cabal", resumedPassage ? this.savedStageData("cabal") : { intro: true });
+    this.pendingChoice = null;
     this.clearActiveTargets();
     this.dismissBellowsWorkstation();
     this.hideFornSprite();
@@ -2082,7 +2123,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
     );
     this.band.setObjective("Choose the final order for the forge.");
 
-    const peaceful = this.makeForgeChoiceWord(
+    const peaceful: TextWordTarget = this.makeForgeChoiceWord(
       this.standDownCue,
       {
         scene: this,
@@ -2093,14 +2134,11 @@ export class ClockworkForgeScene extends Phaser.Scene {
         }),
         fontSize: 32,
         frame: "banner",
-        onComplete: () => {
-          this.fork2Choice = "peaceful";
-          this.startFork2PeacefulBranch();
-        },
+        ...this.storyChoice(() => peaceful, () => this.settleForgeFork("peaceful"), () => this.startFork2PeacefulBranch()),
       },
       { color: PALETTE_HEX.brass, sourceOffsetY: -54 },
     );
-    const fight = this.makeForgeChoiceWord(
+    const fight: TextWordTarget = this.makeForgeChoiceWord(
       this.fightCue,
       {
         scene: this,
@@ -2111,10 +2149,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
         }),
         fontSize: 32,
         frame: "banner",
-        onComplete: () => {
-          this.fork2Choice = "fought";
-          this.startFork2FightBranch();
-        },
+        ...this.storyChoice(() => fight, () => this.settleForgeFork("fought"), () => this.startFork2FightBranch()),
       },
       { sourceOffsetY: -58 },
     );
@@ -2122,9 +2157,10 @@ export class ClockworkForgeScene extends Phaser.Scene {
   }
 
   private startFork2PeacefulBranch(): void {
-    this.fork2Choice = this.commitFork("fork2", "peaceful") as typeof this.fork2Choice;
+    if (!this.pendingChoice) this.fork2Choice = this.commitFork("fork2", "peaceful") as typeof this.fork2Choice;
     if (this.fork2Choice !== "peaceful") { this.startFork2FightBranch(); return; }
-    this.checkpoint("peaceful");
+    if (!this.pendingChoice) this.checkpoint("peaceful");
+    this.pendingChoice = null;
     this.clearActiveTargets();
     this.showPeacefulGuards();
     this.dismissForgeChoiceCue("fight");
@@ -2172,9 +2208,10 @@ export class ClockworkForgeScene extends Phaser.Scene {
   }
 
   private startFork2FightBranch(): void {
-    this.fork2Choice = this.commitFork("fork2", "fought") as typeof this.fork2Choice;
+    if (!this.pendingChoice) this.fork2Choice = this.commitFork("fork2", "fought") as typeof this.fork2Choice;
     if (this.fork2Choice !== "fought") { this.startFork2PeacefulBranch(); return; }
-    this.checkpoint("fight");
+    if (!this.pendingChoice) this.checkpoint("fight");
+    this.pendingChoice = null;
     this.clearActiveTargets();
     this.dismissForgeChoiceCue("standDown");
     this.pulseForgeChoiceCue(this.fightCue);
@@ -2268,7 +2305,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
         "A small brass shape perches on a cooling pipe. It trills softly. Do you call to it?",
       );
       this.showSongbirdCompanion();
-      const whistle = this.makeSongbirdWord({
+      const whistle: TextWordTarget = this.makeSongbirdWord({
         scene: this,
         word: "whistle softly",
         ...this.forgeChoiceWordPosition(this.songbirdCompanion, -54, "whistle softly", {
@@ -2277,9 +2314,9 @@ export class ClockworkForgeScene extends Phaser.Scene {
         }),
         fontSize: 32,
         frame: "banner",
-        onComplete: () => this.awardSongbird(),
+        ...this.storyChoice(() => whistle, () => this.settleSongbird(true), () => this.answerSongbird()),
       });
-      const leave = this.makeSongbirdWord({
+      const leave: TextWordTarget = this.makeSongbirdWord({
         scene: this,
         word: "leave it be",
         ...this.forgeChoiceWordPosition(this.songbirdCompanion, -54, "leave it be", {
@@ -2287,11 +2324,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
         }),
         fontSize: 32,
         frame: "banner",
-        onComplete: () => {
-          this.store.update(s => { rememberCompanionDecision(s, "clockwork-forge", "declined"); });
-          this.dismissSongbirdCompanion(1320, 470);
-          this.startTrueNamePassage();
-        },
+        ...this.storyChoice(() => leave, () => this.settleSongbird(false), () => this.answerSongbird()),
       });
       this.registerActiveTarget(whistle, leave);
     } else if (nearMiss) {
@@ -2307,31 +2340,31 @@ export class ClockworkForgeScene extends Phaser.Scene {
     }
   }
 
-  private awardSongbird(): void {
-    this.clearActiveTargets();
-    let accepted = false;
-    this.store.update((s) => {
-      accepted = rememberCompanionDecision(s, "clockwork-forge", "accepted") === "accepted";
-      if (!accepted) return;
-      if (!s.satchel.includes("brass-songbird")) {
-        s.satchel.push("brass-songbird");
-      }
-      const realm = s.realms["clockwork-forge"] ?? {
-        cleared: false,
-        choices: {},
-      };
-      s.realms["clockwork-forge"] = realm;
+  private settleSongbird(call: boolean): void {
+    this.store.update(s => {
+      this.companionAwarded = rememberCompanionDecision(s, "clockwork-forge", call ? "accepted" : "declined") === "accepted";
+      if (this.companionAwarded && !s.satchel.includes("brass-songbird")) s.satchel.push("brass-songbird");
     });
-    this.companionAwarded = accepted;
-    if (!accepted) { this.startTrueNamePassage(); return; }
-    this.checkpoint("companion-answer");
+    this.checkpoint(this.companionAwarded ? "companion-answer" : "true-name-intro");
+  }
+
+  private answerSongbird(): void {
+    if (!this.companionAwarded) {
+      this.dismissSongbirdCompanion(1320, 470);
+      this.startTrueNamePassage();
+      return;
+    }
+    const choice = this.pendingChoice;
     this.setNarrator("At your whistle, the brass bird lifts from the pipe.");
     this.band.setObjective("The brass songbird flies closer.");
-    this.perchSongbirdOnWren(() => this.showSongbirdAnswer());
+    this.perchSongbirdOnWren(() => {
+      if (choice === this.pendingChoice) this.showSongbirdAnswer();
+    });
   }
 
   private showSongbirdAnswer(): void {
-    this.checkpoint("companion-answer");
+    if (!this.pendingChoice) this.checkpoint("companion-answer");
+    this.pendingChoice = null;
     this.setNarrator("The brass bird lands on your shoulder. It trills three notes — then goes still.");
     this.band.setObjective("Brass Songbird joined you. Press Enter or Space to continue.");
     this.pulseSongbirdCompanion();
@@ -2406,7 +2439,8 @@ export class ClockworkForgeScene extends Phaser.Scene {
   // ─── True-name passage + ending ──────────────────────────────────────────────
 
   private startTrueNamePassage(): void {
-    this.checkpoint("true-name-intro");
+    if (!this.pendingChoice) this.checkpoint("true-name-intro");
+    this.pendingChoice = null;
     this.clearActiveTargets();
     this.narration.say("forge_truename_intro");
     this.band.setObjective("Read the forge's final passage. Press Enter or Space to begin.");
@@ -3616,6 +3650,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
     if (event.ctrlKey || event.metaKey) return;
     if (this.chapterMenu?.handleKey(event)) return;
     if (this.reading.handleKey(event)) return;
+    if (this.pendingChoice) { event.preventDefault(); return; }
     if (event.key === "Shift") {
       this.shiftHeld = true;
       return;

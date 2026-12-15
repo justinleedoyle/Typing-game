@@ -335,7 +335,7 @@ await suite("Sky expiry: actual last scroll misses hand fresh input to the libra
     PALETTE: {},
   });
   const Sky = methods("../src/scenes/SkyIslandScene.ts", [
-    "onPhraseResolved", "onTempleCleared", "startFork1",
+    "onPhraseResolved", "onTempleCleared", "startFork1", "lockChoice", "settleForkChoice",
   ], { playWrenHurt() {}, reducedMotion: () => true, ETTA_CHOICE_WORD_LIFT: 244,
     TEMPLE_PHRASE_CONFIGS: Array.from({ length: 5 }, () => ({})) });
   const input = new TypingInputController();
@@ -355,12 +355,13 @@ await suite("Sky expiry: actual last scroll misses hand fresh input to the libra
       setDimmed() {}, destroy() {},
     };
   };
-  const makeChoice = (opts: { word: string; onComplete: () => void }) =>
-    phraseTarget(opts.word, opts.onComplete);
+  const makeChoice = (opts: { word: string; onSettled: () => void; onComplete: () => void }) =>
+    phraseTarget(opts.word, () => { opts.onSettled(); callbacks.push(opts.onComplete); });
   Object.assign(sky, {
     checkpoint(step: string, data: Record<string, unknown> = {}) { checkpoints.push({ step, data }); },
     templeIndex: 4, templePhrasesRemaining: 2, activePhrases: [],
-    typingInput: input, wrenSprite: {}, fork1Choice: null,
+    typingInput: input, wrenSprite: {}, fork1Choice: null, activeTargets: choices,
+    commitFork: (_fork: string, choice: string) => choice,
     narration: { say() {} }, band: { setObjective() {} },
     store: { update: (mutate: (s: typeof state) => void) => mutate(state) },
     time: { delayedCall: (_ms: number, run: () => void) => callbacks.push(run) },
@@ -372,7 +373,7 @@ await suite("Sky expiry: actual last scroll misses hand fresh input to the libra
       choices.push(...targets);
       targets.forEach((target) => input.register(target));
     },
-    clearActiveTargets() { choices.forEach((target) => input.unregister(target)); },
+    clearActiveTargets() { choices.splice(0).forEach((target) => input.unregister(target)); },
     startFork1StealFlame() { selected += 1; }, startFork1HelpEtta() {},
   });
   const banners = ["the lantern remembers", "the beacon waits"].map((word) => {
@@ -399,6 +400,8 @@ await suite("Sky expiry: actual last scroll misses hand fresh input to the libra
   assertEqual(checkpoints, [{ step: "temple-cleared", data: { index: 4 } }, { step: "fork1", data: {} }],
     "the real expiry-to-choice handoff records only the completed temple and pending fork");
   for (const char of "steal the flame") assert(input.handleChar(char), `fresh fork consumes ${char}`);
+  assertEqual([selected, checkpoints.at(-1)?.step, choices.length], [0, "steal-flame", 0], "the first full decision is durable before its animation");
+  callbacks.shift()!();
   assertEqual([selected, sky.fork1Choice], [1, "steal-flame"], "the first full choice works without an Escape repair");
   assert(state.almanacLore.includes("the-five-temple-riddles"), "actual final-temple record remains intact");
 });

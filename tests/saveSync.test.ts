@@ -158,12 +158,15 @@ await suite("saveSync: account caches are separate and guests require explicit i
   assertEqual(await synced.load(), null, "new B account cannot inherit A or guest data");
   await synced.flush();
   assertEqual(cloud.writes.length, 0, "no automatic guest upload");
-  const imported = await synced.importGuestSave();
+  const preview = await synced.guestForEmptyAccount();
+  if (!preview) throw new Error("Expected a reviewable guest journey");
+  assertEqual(cloud.writes.length, 0, "review does not upload anything");
+  const imported = await synced.importGuestSave(preview);
   assertEqual(imported?.profileName, "Unassigned legacy guest", "explicit import succeeds for empty B");
   assertEqual(cloud.writes[0].owner, "account-b", "import bound to intended account");
   assertEqual((await account.load())?.profileName, "Account A", "A stays intact");
   assertEqual((await local.load())?.profileName, "Unassigned legacy guest", "legacy guest stays intact");
-  assert(await rejects(synced.importGuestSave(), SaveConflictError), "cannot import over existing account progress");
+  assert(await rejects(synced.importGuestSave(preview), SaveConflictError), "cannot import over existing account progress");
 });
 
 await suite("saveSync: successful cloud read refreshes the account's offline copy", async () => {
@@ -1076,4 +1079,35 @@ await suite("saveSync: an old in-flight completion cannot set a newly bound owne
   assertEqual(cloud.rows.get("account-b"), b, "old request never targets B");
   assertEqual(cloud.writes.map(write => write.owner), ["account-a"], "only A's request already authorized before its account changed can finish");
   assertEqual([synced.getLastError(), synced.getConflict()], [null, null], "old completion cannot poison B's warning or resurrect A's conflict");
+});
+
+await suite("saveSync: an old guest preview cannot follow a changed account or save", async () => {
+  for (const change of ["guest", "account", "switch", "reload", "device", "offline"]) {
+    const { local, account, cloud, synced } = fixture();
+    await local.save(state("Book in the wood", 100));
+    await synced.load();
+    const guest = await synced.guestForEmptyAccount();
+    if (!guest) throw new Error("Expected guest preview");
+    switch (change) {
+      case "guest": await local.save(state("Book at home", 105)); break;
+      case "account": cloud.rows.set("account-a", state("Mountain journey", 102)); break;
+      case "switch": cloud.user = "account-b"; break;
+      case "reload": cloud.user = "account-b"; await synced.load(); break;
+      case "device": await account.save(state("Local account", 111)); break;
+      case "offline": cloud.readError = new CloudSaveError(); break;
+    }
+    assert(await rejects(synced.importGuestSave(guest), Error), "block changed " + change);
+    assertEqual(cloud.writes.length, 0, "no cloud writes after " + change);
+    assertEqual((await account.load())?.profileName, change === "device" ? "Local account" : undefined, "account preserved after " + change);
+    assertEqual((await local.load())?.profileName, change === "guest" ? "Book at home" : "Book in the wood", "guest preserved after " + change);
+  }
+});
+
+await suite("saveSync: a failed cloud read cannot offer a guest upload", async () => {
+  const { local, cloud, synced } = fixture();
+  await local.save(state("Separate guest", 200));
+  cloud.readError = new CloudSaveError();
+  await synced.load();
+  assertEqual(await synced.guestForEmptyAccount(), null, "no preview when account is unreachable");
+  assertEqual(cloud.writes.length, 0, "guest remains local");
 });

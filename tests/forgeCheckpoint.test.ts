@@ -6,6 +6,7 @@ import { FORGE_STEPS, forgePassageIndex, forgeStep } from "../src/game/forgeChec
 import { emptySave, LocalStorageBackend, migrate, SaveStore, type SaveBackend, type SaveState } from "../src/game/saveState";
 import { SessionStats, SPELL_COST } from "../src/game/sessionStats";
 import { TypingInputController } from "../src/game/typingInput";
+import { spellLetter } from "../src/mobileInput";
 import { rememberCompanionDecision, rememberRealmFork, resolveCompanionDecision, resolveRealmFork } from "../src/game/realmChoices";
 import { resolveCombatLoadout } from "../src/game/relicEffects";
 import { OFFENSIVE_ONE_SHOTS, isSingleTargetOneShot, pickHardestEnemy } from "../src/game/oneShotInvocation";
@@ -19,9 +20,9 @@ const names = ["init", "checkpoint", "savedStageData", "hasSavedPassage", "resto
   "startAct1Arrival", "startCatwalkBeats", "showCatwalkAnswer", "startGregorConversation", "gregorStep2",
   "gregorTutorialMove", "showTutorialMoveAnswer", "gregorTutorialCommand", "showTutorialCommandAnswer",
   "startTutorialGolemFight", "beginTutorialGolemFight", "startAct2", "startWave1", "startFornEncounter", "startWave2",
-  "startFork1", "startFornBranch", "startCabalBranch", "afterFork1", "startAct3", "startBossPhase1", "startBossPhase2",
+  "storyChoice", "settleForgeFork", "onKeyDown", "startFork1", "startFornBranch", "startCabalBranch", "afterFork1", "startAct3", "startBossPhase1", "startBossPhase2",
   "startBossPhase3", "bossDefeated", "startFork2", "startFork2PeacefulBranch", "showPeacefulOrderAnswer",
-  "startFork2FightBranch", "showFightAnswer", "afterFork2", "startCompanionGate", "awardSongbird", "showSongbirdAnswer",
+  "startFork2FightBranch", "showFightAnswer", "afterFork2", "startCompanionGate", "settleSongbird", "answerSongbird", "showSongbirdAnswer",
   "perchSongbirdOnWren", "startTrueNamePassage", "deliverTrueNamePassage", "startEnding", "commitFork",
   "runPassageChain", "showFornEmptyHands", "beginCombatWave", "applyOneShot", "catwalkCueX", "catwalkEntranceWrenX", "catwalkWrenX", "catwalkWordPosition"];
 const constants = source.statements.filter(ts.isVariableStatement).map(statement => statement.getText(source)).join("\n");
@@ -36,6 +37,7 @@ const body = (x = 0, y = 0) => ({ x, y, scene: true, alpha: 1, texture: { key: "
   once: noop, destroy() { this.scene = false; }, getAt: () => ({ setVisible: noop }),
 });
 const bindings = {
+  spellLetter, isPuristToggleKey: () => false, playClack: noop,
   checkpointIndex, forgePassageIndex, forgeStep, rememberCompanionDecision, rememberRealmFork, resolveCompanionDecision, resolveRealmFork, OFFENSIVE_ONE_SHOTS,
   reducedMotion: () => true, reducedFlashes: () => true,
   Phaser: { GameObjects: { Events: { DESTROY: "destroy" } }, Math: { Clamp: (n: number, a: number, b: number) => Math.max(a, Math.min(b, n)) } },
@@ -95,7 +97,14 @@ function fixture(initial = fresh(), revisit = false, backend?: SaveBackend) {
     band: { setObjective: noop }, narration: { say: (key: string) => captions.push(key) },
     setNarrator: (text: string) => captions.push(text),
     readThen(next: () => void) { assert(!gate, "a checkpoint cannot replace an unread response"); gate = next; },
-    clearActiveTargets() { word = null; }, registerActiveTarget: noop, makeWord,
+    clearActiveTargets() {
+      for (const target of scene.activeTargets) scene.typingInput.unregister(target);
+      scene.activeTargets = []; word = null;
+    },
+    registerActiveTarget(...targets: any[]) {
+      for (const target of targets) scene.typingInput.register?.(target);
+      scene.activeTargets.push(...targets);
+    }, makeWord,
     makeFornWord: makeWord, makeCommandGolemWord: makeWord, makeSongbirdWord: makeWord,
     makeStaticGolemWord: (_golem: unknown, opts: any) => makeWord(opts),
     makeForgeChoiceWord: (_cue: unknown, opts: any) => makeWord(opts),
@@ -128,7 +137,7 @@ function fixture(initial = fresh(), revisit = false, backend?: SaveBackend) {
   });
   scene.init({ store, revisit });
   if (scene.resumeCheckpoint) stats.restoreCheckpoint(scene.resumeCheckpoint.data);
-  scene.typingInput = { getStats: () => stats };
+  scene.typingInput = { getStats: () => stats, unregister: noop };
   scene.combat = resolveCombatLoadout(revisit ? [] : scene.combatSatchel, "clockwork-forge");
   scene.spellCost = Math.ceil(SPELL_COST * scene.combat.soulThriftMult);
   scene.director = { wordLengthBias: () => 0, advanceMs: (value: number) => value, enemyCount: (value: number) => value };
@@ -136,6 +145,11 @@ function fixture(initial = fresh(), revisit = false, backend?: SaveBackend) {
   scene.oneShotInvoker = { getSpent: () => spent };
   return { scene, store, stats, props, gifts, captions, words,
     word: () => word, gate: () => gate,
+    persisted: () => persisted,
+    choose(label: string) {
+      const target = words.find(item => item.word === label);
+      target.onSettled(); target.onComplete();
+    },
     continue() { assert(gate, "the native Continue gate is held"); const next = gate!; gate = null; next(); },
     tick() { assert(timers.length, "an original timer is pending"); timers.shift()!(); },
     untilWord() { for (let i = 0; !word && timers.length && i < 20; i++) timers.shift()!(); assert(word, "the original timed progression produces a word"); return word; },
@@ -220,7 +234,7 @@ await suite("Forge checkpoints: boss word boundaries preserve capitals and both 
 
 await suite("Forge checkpoints: the earned Hammer handoff restores empty-handed Forn through the final repair response", async () => {
   const f = fixture(); f.scene.startFork1();
-  f.words.find(word => word.word === "help smith forn").onComplete();
+  f.choose("help smith forn");
   f.continue();
   for (let index = 0; index < 2; index++) { f.word().onComplete(); f.continue(); }
   assertEqual([f.word().word, f.scene.fornSprite.texture.key], ["forn gives you his hammer", "forn"], "the original chosen route keeps the Hammer with Forn until the gift is complete");
@@ -254,6 +268,79 @@ await suite("Forge keepsake wording: all held fork rewards retain their existing
   }
 });
 
+await suite("Forge choices: one final keystroke wins through the visual exit and a device reload", async () => {
+  for (const [fork, label, value, next] of [
+    ["fork1", "help smith forn", "forn", "forn"],
+    ["fork1", "join the apprentices", "cabal", "cabal"],
+    ["fork2", "give the peaceful order", "peaceful", "peaceful"],
+    ["fork2", "fight to the end", "fought", "fight"],
+    ["companion", "whistle softly", "accepted", "companion-answer"],
+    ["companion", "leave it be", "declined", "true-name-intro"],
+  ] as const) {
+    const save = fresh();
+    if (fork !== "fork1") save.realms["clockwork-forge"]!.choices.fork1 = "forn";
+    if (fork === "companion") save.realms["clockwork-forge"]!.choices.fork2 = "peaceful";
+    const f = fixture(save), scene = f.scene, input = new TypingInputController(f.store);
+    const exits: (() => void)[] = [], words: any[] = [];
+    const make = (options: any) => {
+      const target = nativeWord(options);
+      target.visibleWord = () => ({ typed: "", remaining: target.remaining() });
+      words.push(target);
+      return target;
+    };
+    scene.typingInput = input;
+    scene.makeFornWord = scene.makeSongbirdWord = make;
+    scene.makeForgeChoiceWord = (_cue: any, opts: any) => make(opts);
+    const landings: (() => void)[] = [];
+    scene.perchSongbirdOnWren = (onLanded: () => void) => landings.push(onLanded);
+    scene.tweens.add = (opts: any) => { if (opts.duration === 320) exits.push(opts.onComplete); };
+    scene.reading = { handleKey: () => false };
+    let paused = false;
+    scene.chapterMenu = { handleKey(event: KeyboardEvent) { return paused = event.key === "Escape"; } };
+    const key = (letter: string) => scene.onKeyDown({ key: letter, preventDefault: noop });
+
+    if (fork === "fork1") scene.startFork1();
+    if (fork === "fork2") scene.startFork2();
+    if (fork === "companion") scene.startCompanionGate();
+    const loser = words.find(t => t.word !== label);
+    assertEqual(input.visibleWords().length, 2, "both choices are initially typeable");
+    for (const letter of label.slice(0, -1)) key(letter);
+    assertEqual(f.store.get().realms["clockwork-forge"]!.choices[fork], undefined, "the choice is still open");
+    key(label.at(-1)!);
+    assertEqual([exits.length, input.hasPendingInput(), input.visibleWords()], [1, false, []],
+      "the original exit is held but the unchosen target is no longer playable");
+    const cp = f.store.get().checkpoint!;
+    assertEqual([cp.step, cp.data.statsCombo], [next, label.length], "the selected checkpoint includes the last key");
+    assertEqual(f.store.get().realms["clockwork-forge"]!.choices[fork], value, "the final letter commits the chosen path");
+    for (const letter of loser.word + " ") key(letter);
+    loser.opts.onComplete();
+    key("Escape");
+    assert(paused && !f.gate(), "pause remains available without firing either visual response");
+    assertEqual([exits.length, input.getStats().getCombo()], [1, label.length], "no second completion or false typo");
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assertEqual(f.persisted()?.checkpoint, cp, "the device gets the checkpoint without a flush or the visual exit");
+    const resumed = fixture(structuredClone(f.persisted()!));
+    resumed.scene.resumeForge();
+    assertEqual([resumed.store.get().checkpoint?.step, resumed.store.get().realms["clockwork-forge"]!.choices[fork]],
+      [next, value], "reload restores only the selected branch");
+    assertEqual(resumed.store.get().satchel, value === "accepted" ? ["brass-songbird"] : [],
+      "the reward is neither duplicated nor inferred from the losing word");
+    exits[0]!(); exits[0]!();
+    if (value === "accepted") {
+      key("x");
+      assertEqual([landings.length, input.getStats().getCombo(), !!f.gate()], [1, label.length, false],
+        "no duplicate flight, stray typo or early Continue while the bird is landing");
+      landings[0]!(); landings[0]!();
+    }
+    loser.opts.onSettled(); loser.opts.onComplete();
+    assert(!scene.pendingChoice, "the response releases typing and retired choices stay retired");
+    assert(f.store.get().checkpoint === cp, "the visual exit never replaces the saved choice");
+    assertEqual([f.store.get().checkpoint?.step, f.store.get().satchel, !!f.gate()],
+      [next, resumed.store.get().satchel, !!resumed.gate()], "the visual response runs once and agrees with the restored path");
+    if (value === "fought") assertEqual(scene.golems.length, 2, "both guard golems still enter combat");
+  }
+});
+
 await suite("Forge checkpoints: the real final character saves each held repair response before its320ms visual exit", async () => {
   for (const branch of ["forn", "cabal"] as const) {
     const f = fixture(), input = new TypingInputController(f.store), nativeWords: any[] = [], exits: any[] = [];
@@ -264,7 +351,6 @@ await suite("Forge checkpoints: the real final character saves each held repair 
     };
     f.scene.makeFornWord = makeNativeWord;
     f.scene.makeForgeChoiceWord = (_body: unknown, options: any) => makeNativeWord(options);
-    f.scene.registerActiveTarget = (...targets: any[]) => targets.forEach(target => input.register(target));
     f.scene.tweens.add = (options: any) => { if (options.duration === 320) exits.push(options); };
     const type = (word: string) => { for (const letter of word) input.handleChar(letter); };
     const finishExit = () => { assert(exits.length, "the real TextWordTarget owns its original delayed visual completion"); exits.shift().onComplete(); };
@@ -315,7 +401,6 @@ await suite("Forge checkpoints: completed repair is durable in real local storag
     input.getStats().restoreCheckpoint(seed.checkpoint.data);
     f.scene.typingInput = input;
     f.scene.makeFornWord = nativeWord;
-    f.scene.registerActiveTarget = (...targets: any[]) => targets.forEach(target => input.register(target));
     f.scene.tweens.add = (options: any) => { if (options.duration === 320) exits.push(options); };
     f.scene.resumeForge();
     assert([...scheduled.values()].some(timer => timer.delay === 250), "the actual SaveStore retains its original default250ms debounce");
@@ -371,7 +456,7 @@ await suite("Forge checkpoints: actual one-shot fire records its spent charge be
     assertEqual(widget.state, "ready", "the real invoker has not marked its widget spent before invoking the effect");
     f.scene.startFornEncounter();
   };
-  invoker.cfg = { cost: 50, getThreats: () => [{ enemy: {}, progress: 1, wordLength: 8 }],
+  invoker.cfg = { cost: 50, isActive: () => true, getThreats: () => [{ enemy: {}, progress: 1, wordLength: 8 }],
     spendSoul: (cost: number) => f.stats.spendSoul(cost),
     applyEffect: (effect: string, targets: unknown[]) => f.scene.applyOneShot(effect, targets) };
   invoker.markSpent = () => { widget.state = "spent"; };
@@ -435,8 +520,7 @@ await suite("Forge checkpoints: songbird acceptance and refusal resume through t
   for (const accepted of [false, true]) {
     const save = fresh(); save.realms["clockwork-forge"]!.choices = { fork1: "forn", fork2: "peaceful" };
     const f = fixture(save); f.scene.startCompanionGate();
-    if (accepted) f.scene.awardSongbird();
-    else f.word().onComplete(); // The actual second target is "leave it be".
+    f.choose(accepted ? "whistle softly" : "leave it be");
     const resumed = await f.reload(); resumed.scene.resumeForge();
     assertEqual(resumed.store.get().realms["clockwork-forge"]!.choices.companion, accepted ? "accepted" : "declined", "the actual choice remains durable");
     assertEqual(resumed.store.get().satchel, accepted ? ["brass-songbird"] : [], "the companion reward remains singular and consistent with its answer");

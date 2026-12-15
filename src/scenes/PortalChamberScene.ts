@@ -22,10 +22,9 @@ import { winterReturnRoute } from "../game/winterReturnRoute";
 import type { Difficulty, SaveStore } from "../game/saveState";
 import {
   currentUserDisplayName,
-  signInWithGoogle,
-  signOut,
   supabase,
 } from "../game/supabaseClient";
+import { showCloudSaves } from "../game/ui/cloudSaves";
 import { TypingInputController } from "../game/typingInput";
 import { TextWordTarget } from "../game/wordTarget";
 import { difficultyLabel, isPuristToggleKey, togglePuristMode } from "../game/purist";
@@ -258,6 +257,7 @@ export class PortalChamberScene extends Phaser.Scene {
   private hubArrivalTimer?: Phaser.Time.TimerEvent;
   private hubArrivalTween?: Phaser.Tweens.Tween;
   private activeZone: Zone = "portals";
+  private zoneActionPending = false;
   private openingUtilityScene = false;
   private almanacOverlayOpen = false;
   private almanacReturnZone: "portals" | "desk" | "shelf" = "desk";
@@ -326,6 +326,7 @@ export class PortalChamberScene extends Phaser.Scene {
     this.portalTypingPulseTimes = new Map();
     this.focusedCompletedPortal = null;
     this.activeZone = "portals";
+    this.zoneActionPending = false;
     this.openingUtilityScene = false;
     this.almanacOverlayOpen = false;
     this.almanacReturnZone = "desk";
@@ -464,7 +465,18 @@ export class PortalChamberScene extends Phaser.Scene {
     if (zone === "account") this.registerAccountZoneTargets();
   }
 
+  /** A station, shelf action or arch owns the room from its last letter,
+   * including the 320ms while its word fades. No other destination can fire. */
+  private commitZoneAction(): void {
+    this.zoneActionPending = true;
+    for (const other of this.zoneTargets) {
+      this.typingInput.unregister(other);
+      if (!other.isComplete()) other.setDimmed(true);
+    }
+  }
+
   private clearZoneTargets(): void {
+    this.zoneActionPending = false;
     // A zone replacement also ends any ambiguous prefix. Unregistering every
     // old target alone leaves that buffer invisible against the new targets.
     this.typingInput.handleChar("Escape");
@@ -556,6 +568,7 @@ export class PortalChamberScene extends Phaser.Scene {
           idleAlpha: 0.92,
           onClaim: () => this.focusStation(HUB_STATIONS.portalFloor),
           onAdvance: () => this.pulseStationTyping(HUB_STATIONS.portalFloor),
+          onSettled: () => this.commitZoneAction(),
           onComplete: () => {
             releaseAnchor();
             this.enterGreatBattle();
@@ -658,6 +671,7 @@ export class PortalChamberScene extends Phaser.Scene {
         if (revisit) this.setCompletedPortalFocus(arch, false);
       },
       onAdvance: () => this.pulsePortalTyping(arch.sceneKey),
+      onSettled: () => this.commitZoneAction(),
       onComplete: () => {
         releaseAnchor();
         this.onEnterPortal(arch.sceneKey, revisit);
@@ -1225,6 +1239,7 @@ export class PortalChamberScene extends Phaser.Scene {
       onAdvance: () => {
         if (opts.stationPulse) this.pulseStationTyping(opts.stationPulse);
       },
+      onSettled: () => this.commitZoneAction(),
       onComplete: () => {
         releaseAnchor();
         if (opts.stationPulse) this.pulseStation(opts.stationPulse);
@@ -1577,6 +1592,7 @@ export class PortalChamberScene extends Phaser.Scene {
       idleAlpha: 0.76,
       onClaim: () => this.focusStation(HUB_STATIONS.almanac),
       onAdvance: () => this.pulseStationTyping(HUB_STATIONS.almanac),
+      onSettled: () => this.commitZoneAction(),
       onComplete: () => {
         releaseAnchor();
         this.playHubActorAction(HUB_STATIONS.almanac.x, true);
@@ -1596,7 +1612,7 @@ export class PortalChamberScene extends Phaser.Scene {
     const zoneAtRequest = this.activeZone;
     const request = this.newGameRequest;
     const name = await currentUserDisplayName();
-    if (zoneAtRequest !== "account" || this.activeZone !== "account" ||
+    if (this.zoneActionPending || zoneAtRequest !== "account" || this.activeZone !== "account" ||
         request !== this.newGameRequest || this.confirmingNewGame || (!this.scene.isActive() && !this.scene.isPaused())) return;
 
     const status = this.add
@@ -1655,7 +1671,7 @@ export class PortalChamberScene extends Phaser.Scene {
     const zoneAtRequest = this.activeZone;
     const request = this.newGameRequest;
     const name = await currentUserDisplayName();
-    if (zoneAtRequest !== "account" || this.activeZone !== "account" ||
+    if (this.zoneActionPending || zoneAtRequest !== "account" || this.activeZone !== "account" ||
         request !== this.newGameRequest || this.confirmingNewGame || (!this.scene.isActive() && !this.scene.isPaused())) return;
 
     let releaseAnchor = (): void => {};
@@ -1671,15 +1687,21 @@ export class PortalChamberScene extends Phaser.Scene {
       idleAlpha: 0.88,
       onClaim: () => this.focusStation(HUB_STATIONS.account),
       onAdvance: () => this.pulseStationTyping(HUB_STATIONS.account),
+      onSettled: () => this.commitZoneAction(),
       onComplete: () => {
         releaseAnchor();
         this.playHubActorAction(HUB_STATIONS.account.x);
         this.pulseStation(HUB_STATIONS.account);
-        if (name) {
-          void signOut();
-        } else {
-          void signInWithGoogle(window.location.href);
-        }
+        const onShutdown = () => menu.destroy();
+        const menu = showCloudSaves({
+          store: this.store,
+          close: reload => {
+            this.events.off(Phaser.Scenes.Events.SHUTDOWN, onShutdown);
+            if (reload) this.scene.start("TitleScene");
+            else if (this.activeZone === "account") this.enterZone("account", false);
+          },
+        });
+        this.events.once(Phaser.Scenes.Events.SHUTDOWN, onShutdown);
       },
     });
     releaseAnchor = this.attachStationWordAnchor(target, HUB_STATIONS.account, {
@@ -1844,6 +1866,7 @@ export class PortalChamberScene extends Phaser.Scene {
 
   private onKeyDown(event: KeyboardEvent): void {
     if (this.restartingNewGame) return;
+    if (this.zoneActionPending && !(this.confirmingNewGame && event.key === "Escape")) return;
     // Once a confirmed reset is prepared, only its save retry is available.
     if (this.newGamePrepared) {
       if (!event.ctrlKey && !event.metaKey) this.typingInput.handleChar(event.key);
@@ -3313,6 +3336,7 @@ export class PortalChamberScene extends Phaser.Scene {
       const target = new TextWordTarget({
         scene: this, word, x: this.scale.width / 2, y,
         fontSize: 26, outline: true, frame: "banner",
+        onSettled: () => this.commitZoneAction(),
         onComplete: () => {
           if (!this.confirmingNewGame || request !== this.newGameRequest) return;
           if (!confirm) { this.enterZone("account", false); return; }

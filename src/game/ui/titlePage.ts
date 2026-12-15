@@ -82,7 +82,7 @@ function guide(close: () => void): RecoveryDialog {
   return { ...dialog, destroy() { window.removeEventListener("keydown", listen, true); dialog.destroy(); } };
 }
 
-export function showTitlePage(options: { play(): void; transfer?: () => void; }) {
+export function showTitlePage(options: { play(): void; transfer?: () => void; cloud?: () => void; }) {
   const root = part("main", "title-page");
   const mast = part("div", "book-heading");
   const heading = part("h1", "book-name");
@@ -118,12 +118,13 @@ export function showTitlePage(options: { play(): void; transfer?: () => void; })
     void pending.catch(() => { status.textContent = "Full screen is unavailable in this browser."; });
   });
   function renderTools() {
-    keys.textContent = "On-screen keys " + (screenKeysChosen() ? "on" : "off");
+    keys.textContent = (window.innerWidth < 420 ? "Keys " : "On-screen keys ") + (screenKeysChosen() ? "on" : "off");
     keys.setAttribute("aria-pressed", String(screenKeysChosen()));
     full.textContent = document.fullscreenElement ? "Exit full screen" : "Full screen";
   }
   if (!desktopBridge()) {
     tools.append(keys);
+    if (options.cloud) tools.append(button("cloud-link", "Cloud saves", options.cloud));
     if (document.fullscreenEnabled) tools.append(full);
     renderTools();
     window.addEventListener("resize", renderTools);

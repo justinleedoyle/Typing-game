@@ -6,6 +6,7 @@ import { resolveCombatLoadout } from "../src/game/relicEffects";
 import { rememberRealmFork, resolveRealmFork, rememberCompanionDecision, resolveCompanionDecision } from "../src/game/realmChoices";
 import { SKY_STEPS } from "../src/game/skyCheckpoint";
 import { assert, assertEqual, suite } from "./_assert";
+import { choiceInput } from "./_skyWoodChoice";
 
 // Execute production methods, with Phaser's rendering/timer shell replaced.
 // Every restart crosses the real serializer and SaveStore backend boundary.
@@ -16,13 +17,17 @@ const methods = ["init", "checkpoint", "savedStageData", "resumeSky", "settleRes
   "runPathBeats", "startLanternLighter", "onLighterConvoComplete", "startFirstSpiritEncounter", "beginFirstSpiritEncounter", "startFirstSpiritEncounterFixed", "defeatSpirit", "onFirstEncounterCleared",
   "startAct2", "startTemple", "quietLordIntrusionAnchor", "onTempleCleared", "startSealedScrollTemple", "startEttaEncounter", "startEttaHelp", "moveEttaBook", "startFork1", "startFork1HelpEtta", "setEttaHelpBeaconBright", "startFork1StealFlame", "startAct3",
   "startBossPhase1", "startBossPhase2", "startBossPhase3", "onBossDefeated", "startFork2", "startFork2KindEnding", "startFork2CutTether", "releaseFork2Spirit", "startLanternMothGate", "showMothAnswer", "restoreMothPerch",
-  "startTrueNamePassage", "startEnding", "commitFork", "runPassageChain", "applyOneShot"];
+  "startTrueNamePassage", "startEnding", "commitFork", "runPassageChain", "applyOneShot",
+  "onKeyDown", "readThen", "lockChoice", "settleForkChoice", "settleMothChoice", "registerActiveTarget", "clearActiveTargets",
+  "clearBossWordAnchors", "clearPathWordAnchors", "clearEttaWordAnchors", "clearForkChoiceWordAnchors", "clearLanternMothWordAnchors",
+  "dismissRevisitMemoryCue", "releaseRevisitMemoryWordAnchor"];
 const constants = source.statements.filter(ts.isVariableStatement).map(statement => statement.getText(source)).join("\n");
 const helpers = source.statements.filter(ts.isFunctionDeclaration).map(statement => statement.getText(source)).join("\n");
 const script = ts.transpileModule(`${constants}\n${helpers}\nclass Sky { ${methods.map(name => owner.members.find(member => member.name?.getText(source) === name)!.getText(source)).join("\n")} }`,
   { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
 const noop = () => {};
 const globals = {
+  isPuristToggleKey: () => false, playClack: noop,
   resolveCombatLoadout, rememberRealmFork, resolveRealmFork, rememberCompanionDecision, resolveCompanionDecision,
   reducedMotion: (s: any) => s.reduced, PALETTE_HEX: { brass: 1, ember: 2, frost: 3 },
   Phaser: { Math: { Clamp: (n: number, min: number, max: number) => Math.max(min, Math.min(max, n)) },
@@ -108,6 +113,39 @@ function fixture(initial?: SaveState, reduced = false) {
     async flush() { await store.flush(); },
   };
 }
+
+await suite("Sky decisions: the last letter settles all four pairs before exit, stray typing and immediate reload", async () => {
+  for (const [gate, answer, step, field, result] of [
+    ["etta", "help her", "etta-book", "stage", "intro"],
+    ["etta", "keep moving", "etta", "skipped", true],
+    ["fork1", "help scholar etta", "help-etta", "fork1", "help-etta"],
+    ["fork1", "steal the flame", "steal-flame", "fork1", "steal-flame"],
+    ["fork2", "answer kindly", "answer-kindly", "fork2", "answer-kindly"],
+    ["fork2", "cut the tether", "cut-tether", "fork2", "cut-tether"],
+    ["moth", "take her with you", "moth-answer", "companion", "accepted"],
+    ["moth", "let her go", "moth-answer", "companion", "declined"],
+  ] as const) {
+    const f = fixture(), initial = emptySave();
+    initial.typewriterAwakened = true;
+    if (gate === "moth" || gate === "fork2") rememberRealmFork(initial, "sky-island", "fork1", "help-etta");
+    if (gate === "moth") rememberRealmFork(initial, "sky-island", "fork2", "answer-kindly");
+    const input = choiceInput(f.scene, f.gates, initial);
+    if (gate === "etta") { f.scene.startEttaEncounter(3); f.next(); f.next(); }
+    if (gate === "fork1") f.scene.startFork1();
+    if (gate === "fork2") f.scene.startFork2();
+    if (gate === "moth") { f.scene.startLanternMothGate(); f.next(); }
+    const save = await input.choose(answer);
+    const choice = gate === "etta" ? save.checkpoint?.data[field] : save.realms["sky-island"].choices[field];
+    assertEqual([save.checkpoint?.step, choice], [step, result], answer + ": exact route is durable");
+    assertEqual(save.satchel, result === "accepted" ? ["lantern-moth"] : [], answer + ": only a chosen companion is awarded");
+    assert(!save.realms["sky-island"]?.choices.ettaHelped, "agreeing to help does not finish Etta's book");
+    const resumed = fixture(save);
+    resumed.scene.resumeSky();
+    assertEqual([resumed.captions.at(-1), resumed.gates.length, resumed.targets.length], [f.captions.at(-1), 1, 0], answer + ": reload goes directly to the same held answer");
+    assertEqual(resumed.store.get().satchel, save.satchel, answer + ": reload cannot duplicate a reward");
+    await resumed.flush();
+  }
+});
 
 await suite("Sky checkpoints: every declared stage survives the real backend and dispatches after init", async () => {
   for (const step of SKY_STEPS) {

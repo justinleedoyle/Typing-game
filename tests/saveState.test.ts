@@ -33,7 +33,7 @@ class FakeBackend implements SaveBackend {
  *  ABSENT, so the merge has to fill them. Typed loosely on purpose. */
 function legacySave(purist: boolean | undefined): Record<string, unknown> {
   const base: Record<string, unknown> = {
-    profileName: "Aiden",
+    profileName: "Rowan",
     typewriterAwakened: true,
     wrenGender: "boy",
     realms: { "winter-mountain": { cleared: true, choices: {} } },
@@ -53,7 +53,7 @@ await suite("saveState.migrate: legacy purist:true → 'purist' tier", async () 
   // The dead field is dropped after migration.
   assert(!("purist" in (s as object)), "legacy `purist` field must be deleted post-migration");
   // Real player data survives the merge untouched.
-  assertEqual(s.profileName, "Aiden", "profileName preserved");
+  assertEqual(s.profileName, "Rowan", "profileName preserved");
   assertEqual(s.typewriterAwakened, true, "typewriterAwakened preserved");
   assertEqual(s.wrenGender, "boy", "wrenGender preserved");
   assertEqual(s.realms["winter-mountain"]?.cleared, true, "realm progress preserved");
@@ -84,7 +84,7 @@ await suite("saveState.merge: missing newer fields get emptySave defaults", asyn
   assertEqual(s.difficulty, defaults.difficulty, "missing difficulty → 'standard' default");
   assertEqual(s.audioLevel, defaults.audioLevel, "missing audioLevel → 'medium' default");
   // ...but values the save DID have win over the defaults (merge order).
-  assertEqual(s.profileName, "Aiden", "stored profileName overrides emptySave's 'Wren'");
+  assertEqual(s.profileName, "Rowan", "stored profileName overrides emptySave's 'Wren'");
   assertEqual(s.typewriterAwakened, true, "stored typewriterAwakened overrides default false");
 });
 

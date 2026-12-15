@@ -12,7 +12,7 @@ import { winterFoxCareBindings as helpers } from "./_winterFoxCare";
 const url = new URL("../src/scenes/WinterMountainScene.ts", import.meta.url);
 const source = ts.createSourceFile(url.pathname, readFileSync(url, "utf8"), ts.ScriptTarget.Latest, true);
 const owner = source.statements.find(ts.isClassDeclaration)!;
-const names = new Set(["checkpoint", "savedStageData", "resumeWinter", "init", "onKeyDown"]);
+const names = new Set(["checkpoint", "savedStageData", "resumeWinter", "init", "onKeyDown", "choiceCallbacks"]);
 const methods = owner.members.filter(member => ts.isMethodDeclaration(member)
   && (names.has(member.name!.getText(source)) || /fox/i.test(member.name!.getText(source))));
 const constants = source.statements.filter(ts.isVariableStatement).map(statement => statement.getText(source)).join("\n");
@@ -80,7 +80,7 @@ function fixture(initial: SaveState = emptySave(), reopened?: SaveStore) {
     clearFireflyLantern: noop, clearHeldPelt: noop, clearReturnStage: noop, resetWrenToWinterStage: noop,
     makeWord: (options: any) => ({ ...options, getAnchorX: () => options.x, getAnchorY: () => options.y }),
     makeFoxWord: (options: any) => ({ ...options, getAnchorX: () => options.x, getAnchorY: () => options.y }),
-    registerActiveTarget(...items: any[]) { scene.activeTargets = items; targets.push(...items); },
+    registerActiveTarget(...items: any[]) { scene.activeTargets.push(...items); targets.push(...items); },
     clearActiveTargets() { scene.activeTargets = []; },
     clearFoxWordAnchors: noop,
     showFoxCompanion(options: any = {}) {
@@ -168,7 +168,10 @@ await suite("Winter fox care: final approach character is durable before any sta
     const state = foxCheckpoint({ statsHits: "1101", statsSoul: 37.5, statsCombo: 2, statsBestCombo: 8 });
     const f = fixture(state); f.scene.resumeWinter();
     const beforeStats = f.stats.captureCheckpoint(), choice = f.target(word);
+    const opposite = f.target(approach === "light" ? "give space" : "offer light"), leave = f.target("i don't have time");
     choice.onSettled();
+    opposite.onSettled(); opposite.onComplete(); leave.onSettled(); leave.onComplete();
+    assertEqual(f.active(), [], "the chosen approach immediately retires both rival commands");
     const cp = f.store.get().checkpoint!;
     assertEqual([cp.step, cp.data.foxCareVersion, cp.data.foxApproach, cp.data.foxDecided], ["fox", 1, approach, false], "the settled final character serializes only the unfinished approach");
     assertEqual([f.scene.foxCareTransitionPending, f.stageInstances.length, f.gate()], [true, 0, null], "the original word exit is guarded before the visual constructor runs");
@@ -194,7 +197,8 @@ await suite("Winter fox care: a final reassurance commits once before visuals an
     kind.onSettled();
     assertEqual(f.store.get().realms["winter-mountain"].choices, { foxApproach: approach, fox: "spared" }, "the actual final-character callback records the selected canonical answer and method");
     assertEqual([f.store.get().checkpoint!.step, f.store.get().checkpoint!.data.foxDecided, f.scene.foxCareTransitionPending, f.gate()], ["fox-answer", true, true, null], "the stable answer is durable before the held response is shown");
-    kind.onSettled(); leave.onSettled();
+    kind.onSettled(); leave.onSettled(); leave.onComplete();
+    assertEqual([f.active(), f.gate()], [[], null], "an old refusal cannot present or skip the winning response");
     assertEqual(f.store.get().realms["winter-mountain"].choices.fox, "spared", "duplicate/stale opposite settlement cannot change an already-decided answer");
     assertEqual(f.store.get().almanacLore, ["the-wounded-foxs-name"], "the existing fox lore is awarded exactly once");
     assertEqual([f.store.get().satchel, f.stats.captureCheckpoint(), f.scene.candles], [[], before, 2], "trust is not an extra companion or resource reward");

@@ -804,6 +804,7 @@ export class SyncedBackend implements SaveBackend {
   private conflict: SaveConflict | null = null;
   private choiceUpload: SaveState | null = null;
   private applyingChoice = false;
+  private reviewedGuest?: SaveState;
   /** A failed boot read is not evidence that the account has no save. Keep
    * the exact fallback so an explicit flush can recheck without reloading or
    * replacing the active store behind its scene. */
@@ -900,6 +901,7 @@ export class SyncedBackend implements SaveBackend {
     catch (error) { this.conflict = { local: migrate(local), cloud: migrate(cloud) }; this.choiceUpload = null; throw error; }
   }
   private bind(owner: string | null): void {
+    this.reviewedGuest = undefined;
     // A reload establishes a new device writer. Older queued work belongs to
     // the previous binding, never whichever account is selected next.
     if (this.cloudTimer !== null) { clearTimeout(this.cloudTimer); this.cloudTimer = null; }
@@ -1168,16 +1170,40 @@ export class SyncedBackend implements SaveBackend {
       return selected;
     } finally { this.applyingChoice = false; }
   }
-  /** Explicit opt-in only. Legacy/guest saves remain untouched; they are never
-   * silently uploaded when another person signs into a shared computer. */
-  async importGuestSave(): Promise<SaveState | null> {
+  /** Return a preview only for a known empty account. A failed read does not
+   * make a cloud slot empty, and a preview cannot follow an account switch. */
+  async guestForEmptyAccount(): Promise<SaveState | null> {
     if (!this.bound) await this.load();
-    if (this.owner === null) throw new CloudSaveError("Sign in before importing device-local guest progress.");
-    const existing = await this.scoped.load();
-    const remote = await this.cloud.load(this.owner);
-    if (existing || remote) throw new SaveConflictError("This account already has progress. Guest progress has been preserved separately.");
+    const owner = this.owner, scoped = this.scoped;
+    if (!owner || this.observedCloud !== null || this.cloudError || this.getConflict()) return null;
+    await this.verifyRecoveryOwner();
+    if (await this.local.forUser(owner).load()) return null;
     const guest = await this.local.forUser(null).load();
-    if (!guest) return null;
+    if (owner !== this.owner || scoped !== this.scoped) throw new CloudSaveError();
+    this.reviewedGuest = guest ? migrate(guest) : undefined;
+    return guest;
+  }
+
+  /** Copy only the reviewed guest revision. Check again after the network
+   * wait. The local writer and cloud insert both protect concurrent changes. */
+  async importGuestSave(reviewed: SaveState): Promise<SaveState> {
+    if (!this.bound) await this.load();
+    const owner = this.owner, scoped = this.scoped;
+    if (owner === null) throw new CloudSaveError("Sign in before importing device-local guest progress.");
+    const requireEmpty = () => {
+      if (!this.reviewedGuest || !sameSave(this.reviewedGuest, reviewed)) throw new SaveConflictError();
+      if (owner !== this.owner || scoped !== this.scoped) throw new CloudSaveError();
+      if (this.cloudError || this.observedCloud !== null || this.getConflict() || this.pendingCloud) throw new SaveConflictError();
+    };
+    requireEmpty();
+    await this.verifyRecoveryOwner();
+    const remote = await deadline(this.cloud.load(owner), this.options.loadTimeoutMs ?? CLOUD_TIMEOUT_MS);
+    if (remote || await this.local.forUser(owner).load()) throw new SaveConflictError("This account already has progress. Guest progress has been preserved separately.");
+    await this.verifyRecoveryOwner();
+    const guest = await this.local.forUser(null).load();
+    requireEmpty();
+    if (!guest || !sameSave(reviewed, guest)) throw new SaveConflictError("The guest journey changed. Review it again before making a copy.");
+    this.reviewedGuest = undefined;
     const imported = migrate({ ...guest, updatedAt: Math.max(Date.now(), guest.updatedAt + 1) });
     this.observedCloud = null;
     await this.save(imported); await this.flush();
@@ -1189,6 +1215,7 @@ interface StoreOptions { saveDelayMs?: number; onError?: (error: Error) => void 
 export class SaveStore {
   private state: SaveState;
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
+  private checkpointQueued = false;
   private writeChain: Promise<void> = Promise.resolve();
   private generation = 0;
   private persistedGeneration = 0;
@@ -1206,10 +1233,23 @@ export class SaveStore {
   get(): Readonly<SaveState> { return this.state; }
   getLastError(): Error | null { return this.lastError ?? this.backend.getLastError?.() ?? null; }
   update(mutator: (state: SaveState) => void): void {
+    const previousCheckpoint = this.state.checkpoint;
     mutator(this.state);
     this.state.updatedAt = Math.max(Date.now(), this.state.updatedAt + 1);
     this.generation++;
-    this.scheduleFlush();
+    if (previousCheckpoint !== this.state.checkpoint) {
+      // A completed choice can be followed immediately by a refresh. Commit
+      // the whole synchronous scene response together, without waiting for
+      // the ordinary typing debounce. Cloud writes still coalesce separately.
+      if (!this.checkpointQueued) {
+        this.checkpointQueued = true;
+        queueMicrotask(() => {
+          this.checkpointQueued = false;
+          if (this.flushTimer !== null) { clearTimeout(this.flushTimer); this.flushTimer = null; }
+          void this.writeCurrent().catch(() => { /* reported by the write queue */ });
+        });
+      }
+    } else this.scheduleFlush();
   }
   setCheckpoint(checkpoint: SaveCheckpoint): void {
     const valid = validateCheckpoint(checkpoint);

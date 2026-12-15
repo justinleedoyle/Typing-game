@@ -262,6 +262,7 @@ export class SkyIslandScene extends Phaser.Scene {
   private firstSpiritsEmergeFromLanterns = false;
 
   // Fork / companion flags
+  private pendingChoice: TextWordTarget | null = null;
   private fork1Choice: "help-etta" | "steal-flame" | null = null;
   private fork2Choice: "answer-kindly" | "cut-tether" | null = null;
   private ettaDone = false;      // Etta side encounter completed
@@ -347,6 +348,7 @@ export class SkyIslandScene extends Phaser.Scene {
       ? spent.split(",").filter((effect): effect is OffensiveOneShot => effect === "toll-strike" || effect === "jam-foe") : [];
     this.spirits = [];
     this.activeTargets = [];
+    this.pendingChoice = null;
     this.activePhrases = [];
     this.templeBeamsActive = false;
     this.warmLightCueShown = false;
@@ -2163,11 +2165,14 @@ export class SkyIslandScene extends Phaser.Scene {
           y: helpPos.y,
           frame: "banner",
           fontSize: 36,
+          onSettled: () => {
+            if (this.lockChoice(helpTarget)) this.checkpoint("etta-book", { nextTemple: nextTempleIdx, stage: "intro" });
+          },
           onComplete: () => {
+            if (this.pendingChoice !== helpTarget) return;
             playActorAttention(this, this.ettaSprite, {
               tint: PALETTE_HEX.brass,
             });
-            this.clearActiveTargets();
             this.startEttaHelp(nextTempleIdx);
           },
         });
@@ -2184,13 +2189,15 @@ export class SkyIslandScene extends Phaser.Scene {
           y: skipPos.y,
           frame: "banner",
           fontSize: 36,
+          onSettled: () => {
+            if (this.lockChoice(skipTarget)) this.checkpoint("etta", { nextTemple: nextTempleIdx, skipped: true });
+          },
           onComplete: () => {
+            if (this.pendingChoice !== skipTarget) return;
             playActorAttention(this, this.ettaSprite, {
               tint: PALETTE_HEX.brass,
             });
-            this.clearActiveTargets();
             this.hideEtta();
-            this.checkpoint("etta", { nextTemple: nextTempleIdx, skipped: true });
             this.setNarrator("The scholar watches you go in silence.");
             this.band.setObjective("Press Enter or Space to return to the lantern-lit path.");
             this.readThen(() => this.startTemple(nextTempleIdx));
@@ -2203,7 +2210,7 @@ export class SkyIslandScene extends Phaser.Scene {
 
   private startEttaHelp(nextTempleIdx: number): void {
     const resumeStage = this.savedStageData("etta-book").stage;
-    this.checkpoint("etta-book", { nextTemple: nextTempleIdx, stage: resumeStage === "lift" ? "lift" : "intro" });
+    if (!this.pendingChoice) this.checkpoint("etta-book", { nextTemple: nextTempleIdx, stage: resumeStage === "lift" ? "lift" : "intro" });
     this.band.setObjective("Help Etta with the book. Press Enter or Space to begin.");
     this.setNarrator("You approach the book. Scholar Etta holds her breath.");
     const begin = (): void => {
@@ -2433,11 +2440,8 @@ export class SkyIslandScene extends Phaser.Scene {
       y: helpPos.y,
       frame: "banner",
       fontSize: 30,
-      onComplete: () => {
-        this.clearActiveTargets();
-        this.fork1Choice = "help-etta";
-        this.startFork1HelpEtta();
-      },
+      onSettled: () => this.settleForkChoice(helpTarget, "help-etta"),
+      onComplete: () => { if (this.pendingChoice === helpTarget) this.startFork1HelpEtta(); },
     });
     const stealPos = this.skyOwnedWordPosition(this.beaconFlameCue, -76, "steal the flame", {
       side: "right",
@@ -2449,21 +2453,18 @@ export class SkyIslandScene extends Phaser.Scene {
       y: stealPos.y,
       frame: "banner",
       fontSize: 30,
-      onComplete: () => {
-        this.clearActiveTargets();
-        this.fork1Choice = "steal-flame";
-        this.startFork1StealFlame();
-      },
+      onSettled: () => this.settleForkChoice(stealTarget, "steal-flame"),
+      onComplete: () => { if (this.pendingChoice === stealTarget) this.startFork1StealFlame(); },
     }, -76);
     this.registerActiveTarget(helpTarget, stealTarget);
   }
 
   private startFork1HelpEtta(): void {
-    this.fork1Choice = this.commitFork("fork1", "help-etta") as typeof this.fork1Choice;
+    if (!this.pendingChoice) this.fork1Choice = this.commitFork("fork1", "help-etta") as typeof this.fork1Choice;
     if (this.fork1Choice !== "help-etta") { this.startFork1StealFlame(); return; }
     const resume = this.savedStageData("help-etta") ?? {};
     const helpedBefore = typeof resume.helpedBefore === "boolean" ? resume.helpedBefore : this.ettaDone;
-    this.checkpoint("help-etta", { ...resume, helpedBefore });
+    if (!this.pendingChoice) this.checkpoint("help-etta", { ...resume, helpedBefore });
     this.setEttaHelpBeaconBright(false);
     this.showEtta();
     if (helpedBefore) this.restoreEttaBookPose("shelved");
@@ -2512,10 +2513,10 @@ export class SkyIslandScene extends Phaser.Scene {
   }
 
   private startFork1StealFlame(): void {
-    this.fork1Choice = this.commitFork("fork1", "steal-flame") as typeof this.fork1Choice;
+    if (!this.pendingChoice) this.fork1Choice = this.commitFork("fork1", "steal-flame") as typeof this.fork1Choice;
     if (this.fork1Choice !== "steal-flame") { this.startFork1HelpEtta(); return; }
     const resume = this.savedStageData("steal-flame") ?? {};
-    this.checkpoint("steal-flame", resume);
+    if (!this.pendingChoice) this.checkpoint("steal-flame", resume);
     this.hideEtta();
     this.band.setObjective("Take a spark from the beacon. Press Enter or Space to begin.");
     this.setNarrator("Inside the beacon, a small curl of flame waits for your hand.");
@@ -2789,11 +2790,8 @@ export class SkyIslandScene extends Phaser.Scene {
       y: kindPos.y,
       frame: "banner",
       fontSize: 30,
-      onComplete: () => {
-        this.clearActiveTargets();
-        this.fork2Choice = "answer-kindly";
-        this.startFork2KindEnding();
-      },
+      onSettled: () => this.settleForkChoice(kindTarget, "answer-kindly"),
+      onComplete: () => { if (this.pendingChoice === kindTarget) this.startFork2KindEnding(); },
     }, -42);
     const tetherPos = this.skyOwnedWordPosition(this.beaconFlameCue, -95, "cut the tether", {
       side: "right",
@@ -2805,20 +2803,17 @@ export class SkyIslandScene extends Phaser.Scene {
       y: tetherPos.y,
       frame: "banner",
       fontSize: 30,
-      onComplete: () => {
-        this.clearActiveTargets();
-        this.fork2Choice = "cut-tether";
-        this.startFork2CutTether();
-      },
+      onSettled: () => this.settleForkChoice(tetherTarget, "cut-tether"),
+      onComplete: () => { if (this.pendingChoice === tetherTarget) this.startFork2CutTether(); },
     }, -95);
     this.registerActiveTarget(kindTarget, tetherTarget);
   }
 
   private startFork2KindEnding(): void {
-    this.fork2Choice = this.commitFork("fork2", "answer-kindly") as typeof this.fork2Choice;
+    if (!this.pendingChoice) this.fork2Choice = this.commitFork("fork2", "answer-kindly") as typeof this.fork2Choice;
     if (this.fork2Choice !== "answer-kindly") { this.startFork2CutTether(); return; }
     const resume = this.savedStageData("answer-kindly") ?? {};
-    this.checkpoint("answer-kindly", resume);
+    if (!this.pendingChoice) this.checkpoint("answer-kindly", resume);
     this.fadeOutForkCue(this.tetherThreadCue);
     this.tetherThreadCue = null;
     this.band.setObjective("Answer the spirit kindly. Press Enter or Space to continue.");
@@ -2847,10 +2842,10 @@ export class SkyIslandScene extends Phaser.Scene {
   }
 
   private startFork2CutTether(): void {
-    this.fork2Choice = this.commitFork("fork2", "cut-tether") as typeof this.fork2Choice;
+    if (!this.pendingChoice) this.fork2Choice = this.commitFork("fork2", "cut-tether") as typeof this.fork2Choice;
     if (this.fork2Choice !== "cut-tether") { this.startFork2KindEnding(); return; }
     const resume = this.savedStageData("cut-tether") ?? {};
-    this.checkpoint("cut-tether", resume);
+    if (!this.pendingChoice) this.checkpoint("cut-tether", resume);
     this.fadeOutForkCue(this.kindAnswerCue);
     this.kindAnswerCue = null;
     this.band.setObjective("Free the tethered wind. Press Enter or Space to begin.");
@@ -2916,29 +2911,8 @@ export class SkyIslandScene extends Phaser.Scene {
           y: takePos.y,
           frame: "banner",
           fontSize: 32,
-          onComplete: () => {
-            this.clearActiveTargets();
-            let accepted = false;
-            this.store.update((s) => {
-              accepted = rememberCompanionDecision(s, "sky-island", "accepted") === "accepted";
-              if (accepted && !s.satchel.includes("lantern-moth")) {
-                s.satchel.push("lantern-moth");
-              }
-            });
-            this.companionChoice = accepted ? "take" : "let-go";
-            if (!accepted) { this.startTrueNamePassage(); return; }
-            this.checkpoint("moth-answer", { accepted: true });
-            this.setNarrator("At your invitation, the moth drifts closer.");
-            this.band.setObjective("The lantern-moth comes closer.");
-            this.settleLanternMothOnWren(() => {
-              this.setNarrator(
-                "The moth settles on your wrist. She is coming with you.",
-              );
-              this.band.setObjective("Lantern-Moth joined you. Press Enter or Space to continue.");
-              this.pulseLanternMothCompanion();
-              this.readThen(() => this.startTrueNamePassage());
-            });
-          },
+          onSettled: () => this.settleMothChoice(takeTarget, true),
+          onComplete: () => { if (this.pendingChoice === takeTarget) this.showMothAnswer(true); },
         });
         const letGoTarget = this.makeLanternMothWord({
           scene: this,
@@ -2947,18 +2921,8 @@ export class SkyIslandScene extends Phaser.Scene {
           y: letGoPos.y,
           frame: "banner",
           fontSize: 32,
-          onComplete: () => {
-            this.clearActiveTargets();
-            this.companionChoice = "let-go";
-            this.store.update(s => { rememberCompanionDecision(s, "sky-island", "declined"); });
-            this.checkpoint("moth-answer", { accepted: false });
-            this.setNarrator(
-              "She rises again into the golden air, wings a bright smear against the dusk.",
-            );
-            this.band.setObjective("The moth remains on the island. Press Enter or Space to continue.");
-            this.dismissLanternMothCompanion(1270, 500);
-            this.readThen(() => this.startTrueNamePassage());
-          },
+          onSettled: () => this.settleMothChoice(letGoTarget, false),
+          onComplete: () => { if (this.pendingChoice === letGoTarget) this.showMothAnswer(false); },
         });
         this.registerActiveTarget(takeTarget, letGoTarget);
       });
@@ -2968,21 +2932,41 @@ export class SkyIslandScene extends Phaser.Scene {
     }
   }
 
+  private settleMothChoice(target: TextWordTarget, take: boolean): void {
+    if (!this.lockChoice(target)) return;
+    let accepted = false;
+    this.store.update(s => {
+      accepted = rememberCompanionDecision(s, "sky-island", take ? "accepted" : "declined") === "accepted";
+      if (accepted && !s.satchel.includes("lantern-moth")) s.satchel.push("lantern-moth");
+    });
+    this.companionChoice = accepted ? "take" : "let-go";
+    this.checkpoint("moth-answer", { accepted });
+  }
+
   private showMothAnswer(accepted: boolean, restored = false): void {
     const decision = resolveCompanionDecision("sky-island", this.store.get().realms["sky-island"], this.store.get().satchel);
     accepted = decision ? decision === "accepted" : accepted;
     this.companionChoice = accepted ? "take" : "let-go";
-    this.checkpoint("moth-answer", { accepted });
+    if (restored) this.checkpoint("moth-answer", { accepted });
     if (accepted) {
-      this.showLanternMothCompanion();
-      if (restored) this.restoreMothPerch();
-      this.setNarrator("The moth settles on your wrist. She is coming with you.");
-      this.band.setObjective("Lantern-Moth joined you. Press Enter or Space to continue.");
+      const choice = this.pendingChoice;
+      const landed = () => {
+        if (choice !== this.pendingChoice) return;
+        this.setNarrator("The moth settles on your wrist. She is coming with you.");
+        this.band.setObjective("Lantern-Moth joined you. Press Enter or Space to continue.");
+        if (!restored) this.pulseLanternMothCompanion();
+        this.readThen(() => this.startTrueNamePassage());
+      };
+      if (restored) { this.restoreMothPerch(); landed(); return; }
+      this.setNarrator("At your invitation, the moth drifts closer.");
+      this.band.setObjective("The lantern-moth comes closer.");
+      this.settleLanternMothOnWren(landed);
     } else {
       this.setNarrator("She rises again into the golden air, wings a bright smear against the dusk.");
       this.band.setObjective("The moth remains on the island. Press Enter or Space to continue.");
+      if (!restored) this.dismissLanternMothCompanion(1270, 500);
+      this.readThen(() => this.startTrueNamePassage());
     }
-    this.readThen(() => this.startTrueNamePassage());
   }
 
   private restoreMothPerch(): void {
@@ -3214,7 +3198,30 @@ export class SkyIslandScene extends Phaser.Scene {
   }
 
   private readThen(next: () => void): void {
+    this.pendingChoice = null;
     this.reading.show(next, () => this.narration.replay());
+  }
+
+  /** The controller already retired the winner. Keep its exit animation alive
+   * while removing the alternative and both anchors before another key lands. */
+  private lockChoice(winner: TextWordTarget): boolean {
+    const index = this.activeTargets.indexOf(winner);
+    if (this.pendingChoice || index < 0) return false;
+    this.pendingChoice = winner;
+    this.activeTargets.splice(index, 1);
+    this.clearActiveTargets();
+    return true;
+  }
+
+  private settleForkChoice(target: TextWordTarget, choice: NonNullable<typeof this.fork1Choice | typeof this.fork2Choice>): void {
+    if (!this.lockChoice(target)) return;
+    if (choice === "help-etta" || choice === "steal-flame") {
+      this.fork1Choice = this.commitFork("fork1", choice) as NonNullable<typeof this.fork1Choice>;
+      this.checkpoint(this.fork1Choice, this.fork1Choice === "help-etta" ? { helpedBefore: this.ettaDone } : {});
+    } else {
+      this.fork2Choice = this.commitFork("fork2", choice) as NonNullable<typeof this.fork2Choice>;
+      this.checkpoint(this.fork2Choice);
+    }
   }
 
   private commitFork(fork: RealmFork, requested: string): string {
@@ -3771,7 +3778,7 @@ export class SkyIslandScene extends Phaser.Scene {
     if (event.ctrlKey || event.metaKey) return;
     if (this.chapterMenu?.handleKey(event)) return;
     if (this.reading.handleKey(event)) return;
-    if (this.ettaBookMoving) { event.preventDefault(); return; }
+    if (this.ettaBookMoving || this.pendingChoice) { event.preventDefault(); return; }
     if (event.key.length === 1 || event.key === " ") playClack();
     this.typingInput.handleChar(event.key);
   }

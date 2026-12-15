@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import ts from "typescript";
 import { assert, assertEqual, suite } from "./_assert";
+import { choiceInput } from "./_skyWoodChoice";
 import { WOOD_STEPS, woodIndex, woodStep } from "../src/game/woodCheckpoint";
 import { SessionStats } from "../src/game/sessionStats";
 import { SaveStore, emptySave, type SaveState } from "../src/game/saveState";
@@ -15,6 +16,7 @@ const methods = owner.members.filter(ts.isMethodDeclaration).map(node => node.ge
 const code = ts.transpileModule(`${constants}\nclass Wood { ${methods} }`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
 const noop = () => {};
 const globals = { WOOD_STEPS, woodIndex, woodStep, rememberRealmFork, resolveRealmFork, rememberCompanionDecision, resolveCompanionDecision,
+  isPuristToggleKey: () => false, playClack: noop,
   reducedMotion: () => true, reducedFlashes: () => true, PALETTE_HEX: { moss: 0 },
   playChime: noop, playWrenAction: noop, playWrenFocus: noop, playBodyImpact: noop,
   playRealmReturnDeparture: noop, playQuietLordIntrusion: noop,
@@ -47,7 +49,7 @@ function fixture(saved = emptySave()) {
     ensureCompassDrawn: () => staged.push("compass"),
     setAmbientMistFieldAlpha: (alpha: number) => staged.push(alpha === 0.2 ? "early-mist" : "dense-mist"), startWoodMist: () => staged.push("mist-timer"),
     showPathCue: noop, pathWrenPosition: () => ({ x: 900, y: 826 }),
-    showFork1Cues: () => staged.push("fork1-props"), stageWrenAtPathEntrance: () => staged.push("path-entry"),
+    showFork1Cues: () => staged.push("fork1-props"), showFork2Cues: noop, stageWrenAtPathEntrance: () => staged.push("path-entry"),
     showWispCatCompanion: () => staged.push("cat"), pulseWispCatCompanion: noop,
     settleWispCatByWren: (next: () => void) => { staged.push("cat-beside-wren"); next(); },
     dismissWispCatCompanion: () => staged.push("cat-departs"),
@@ -56,6 +58,37 @@ function fixture(saved = emptySave()) {
   return { scene, store, stats, targets, gates, timers, captions, staged,
     next() { assert(gates.length > 0, "a held response needs Continue"); gates.shift()!(); } };
 }
+
+await suite("Wood decisions: the last letter settles both forks and the cat before exit, stray typing and immediate reload", async () => {
+  for (const [gate, answer, step, field, result, reward] of [
+    ["fork1", "leave an offering", "offering", "fork1", "offering", null],
+    ["fork1", "take the bone-flute", "flute", "fork1", "bone-flute", null],
+    ["fork2", "speak your true name", "bargain", "fork2", "bargain", null],
+    ["fork2", "light the grove", "force", "fork2", "force", "ash-vial"],
+    ["cat", "call to her", "cat-answer", "companion", "accepted", "wisp-cat"],
+    ["cat", "leave her", "cat-answer", "companion", "declined", null],
+  ] as const) {
+    const f = fixture(), initial = emptySave();
+    initial.typewriterAwakened = true;
+    if (gate !== "fork1") rememberRealmFork(initial, "haunted-wood", "fork1", "offering");
+    if (gate === "cat") rememberRealmFork(initial, "haunted-wood", "fork2", "bargain");
+    const input = choiceInput(f.scene, f.gates, initial);
+    if (gate === "fork1") f.scene.startFork1();
+    if (gate === "fork2") f.scene.startFork2();
+    if (gate === "cat") { f.scene.startWispCatGate(); f.next(); }
+    const save = await input.choose(answer);
+    assertEqual([save.checkpoint?.step, save.realms["haunted-wood"].choices[field]], [step, result], answer + ": exact route is durable");
+    assertEqual(save.satchel, reward ? [reward] : [], answer + ": only the earned reward is granted");
+    const resumed = fixture(save);
+    resumed.scene.init({ store: resumed.store });
+    resumed.stats.restoreCheckpoint(save.checkpoint!.data);
+    resumed.scene.resumeWood(resumed.scene.resumeCheckpoint);
+    assertEqual([resumed.captions.at(-1), resumed.gates.length, resumed.targets.length], [f.captions.at(-1), 1, 0], answer + ": reload returns directly to the same held answer");
+    assertEqual(resumed.store.get().satchel, save.satchel, answer + ": reload cannot duplicate a reward");
+    if (gate === "cat") assertEqual(resumed.staged.includes("cat"), result === "accepted", "a departed cat does not return on reload");
+    await resumed.store.flush();
+  }
+});
 
 await suite("Wood checkpoint: every stable boundary survives real backend reload", async () => {
   for (const step of WOOD_STEPS) {

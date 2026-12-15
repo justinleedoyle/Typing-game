@@ -141,6 +141,11 @@
   border-bottom: 1px solid #b49152aa;
   padding: 1px 1px 2px;
 }
+.optional-relics {
+  display: flex; flex-wrap: wrap; width: 100%;
+  align-items: center; justify-content: center; gap: 0 12px;
+  color: #bde3ed; font-size: .9em;
+}
 .inscription small { color: #a9dfed; margin-right: 6px; }
 .inscription .struck { color: #81d3cd; }
 .inscription .space-mark { color: #ffb34c; }
@@ -203,13 +208,16 @@
   .reader-copy { align-content: start; }
 }
 @media (max-height: 690px) and (orientation: portrait) {
-  .with-keys { --keypad: 37dvh; grid-template-rows: min(56.25vw, 33dvh) minmax(0, 1fr) var(--keypad); }
+  .with-keys { --keypad: 37dvh; grid-template-rows: min(56.25vw, 29dvh) minmax(0, 1fr) var(--keypad); }
   .typewriter { gap: 4px; padding-top: 4px; padding-bottom: 5px; }
-  .prompt-desk { font-size: 16px; }
+  .prompt-desk { font-size: 16px; line-height: 1.25; }
   .prompt-desk.large { font-size: 18px; }
 }
 @media (max-height: 500px), (max-width: 365px) {
   .prompt-top { min-height: 31px; gap: 5px; }
+  .reader-copy .byline:not(:empty) { float: left; margin: .39em .7em 0 0; }
+  .reader-copy .instruction { clear: both; }
+  .reader-copy .line:not(:empty) + .instruction:not(:empty) { margin-top: .22em; }
   .keyboard-switch { min-height: 28px; padding-inline: 6px; font-size: 12px; }
   .chapter-name { letter-spacing: 0; }
   .inscriptions { gap: 2px 7px; }

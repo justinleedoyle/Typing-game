@@ -33,12 +33,16 @@ const ERROR_LOG_KEY = "almanac:errorLog";
 const ERROR_LOG_LIMIT = 20;
 
 function recordError(kind: string, message: string, stack?: string): void {
+  // Keep authorization returns and URL fragments out of local diagnostics.
+  const stripUrlParameters = (text: string) => text.replace(/(https?:\/\/[^\s?#]*)[?#][^\s]*/g, "$1");
+  message = stripUrlParameters(message);
+  if (stack) stack = stripUrlParameters(stack);
   const entry = {
     kind,
     message,
     stack: stack ?? "",
     time: new Date().toISOString(),
-    url: typeof location !== "undefined" ? location.href : "",
+    url: typeof location !== "undefined" ? location.pathname : "",
   };
   // Always surface to the console first, so it shows even if storage fails.
   // eslint-disable-next-line no-console

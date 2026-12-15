@@ -12,7 +12,7 @@ import { assert, assertEqual, suite } from "./_assert";
 // duplicated choice, passage or resource implementation is used here.
 const source = ts.createSourceFile("HauntedWoodScene.ts", readFileSync(new URL("../src/scenes/HauntedWoodScene.ts", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true);
 const owner = source.statements.find(ts.isClassDeclaration)!;
-const names = ["checkpoint", "commitFork", "startPathExploration", "startFork1Offering", "startFork1BoneFlute", "startFork2", "startFork2Bargain", "startFork2Force", "runPassageChain", "deliverFinalSecondPassage", "runWordByWordPassage", "startRevisit"];
+const names = ["checkpoint", "commitFork", "lockChoice", "settleForkChoice", "startPathExploration", "startFork1Offering", "startFork1BoneFlute", "startFork2", "startFork2Bargain", "startFork2Force", "runPassageChain", "deliverFinalSecondPassage", "runWordByWordPassage", "startRevisit"];
 const constants = source.statements.filter(ts.isVariableStatement).map(node => node.getText(source)).join("\n");
 const code = ts.transpileModule(`${constants}\nclass Wood { ${names.map(name => owner.members.find(member => member.name?.getText(source) === name)!.getText(source)).join("\n")} }`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
 const noop = () => {};
@@ -51,7 +51,7 @@ function fixture(saved?: SaveState["checkpoint"], first: "offering" | "bone-flut
     makeWord: (options: any) => options, makeWoodForkWord: (_body: any, options: any) => options, makeGhostKingWord: (options: any) => options,
     registerActiveTarget(...values: any[]) { scene.activeTargets = values; targets.push(...values); },
     clearActiveTargets() { scene.activeTargets = []; },
-    readThen(next: () => void) { assert(!gate, "one deliberate Continue owns the current held response"); gate = next; },
+    readThen(next: () => void) { scene.pendingChoice = null; assert(!gate, "one deliberate Continue owns the current held response"); gate = next; },
     settleBoneFluteInHand(next: () => void) { assert(!handoff, "one physical flute handoff owns its settlement callback"); handoff = next; },
     tweens: { add(options: any) { options.onComplete?.(); } },
     time: { delayedCall(_delay: number, next: () => void) { timers.push(next); } },

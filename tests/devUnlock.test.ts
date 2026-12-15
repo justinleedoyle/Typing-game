@@ -236,3 +236,10 @@ await suite("applyDevUnlock: preserves existing progress + dedupes satchel", () 
     "no duplicate satchel entry",
   );
 });
+
+await suite("devUnlock: public play links cannot enable a review journey", () => {
+  for (const host of ["almanac.justindoyle.io", "justinleedoyle.github.io", "third-party.invalid", ""]) {
+    assertEqual(parseDevTarget("?dev=great-battle&phase=3", host), { unlock: false, realmSceneKey: null }, "ordinary play on public hosts");
+  }
+  assert(parseDevTarget("?dev=winter-mountain", "127.0.0.1").unlock, "local review still available");
+});

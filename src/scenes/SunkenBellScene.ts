@@ -165,6 +165,7 @@ export class SunkenBellScene extends Phaser.Scene {
   private band!: ConsoleBand;
   private ghosts: MovingWordEnemy[] = [];
   private activeTargets: TextWordTarget[] = [];
+  private pendingChoice: TextWordTarget | null = null;
   private bossWordAnchors: WordBodyAnchorHandle[] = [];
   private olinWordAnchors: WordBodyAnchorHandle[] = [];
   private aurlandWordAnchors: WordBodyAnchorHandle[] = [];
@@ -286,6 +287,7 @@ export class SunkenBellScene extends Phaser.Scene {
       && saved?.scene === "SunkenBellScene" ? saved : null;
     this.ghosts = [];
     this.activeTargets = [];
+    this.pendingChoice = null;
     this.bossWordAnchors = [];
     this.olinWordAnchors = [];
     this.aurlandWordAnchors = [];
@@ -566,6 +568,7 @@ export class SunkenBellScene extends Phaser.Scene {
       this.clearBellKeeperLectern();
       this.reading.destroy();
       this.chapterMenu?.destroy();
+      this.pendingChoice = null;
       this.typingInput.reset();
       this.beatClock.stop();
       this.input.keyboard?.off("keydown", this.onKeyDown, this);
@@ -1330,7 +1333,7 @@ export class SunkenBellScene extends Phaser.Scene {
     if (event.ctrlKey || event.metaKey) return;
     if (this.chapterMenu?.handleKey(event)) return;
     if (this.reading.handleKey(event)) return;
-    if (this.aurlandBindingPending || this.doorwayPassagePending) {
+    if (this.pendingChoice || this.aurlandBindingPending || this.doorwayPassagePending) {
       event.preventDefault();
       return;
     }
@@ -2335,6 +2338,43 @@ export class SunkenBellScene extends Phaser.Scene {
 
   // ─── Act 2: Fork 1 — The Cathedral Doors ──────────────────────────────────
 
+  /** Settle only a paired story decision. Keep the winning banner alive for
+   * its original exit, and let the pause menu interrupt that exit safely. */
+  private storyChoice(
+    winner: () => TextWordTarget,
+    commit: () => void,
+    respond: () => void,
+  ): Pick<TextWordTargetOptions, "onSettled" | "onComplete"> {
+    let answered = false;
+    return {
+      onSettled: () => {
+        const target = winner();
+        const index = this.activeTargets.indexOf(target);
+        if (this.pendingChoice || index < 0) return;
+        this.pendingChoice = target;
+        this.activeTargets.splice(index, 1);
+        this.clearActiveTargets();
+        commit();
+      },
+      onComplete: () => {
+        if (answered || this.pendingChoice !== winner()) return;
+        answered = true;
+        respond();
+      },
+    };
+  }
+
+  private settleDoorOrFate(choice: "chant" | "force" | "free-aurland" | "claim-tongue"): void {
+    if (choice === "chant" || choice === "force") {
+      this.fork1Choice = this.commitFork("fork1", choice) as "chant" | "force";
+      if (this.fork1Choice === "chant") this.checkpoint("chant", { index: 0, reading: false });
+      else this.saveForcedDoor();
+    } else {
+      this.fork2Choice = this.commitFork("fork2", choice) as "free-aurland" | "claim-tongue";
+      this.checkpoint(this.fork2Choice, { intro: true });
+    }
+  }
+
   private startFork1(): void {
     this.checkpoint("fork1");
     this.setStoryObjective("Choose how to open the nave doors. Type either choice freely.");
@@ -2350,41 +2390,33 @@ export class SunkenBellScene extends Phaser.Scene {
       side: "left",
       long: true,
     });
-    const chantTarget = this.makeBellForkWord(this.doorChantCue, {
+    const chantTarget: TextWordTarget = this.makeBellForkWord(this.doorChantCue, {
       scene: this,
       word: "open slowly",
       x: chantPos.x,
       y: chantPos.y,
       fontSize: 32,
       frame: "banner",
-      onComplete: () => {
-        this.clearActiveTargets();
-        this.fork1Choice = "chant";
-        this.startFork1Chant();
-      },
+      ...this.storyChoice(() => chantTarget, () => this.settleDoorOrFate("chant"), () => this.startFork1Chant()),
     }, -62);
     const forcePos = this.bellPassageWordPosition(this.doorForceCue, -48, {
       side: "right",
       long: true,
     });
-    const forceTarget = this.makeBellForkWord(this.doorForceCue, {
+    const forceTarget: TextWordTarget = this.makeBellForkWord(this.doorForceCue, {
       scene: this,
       word: "force them open",
       x: forcePos.x,
       y: forcePos.y,
       fontSize: 32,
       frame: "banner",
-      onComplete: () => {
-        this.clearActiveTargets();
-        this.fork1Choice = "force";
-        this.startFork1Force();
-      },
+      ...this.storyChoice(() => forceTarget, () => this.settleDoorOrFate("force"), () => this.startFork1Force()),
     }, -48);
     this.registerActiveTarget(chantTarget, forceTarget);
   }
 
   private startFork1Chant(): void {
-    this.fork1Choice = this.commitFork("fork1", "chant") as typeof this.fork1Choice;
+    if (!this.pendingChoice) this.fork1Choice = this.commitFork("fork1", "chant") as typeof this.fork1Choice;
     if (this.fork1Choice !== "chant") { this.startFork1Force(); return; }
     this.fadeOutForkCue(this.doorForceCue);
     this.doorForceCue = null;
@@ -2409,16 +2441,20 @@ export class SunkenBellScene extends Phaser.Scene {
     });
   }
 
-  private startFork1Force(): void {
-    this.fork1Choice = this.commitFork("fork1", "force") as typeof this.fork1Choice;
-    if (this.fork1Choice !== "force") { this.startFork1Chant(); return; }
-    this.checkpoint("force");
-    this.fadeOutForkCue(this.doorChantCue);
-    this.doorChantCue = null;
-    // §5.5.5 Fork 1B — force the doors open → award Lock-Bar relic
+  private saveForcedDoor(): void {
     this.store.update((s) => {
       if (!s.satchel.includes("lock-bar")) s.satchel.push("lock-bar");
     });
+    this.checkpoint("force");
+  }
+
+  private startFork1Force(): void {
+    if (!this.pendingChoice) this.fork1Choice = this.commitFork("fork1", "force") as typeof this.fork1Choice;
+    if (this.fork1Choice !== "force") { this.startFork1Chant(); return; }
+    if (!this.pendingChoice) this.saveForcedDoor();
+    this.pendingChoice = null;
+    this.fadeOutForkCue(this.doorChantCue);
+    this.doorChantCue = null;
     // The story choice preserves the full capitalized order. Rhythm belongs
     // to combat; caseSensitive still makes lowercase 'o' miss this target.
     this.setNarrator("Force the doors — hold Shift and type OPEN.");
@@ -2919,42 +2955,34 @@ export class SunkenBellScene extends Phaser.Scene {
         side: "left",
         long: true,
       });
-      const freeTarget = this.makeBellForkWord(this.aurlandFateCue, {
+      const freeTarget: TextWordTarget = this.makeBellForkWord(this.aurlandFateCue, {
         scene: this,
         word: "free king aurland",
         x: freePos.x,
         y: freePos.y,
         fontSize: 30,
         frame: "banner",
-        onComplete: () => {
-          this.clearActiveTargets();
-          this.fork2Choice = "free-aurland";
-          this.startFork2FreeAurland();
-        },
+        ...this.storyChoice(() => freeTarget, () => this.settleDoorOrFate("free-aurland"), () => this.startFork2FreeAurland()),
       }, -52);
       const claimPos = this.bellPassageWordPosition(this.bellTongueCue, -48, {
         side: "right",
         long: true,
       });
-      const claimTarget = this.makeBellForkWord(this.bellTongueCue, {
+      const claimTarget: TextWordTarget = this.makeBellForkWord(this.bellTongueCue, {
         scene: this,
         word: "claim the tongue",
         x: claimPos.x,
         y: claimPos.y,
         fontSize: 30,
         frame: "banner",
-        onComplete: () => {
-          this.clearActiveTargets();
-          this.fork2Choice = "claim-tongue";
-          this.startFork2ClaimTongue();
-        },
+        ...this.storyChoice(() => claimTarget, () => this.settleDoorOrFate("claim-tongue"), () => this.startFork2ClaimTongue()),
       }, -48);
       this.registerActiveTarget(freeTarget, claimTarget);
     });
   }
 
   private startFork2FreeAurland(): void {
-    this.fork2Choice = this.commitFork("fork2", "free-aurland") as typeof this.fork2Choice;
+    if (!this.pendingChoice) this.fork2Choice = this.commitFork("fork2", "free-aurland") as typeof this.fork2Choice;
     if (this.fork2Choice !== "free-aurland") { this.startFork2ClaimTongue(); return; }
     this.aurlandBindingPending = false;
     this.clearAurlandToken();
@@ -2984,7 +3012,8 @@ export class SunkenBellScene extends Phaser.Scene {
     if (this.resumeCheckpoint?.step === "free-aurland" && typeof this.resumeCheckpoint.data.index === "number") {
       continuePassage();
     } else {
-      this.checkpoint("free-aurland", { intro: true });
+      if (!this.pendingChoice) this.checkpoint("free-aurland", { intro: true });
+      this.pendingChoice = null;
       this.readThen(continuePassage);
     }
   }
@@ -3094,7 +3123,7 @@ export class SunkenBellScene extends Phaser.Scene {
   }
 
   private startFork2ClaimTongue(): void {
-    this.fork2Choice = this.commitFork("fork2", "claim-tongue") as typeof this.fork2Choice;
+    if (!this.pendingChoice) this.fork2Choice = this.commitFork("fork2", "claim-tongue") as typeof this.fork2Choice;
     if (this.fork2Choice !== "claim-tongue") { this.startFork2FreeAurland(); return; }
     this.setStoryObjective("Take the bell's iron tongue. Type the words shown freely.");
     this.fadeOutForkCue(this.aurlandFateCue);
@@ -3122,7 +3151,8 @@ export class SunkenBellScene extends Phaser.Scene {
     if (this.resumeCheckpoint?.step === "claim-tongue" && typeof this.resumeCheckpoint.data.index === "number") {
       continuePassage();
     } else {
-      this.checkpoint("claim-tongue", { intro: true });
+      if (!this.pendingChoice) this.checkpoint("claim-tongue", { intro: true });
+      this.pendingChoice = null;
       this.readThen(continuePassage);
     }
   }
@@ -3173,41 +3203,28 @@ export class SunkenBellScene extends Phaser.Scene {
           -54,
           { side: "left", long: true },
         );
-        const takeTarget = this.makeGlassFishWord({
+        const takeTarget: TextWordTarget = this.makeGlassFishWord({
           scene: this,
           word: "take her with you",
           x: takePos.x,
           y: takePos.y,
           fontSize: 30,
           frame: "banner",
-          onComplete: () => {
-            this.clearActiveTargets();
-            let accepted = false;
-            this.store.update((s) => {
-              accepted = rememberCompanionDecision(s, "sunken-bell", "accepted") === "accepted";
-              if (accepted && !s.satchel.includes("glass-fish")) s.satchel.push("glass-fish");
-            });
-            if (!accepted) { this.startTrueNamePassage(); return; }
-            this.showCompanionAnswer(true);
-          },
+          ...this.storyChoice(() => takeTarget, () => this.settleGlassFish(true), () => this.showCompanionAnswer(true)),
         });
         const letGoPos = this.bellPassageWordPosition(
           this.glassFishCompanion,
           -54,
           { side: "right" },
         );
-        const letGoTarget = this.makeGlassFishWord({
+        const letGoTarget: TextWordTarget = this.makeGlassFishWord({
           scene: this,
           word: "let her go",
           x: letGoPos.x,
           y: letGoPos.y,
           fontSize: 30,
           frame: "banner",
-          onComplete: () => {
-            this.clearActiveTargets();
-            this.store.update(s => { rememberCompanionDecision(s, "sunken-bell", "declined"); });
-            this.showCompanionAnswer(false);
-          },
+          ...this.storyChoice(() => letGoTarget, () => this.settleGlassFish(false), () => this.showCompanionAnswer(false)),
         });
         this.registerActiveTarget(takeTarget, letGoTarget);
       });
@@ -3216,10 +3233,20 @@ export class SunkenBellScene extends Phaser.Scene {
     }
   }
 
+  private settleGlassFish(take: boolean): void {
+    let accepted = false;
+    this.store.update(s => {
+      accepted = rememberCompanionDecision(s, "sunken-bell", take ? "accepted" : "declined") === "accepted";
+      if (accepted && !s.satchel.includes("glass-fish")) s.satchel.push("glass-fish");
+    });
+    this.checkpoint("companion-answer", { accepted });
+  }
+
   private showCompanionAnswer(accepted: boolean): void {
     const decision = resolveCompanionDecision("sunken-bell", this.store.get().realms["sunken-bell"], this.store.get().satchel);
     accepted = decision ? decision === "accepted" : accepted;
-    this.checkpoint("companion-answer", { accepted });
+    if (!this.pendingChoice) this.checkpoint("companion-answer", { accepted });
+    this.pendingChoice = null;
     if (accepted) {
       this.showGlassFishCompanion();
       this.setNarrator("The glass-fish follows Wren toward the portal. Her light will travel with you.");
@@ -4476,7 +4503,8 @@ export class SunkenBellScene extends Phaser.Scene {
         onDone();
         return;
       }
-      this.checkpoint("chant", { index: idx, reading: false });
+      if (!this.pendingChoice) this.checkpoint("chant", { index: idx, reading: false });
+      this.pendingChoice = null;
       const step = steps[idx];
       if (!step) return;
       const pos = this.bellPassageWordPosition(this.doorChantCue, -62, {

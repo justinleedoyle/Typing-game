@@ -13,7 +13,7 @@ import { assert, assertEqual, suite } from "./_assert";
 const url = new URL("../src/scenes/PortalChamberScene.ts", import.meta.url);
 const source = ts.createSourceFile(url.pathname, readFileSync(url, "utf8"), ts.ScriptTarget.Latest, true);
 const owner = source.statements.find(ts.isClassDeclaration)!;
-const names = ["init", "enterZone", "clearZoneTargets", "registerPortalZoneTargets", "registerRealmPortalTarget",
+const names = ["init", "enterZone", "commitZoneAction", "clearZoneTargets", "registerPortalZoneTargets", "registerRealmPortalTarget",
   "registerNavTarget", "registerPortalReturnTarget", "registerDeskAlmanacTarget", "registerAccountZoneTargets",
   "renderAccountStatus", "addAccountAuthTarget", "clearAccountDisplay", "accountPanelGeometry",
   "openAlmanac", "resumeAfterAlmanac", "requestNewGame", "startNewGame", "onKeyDown"];
@@ -69,7 +69,7 @@ function fixture() {
     onRelease() { if (!this.isComplete()) this.cursor = 0; this.opts.onRelease?.(); }
     // Deliberately retain queued completion after destroy: the actual scene
     // epoch must reject a callback that was already handed to the engine.
-    onComplete() { later(320, () => this.opts.onComplete()); }
+    onComplete() { this.opts.onSettled?.(); later(320, () => this.opts.onComplete()); }
     destroy() { this.destroyed = true; }
   }
   const initial = emptySave("Test returning player");
@@ -353,5 +353,17 @@ await suite("Profile blur: current account replies survive pause and resume exac
   assertEqual(f.objects.filter(object => object.scene).length, 1, "repeated ordinary resumes do not duplicate status text");
   assertEqual(f.hub.zoneTargets.filter((target: any) => target.opts.word === "sign out").length, 1, "repeated ordinary resumes do not duplicate auth commands");
   assertEqual(f.auth.length, current.length, "resuming does not launch a replacement provider request");
+  await f.store.flush();
+});
+
+await suite("Chamber: a second station cannot steal the room during the first word's exit", async () => {
+  const f = fixture();
+  f.type("profile"); f.type("almanac"); f.tick(530);
+  assertEqual([f.hub.activeZone, f.launches.length], ["account", 0], "only Profile opens");
+  f.type("begin again"); f.tick(320);
+  f.type("keep this journey"); f.type("confirm new journey"); f.tick(600);
+  assertEqual([f.hub.activeZone, f.resetCalls(), f.startCalls()], ["account", 0, 0], "keep wins without a reset");
+  f.type("portals"); f.tick(320);
+  assertEqual(f.hub.activeZone, "portals", "navigation works immediately after closing");
   await f.store.flush();
 });

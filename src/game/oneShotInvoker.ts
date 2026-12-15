@@ -276,7 +276,12 @@ export class OneShotInvoker<E> {
 
       // Hidden entirely between waves / during dialogue.
       this.setWidgetVisible(w, active);
-      if (!active) continue;
+      if (!active) {
+        // The word has its own container above the card. Hiding just the
+        // card leaves a stale command in both the scene and touch prompts.
+        if (w.state === "ready") this.becomeCharging(w);
+        continue;
+      }
 
       const chargeFrac = Math.min(1, soul / this.cfg.cost);
       this.drawBar(w, chargeFrac);
@@ -288,7 +293,7 @@ export class OneShotInvoker<E> {
       } else if (!ready && w.state === "ready") {
         // Drop back to charging when the charge lapses (Soul spent elsewhere) or
         // the room empties — but never yank a word the player is mid-typing.
-        if (!this.cfg.typingInput.hasClaim()) this.becomeCharging(w);
+        if (!hasTarget || !w.target || !this.cfg.typingInput.isTyping(w.target)) this.becomeCharging(w);
       }
     }
   }
@@ -352,6 +357,7 @@ export class OneShotInvoker<E> {
     w.target = new TextWordTarget({
       scene: this.cfg.scene,
       word: inv.word,
+      relic: true,
       x: w.wordX,
       y: w.wordY,
       fontSize: this.wordSize,
@@ -364,7 +370,10 @@ export class OneShotInvoker<E> {
       burstColor: PALETTE_HEX.ember,
       onClaim: () => this.pulseCard(w, "claim"),
       onAdvance: () => this.pulseCard(w, "typing"),
-      onComplete: () => this.fire(w),
+      // Spend only against the target present when the last letter lands.
+      // Waiting for the fade could hit a different wave or spend twice.
+      onSettled: () => this.fire(w),
+      onComplete: () => {},
     });
     this.cfg.typingInput.register(w.target);
     w.target.playEntryWake({
@@ -450,7 +459,7 @@ export class OneShotInvoker<E> {
     w.target = null;
     if (w.state === "spent") return;
 
-    const threats = this.cfg.getThreats();
+    const threats = this.cfg.isActive() ? this.cfg.getThreats() : [];
     if (threats.length === 0) {
       // The room emptied between charge and completion — nothing to hit. Refund
       // (don't spend, don't consume) and let it re-arm.

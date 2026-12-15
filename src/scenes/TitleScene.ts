@@ -11,6 +11,8 @@ import { showJourneyTransfer } from "../game/journeyTransferUI";
 import { titleCheckpoint, titleHomecoming } from "../game/titleResume";
 import { saveChoicePresentation } from "../game/saveChoice";
 import { showSaveChoicePanel } from "../game/ui/saveChoicePanel";
+import { returningFromGoogle } from "../game/supabaseClient";
+import { showCloudSaves } from "../game/ui/cloudSaves";
 import { showTitlePage } from "../game/ui/titlePage";
 import {
   addAmbientDrift,
@@ -22,6 +24,7 @@ import { UI_HEX } from "../game/ui/uiTheme";
 import {
   emptySave,
   SaveStore,
+  SyncedBackend,
   InvalidSaveError,
   UnsupportedSaveVersionError,
   CloudSaveError,
@@ -144,11 +147,14 @@ export class TitleScene extends Phaser.Scene {
     const dev = parseDevTarget(location.search);
     this.cover = showTitlePage({
       play: () => this.play(),
+      cloud: dev.unlock ? undefined : () => { void this.openTransfer("cloud"); },
       transfer: dev.unlock ? undefined : () => { void this.openTransfer(); },
     });
     const token = this.run.token();
     void this.loadStore().then(store => {
-      if (this.run.isCurrent(token) && !this.run.has("transition")) this.cover?.ready(store.get());
+      if (!this.run.isCurrent(token) || this.run.has("transition")) return;
+      this.cover?.ready(store.get());
+      if (!dev.unlock && returningFromGoogle()) void this.openTransfer("cloud", true);
     }, () => {
       if (this.run.isCurrent(token)) this.cover?.message("Open your journey to review the saved copies.");
     });
@@ -246,17 +252,28 @@ export class TitleScene extends Phaser.Scene {
     }
   }
 
-  private async openTransfer(): Promise<void> {
+  private async openTransfer(kind: "file" | "cloud" = "file", returning = false): Promise<void> {
     if (this.transferring || this.run.has("transition") || this.recoveringSave || this.saveChoicePanel) return;
     this.transferring = true;
     const token = this.run.token();
-    this.recoveryDialog = showRecoveryDialog({ title: "Opening journey transfer", message: "Reading the saved journey before showing transfer options…", actions: [] });
+    this.recoveryDialog = showRecoveryDialog({ title: kind === "cloud" ? "Cloud saves" : "Opening journey transfer", message: "Reading the saved journey…", actions: [] });
     this.recoveryDialog.setBusy(true);
     try {
       this.store = await (this.storePromise ?? this.loadStore());
       if (!this.run.isCurrent(token)) return;
       this.recoveryDialog.destroy(); this.recoveryDialog = undefined;
       if (!this.backend) { this.transferring = false; return; }
+      if (kind === "cloud" && this.backend instanceof SyncedBackend) {
+        this.transfer = showCloudSaves({
+          store: this.store, backend: this.backend, returning,
+          close: reload => {
+            if (!this.run.isCurrent(token)) return;
+            this.transfer = undefined; this.transferring = false;
+            if (reload) this.scene.restart();
+          },
+        });
+        return;
+      }
       this.transfer = showJourneyTransfer({ backend: this.backend,
         native: this.backend instanceof DesktopSaveBackend ? this.backend : undefined,
         onClose: () => { if (this.run.isCurrent(token)) this.scene.restart(); },

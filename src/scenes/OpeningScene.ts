@@ -70,6 +70,7 @@ interface StudyTargetOptions {
   fontSize: number;
   response: StudyResponsePoint;
   frame?: "banner" | "inscription" | null;
+  onSettled: () => void;
   onComplete: () => void;
 }
 
@@ -367,11 +368,11 @@ export class OpeningScene extends Phaser.Scene {
     this.drawIdentityChoiceCards();
 
     const pick = (gender: "boy" | "girl") => {
-      // Clear the unpicked target; the picked one self-destroys via its
-      // own burst+fade tween.
+      // The controller has removed the winner. Retire its counterpart
+      // now, leaving only the winner alive for its own completion effect.
       for (const t of this.beat2_5Targets) {
         this.typingInput.unregister(t);
-        t.destroy();
+        if (!t.isComplete()) t.destroy();
       }
       this.beat2_5Targets = [];
       this.clearStudyWordAnchors();
@@ -382,6 +383,8 @@ export class OpeningScene extends Phaser.Scene {
         s.wrenGender = gender;
       });
       this.checkpoint("sibling");
+    };
+    const revealSibling = () => {
       playChime();
       this.playStudyPulse(STUDY_RESPONSE.identity);
       this.time.delayedCall(700, () => this.beat3());
@@ -397,7 +400,8 @@ export class OpeningScene extends Phaser.Scene {
       fontSize: 42,
       frame: null,
       response: { x: boyX, y: IDENTITY_CHOICE_TARGET.y - 34, color: PALETTE_HEX.cream },
-      onComplete: () => pick("boy"),
+      onSettled: () => pick("boy"),
+      onComplete: revealSibling,
     });
     const girl = this.makeStudyTarget({
       word: "girl",
@@ -406,12 +410,13 @@ export class OpeningScene extends Phaser.Scene {
       fontSize: 42,
       frame: null,
       response: { x: girlX, y: IDENTITY_CHOICE_TARGET.y - 34, color: PALETTE_HEX.cream },
-      onComplete: () => pick("girl"),
+      onSettled: () => pick("girl"),
+      onComplete: revealSibling,
     });
     this.typingInput.register(boy);
     this.typingInput.register(girl);
     this.stageStudyTarget(boy);
-    this.time.delayedCall(50, () => this.stageStudyTarget(girl));
+    this.time.delayedCall(50, () => { if (this.beat2_5Targets.includes(girl)) this.stageStudyTarget(girl); });
     this.beat2_5Targets = [boy, girl];
   }
 
@@ -442,6 +447,7 @@ export class OpeningScene extends Phaser.Scene {
       y: NAME_TARGET.y,
       fontSize: 44,
       response: STUDY_RESPONSE.name,
+      onSettled: () => this.checkpoint("typewriter"),
       onComplete: () => this.onBeat4Complete(),
     });
     this.typingInput.register(target);
@@ -449,7 +455,6 @@ export class OpeningScene extends Phaser.Scene {
   }
 
   private onBeat4Complete(): void {
-    this.checkpoint("typewriter");
     playChime();
     this.playStudyPulse(STUDY_RESPONSE.name);
     this.time.delayedCall(500, () => this.beat5());
@@ -466,6 +471,7 @@ export class OpeningScene extends Phaser.Scene {
       y: TYPEWRITER_TARGET.y,
       fontSize: 42,
       response: STUDY_RESPONSE.typewriter,
+      onSettled: () => this.checkpoint("almanac"),
       onComplete: () => this.onBeat5Complete(),
     });
     this.typingInput.register(target);
@@ -473,7 +479,6 @@ export class OpeningScene extends Phaser.Scene {
   }
 
   private onBeat5Complete(): void {
-    this.checkpoint("almanac");
     playChime();
     this.playStudyPulse(STUDY_RESPONSE.typewriter);
     // Warm gold camera flash.
@@ -544,6 +549,7 @@ export class OpeningScene extends Phaser.Scene {
       y: PORTAL_TARGET.y,
       fontSize: 38,
       response: STUDY_RESPONSE.portal,
+      onSettled: () => this.checkpoint("farewell"),
       onComplete: () => this.onBeat8Complete(),
     });
     this.typingInput.register(target);
@@ -848,6 +854,7 @@ export class OpeningScene extends Phaser.Scene {
         this.playStudyClaimPulse(opts.response);
       },
       onAdvance: () => this.playStudyTypingPulse(opts.response),
+      onSettled: opts.onSettled,
       onComplete: () => {
         releaseAnchor();
         opts.onComplete();

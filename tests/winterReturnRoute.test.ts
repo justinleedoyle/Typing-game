@@ -60,7 +60,7 @@ await suite("Winter return route: checkpoint indexes are bounded and only versio
 const url = new URL("../src/scenes/WinterMountainScene.ts", import.meta.url);
 const source = ts.createSourceFile(url.pathname, readFileSync(url, "utf8"), ts.ScriptTarget.Latest, true);
 const owner = source.statements.find(ts.isClassDeclaration)!;
-const names = new Set(["init", "checkpoint", "savedStageData", "resumeWinter", "onKeyDown", "runPassageChain", "startEnding"]);
+const names = new Set(["init", "checkpoint", "savedStageData", "resumeWinter", "onKeyDown", "runPassageChain", "startEnding", "choiceCallbacks"]);
 const methods = owner.members.filter(member => ts.isMethodDeclaration(member)
   && (names.has(member.name!.getText(source)) || /Return/.test(member.name!.getText(source))));
 const constants = source.statements.filter(ts.isVariableStatement).map(statement => statement.getText(source)).join("\n");
@@ -128,7 +128,7 @@ function fixture(initial: SaveState = routeState(), reopened?: SaveStore, persis
     setNarrator: (line: string) => captions.push(line), band: { setObjective: (line: string) => tasks.push(line) },
     makeWord: (options: any) => ({ ...options, getAnchorX: () => options.x, getAnchorY: () => options.y }),
     makeWinterForkWord: (subject: any, options: any) => ({ ...options, subject, getAnchorX: () => options.x, getAnchorY: () => options.y }),
-    registerActiveTarget(...values: any[]) { scene.activeTargets = values; targets.push(...values); },
+    registerActiveTarget(...values: any[]) { scene.activeTargets.push(...values); targets.push(...values); },
     clearActiveTargets() { scene.activeTargets = []; },
     winterPassageOwnerBinding: () => null,
     presentWinterPassageReaction(_owner: string, _step: number, reaction: string, next: () => void) {
@@ -173,7 +173,10 @@ await suite("Winter return route: final choice character locks the route before 
     const f = fixture(routeState("return-plan", branch)); f.scene.resumeWinter();
     const before = { stats: f.stats.captureCheckpoint(), lore: [...f.store.get().almanacLore], satchel: [...f.store.get().satchel] };
     const chosen = f.target(route === "crossing" ? "prepare the crossing" : "take the bank");
+    const other = f.target(route === "bank" ? "prepare the crossing" : "take the bank");
     chosen.onSettled();
+    other.onSettled(); other.onComplete();
+    assertEqual([f.active(), f.gate()], [[], null], "the rival route retires immediately and its exit cannot advance preparation");
     const cp = f.store.get().checkpoint!;
     assertEqual([cp.step, cp.data.index, cp.data.reading, cp.data.returnRouteVersion], ["return-prep", 0, route === "bank", 1], "the final character serializes the exact next preparation boundary");
     assertEqual([winterReturnRoute(f.store.get().realms["winter-mountain"].choices), f.scene.returnTransitionPending], [route, true], "the chosen route is locked through the word exit");

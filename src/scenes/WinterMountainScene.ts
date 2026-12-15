@@ -262,6 +262,7 @@ export class WinterMountainScene extends Phaser.Scene {
   private boss: MovingWordEnemy | null = null;
   private bossBodySprite: Phaser.GameObjects.Image | null = null;
   private activeTargets: TextWordTarget[] = [];
+  private choiceExit: (() => void) | null = null;
 
   private wrenContainer!: Phaser.GameObjects.Container;
   private wrenGlow!: Phaser.GameObjects.Graphics;
@@ -390,6 +391,7 @@ export class WinterMountainScene extends Phaser.Scene {
     this.boss = null;
     this.bossBodySprite = null;
     this.activeTargets = [];
+    this.choiceExit = null;
     this.candles = WAVE_CANDLES;
     this.castableThunder = 0;
     this.shiftHeld = false;
@@ -642,7 +644,7 @@ export class WinterMountainScene extends Phaser.Scene {
       showSoul: !this.revisit,
       getCombo: () => this.typingInput.getStats().getCombo(),
       getCastReady: () => this.typingInput.getStats().canCast(SPELL_COST),
-      onCastReady: () =>
+      onCastReady: () => this.waveActive &&
         showSpellReadyFeedback({
           scene: this,
           band: this.band,
@@ -669,6 +671,8 @@ export class WinterMountainScene extends Phaser.Scene {
     this.events.on(Phaser.Scenes.Events.PAUSE, this.clearSpellModifiers, this);
     this.events.on(Phaser.Scenes.Events.RESUME, this.clearSpellModifiers, this);
     this.events.on(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.choiceExit = null;
+      this.activeTargets = [];
       this.reading.destroy();
       this.chapterMenu?.destroy();
       this.typingInput.reset();
@@ -1710,6 +1714,26 @@ export class WinterMountainScene extends Phaser.Scene {
     });
   }
 
+  /** A decision belongs to this set of words and settles on the final key.
+   * The controller has already detached the winner. Leave its exit animation
+   * alive, retire the other options, then allow only its own response once. */
+  private choiceCallbacks(commit: () => void, present: () => void): Pick<TextWordTargetOptions, "onSettled" | "onComplete"> {
+    const options = this.activeTargets;
+    return {
+      onSettled: () => {
+        if (this.choiceExit || this.activeTargets !== options) return;
+        this.clearActiveTargets({ keepCompletedExit: true });
+        this.choiceExit = present;
+        commit();
+      },
+      onComplete: () => {
+        if (this.choiceExit !== present) return;
+        this.choiceExit = null;
+        present();
+      },
+    };
+  }
+
   private makeHeldurWord(opts: TextWordTargetOptions): TextWordTarget {
     const body = this.heldurSprite;
     if (!body?.scene) return this.makeWord(opts);
@@ -2313,21 +2337,20 @@ export class WinterMountainScene extends Phaser.Scene {
     }
     this.checkpoint("fox");
     this.narration.say("winter_fox_intro");
-    this.band.setObjective("Choose an approach. Offer light or give space, then reassure her; you can also move on.");
+    this.band.setObjective("Approach gently to reassure her, or move on.");
     this.showFoxCompanion({ x: 1250, y: WINTER_WREN_STAGE_Y, startX: 1390, height: 118, shadowWidth: 96 });
     const generation = this.foxCareGeneration;
     const choiceY = Math.max(520, this.narration.bottom() + 85);
     const approachTarget = (word: string, approach: WinterFoxApproach, x: number): TextWordTarget => this.makeFoxWord({
       scene: this, word, x, y: choiceY, frame: "banner", fontSize: 32, burstColor: null,
-      onSettled: () => {
+      ...this.choiceCallbacks(() => {
         if (generation !== this.foxCareGeneration || this.foxDecided) return;
         this.foxCareTransitionPending = true;
         this.foxCareApproach = approach;
         this.checkpoint("fox", winterFoxCareData(approach));
-      },
-      onComplete: () => {
+      }, () => {
         if (generation === this.foxCareGeneration && !this.foxDecided) this.startFoxCare(approach, nextWave, false);
-      },
+      }),
     }, true);
     this.registerActiveTarget(
       approachTarget("offer light", "light", 680),
@@ -2357,8 +2380,10 @@ export class WinterMountainScene extends Phaser.Scene {
   private foxLeaveTarget(nextWave: number, generation: number, x: number, y: number): TextWordTarget {
     return this.makeWord({
       scene: this, word: "i don't have time", x, y, frame: "banner", fontSize: 28, burstColor: null,
-      onSettled: () => { if (generation === this.foxCareGeneration) this.commitFoxAnswer(false); },
-      onComplete: () => { if (generation === this.foxCareGeneration && this.foxDecided) this.showFoxAnswer(nextWave); },
+      ...this.choiceCallbacks(
+        () => { if (generation === this.foxCareGeneration) this.commitFoxAnswer(false); },
+        () => { if (generation === this.foxCareGeneration && this.foxDecided) this.showFoxAnswer(nextWave); },
+      ),
     });
   }
 
@@ -2370,8 +2395,10 @@ export class WinterMountainScene extends Phaser.Scene {
     const wordY = Math.max(590, this.narration.bottom() + 84);
     this.registerActiveTarget(this.makeFoxWord({
       scene: this, word: "i mean no harm", x: fox.x, y: wordY, frame: "banner", fontSize: 32, burstColor: null,
-      onSettled: () => { if (generation === this.foxCareGeneration) this.commitFoxAnswer(true); },
-      onComplete: () => { if (generation === this.foxCareGeneration && this.foxDecided) this.showFoxAnswer(nextWave); },
+      ...this.choiceCallbacks(
+        () => { if (generation === this.foxCareGeneration) this.commitFoxAnswer(true); },
+        () => { if (generation === this.foxCareGeneration && this.foxDecided) this.showFoxAnswer(nextWave); },
+      ),
     }, true), this.foxLeaveTarget(nextWave, generation, 500, wordY));
   }
 
@@ -2451,7 +2478,7 @@ export class WinterMountainScene extends Phaser.Scene {
     if (this.fork1Choice === "firefly") { this.startFireflyBranch(nextWave); return; }
     this.checkpoint("fork1");
     this.narration.say("winter_fork1_intro");
-    this.band.setObjective("Choose a path · The huntress offers her horn and friendship. The fireflies offer a lantern. Your choice will be remembered.");
+    this.band.setObjective("The huntress offers her horn and friendship. The fireflies offer a lantern.");
     this.fadeInHuntress();
     const fireflies = this.showFireflyCue();
 
@@ -2461,10 +2488,10 @@ export class WinterMountainScene extends Phaser.Scene {
       ...this.winterForkChoiceWordPosition("huntress"),
       frame: "banner",
       fontSize: 32,
-      onComplete: () => {
+      ...this.choiceCallbacks(() => {
         this.fork1Choice = "huntress";
-        this.startHuntressBranch(nextWave);
-      },
+        this.checkpoint("huntress");
+      }, () => this.startHuntressBranch(nextWave)),
     }, { kind: "snow", color: PALETTE_HEX.frost, sourceOffsetY: -150 });
     const firefly = this.makeWinterForkWord(fireflies, {
       scene: this,
@@ -2472,10 +2499,10 @@ export class WinterMountainScene extends Phaser.Scene {
       ...this.winterForkChoiceWordPosition("firefly"),
       frame: "banner",
       fontSize: 32,
-      onComplete: () => {
+      ...this.choiceCallbacks(() => {
         this.fork1Choice = "firefly";
-        this.startFireflyBranch(nextWave);
-      },
+        this.checkpoint("firefly");
+      }, () => this.startFireflyBranch(nextWave)),
     }, { kind: "mote", color: PALETTE_HEX.brass, sourceOffsetY: -34 });
     this.registerActiveTarget(huntress, firefly);
   }
@@ -2887,14 +2914,16 @@ export class WinterMountainScene extends Phaser.Scene {
     const stage = this.ensureReturnStage();
     stage.present(null, "prepare", 0);
     this.setNarrator("Above the fork, the stream bends across the trail. Seat and brace the fallen pine now for a ready crossing on your return, or keep to the sheltered bank and find your footing there later. Both ways lead uphill.");
-    this.band.setObjective("Choose when to do the trail work · Prepare the crossing now, or navigate the bank on the way back. These words are untimed.");
+    this.band.setObjective("Work now or find a path along the bank on your return. Take your time.");
     const generation = this.returnGeneration;
     const y = Math.max(470, this.narration.bottom() + 90);
     const option = (route: WinterReturnRoute, word: string, x: number): TextWordTarget => this.makeWinterForkWord(
       stage.subject(route === "crossing" ? "choice-crossing" : "choice-bank"), {
         scene: this, word, x, y, frame: "banner", fontSize: 30, burstColor: null,
-        onSettled: () => { if (generation === this.returnGeneration) this.commitReturnRoute(route); },
-        onComplete: () => { if (generation === this.returnGeneration) this.startReturnPreparation(); },
+        ...this.choiceCallbacks(
+          () => { if (generation === this.returnGeneration) this.commitReturnRoute(route); },
+          () => { if (generation === this.returnGeneration) this.startReturnPreparation(); },
+        ),
       }, { kind: "snow", color: PALETTE_HEX.frost, sourceOffsetY: -50 });
     this.registerActiveTarget(option("crossing", "prepare the crossing", 810), option("bank", "take the bank", 1500));
   }
@@ -3191,7 +3220,7 @@ export class WinterMountainScene extends Phaser.Scene {
     if (this.fork2Choice) { this.startAftermathPassage(this.fork2Choice); return; }
     this.checkpoint("fork2");
     this.narration.say("winter_fork2_intro");
-    this.band.setObjective("Choose an aftermath · A cairn honors the wolf and may earn trust. The pelt carries his winter into the final battle.");
+    this.band.setObjective("A cairn may earn the fox’s trust. The pelt shields you from the cold in the final battle.");
     const cairn = this.showCairnCue();
     const pelt = this.showPeltCue();
 
@@ -3201,9 +3230,10 @@ export class WinterMountainScene extends Phaser.Scene {
       ...this.winterForkChoiceWordPosition("cairn"),
       frame: "banner",
       fontSize: 30,
-      onComplete: () => {
-        this.startAftermathPassage("bury");
-      },
+      ...this.choiceCallbacks(() => {
+        this.fork2Choice = "bury";
+        this.checkpoint("bury");
+      }, () => this.startAftermathPassage("bury")),
     }, { kind: "snow", color: PALETTE_HEX.frost, sourceOffsetY: -42 });
 
     const peltTarget = this.makeWinterForkWord(pelt, {
@@ -3212,9 +3242,10 @@ export class WinterMountainScene extends Phaser.Scene {
       ...this.winterForkChoiceWordPosition("pelt"),
       frame: "banner",
       fontSize: 30,
-      onComplete: () => {
-        this.startAftermathPassage("pelt");
-      },
+      ...this.choiceCallbacks(() => {
+        this.fork2Choice = "pelt";
+        this.checkpoint("pelt");
+      }, () => this.startAftermathPassage("pelt")),
     }, { kind: "snow", color: PALETTE_HEX.frost, sourceOffsetY: -38 });
 
     this.registerActiveTarget(buryTarget, peltTarget);
@@ -3388,10 +3419,10 @@ export class WinterMountainScene extends Phaser.Scene {
       y: Math.max(510, this.narration.bottom() + 78),
       frame: "banner",
       fontSize: 32,
-      onComplete: () => {
-        this.clearActiveTargets();
-        this.showCompanionAnswer(true);
-      },
+      ...this.choiceCallbacks(
+        () => this.showCompanionAnswer(true, "commit"),
+        () => this.showCompanionAnswer(true, "present"),
+      ),
     });
 
     const letGoTarget = this.makeFoxWord({
@@ -3401,10 +3432,10 @@ export class WinterMountainScene extends Phaser.Scene {
       y: Math.max(510, this.narration.bottom() + 78),
       frame: "banner",
       fontSize: 32,
-      onComplete: () => {
-        this.clearActiveTargets();
-        this.showCompanionAnswer(false);
-      },
+      ...this.choiceCallbacks(
+        () => this.showCompanionAnswer(false, "commit"),
+        () => this.showCompanionAnswer(false, "present"),
+      ),
     });
 
     this.registerActiveTarget(whisperTarget, letGoTarget);
@@ -3427,13 +3458,16 @@ export class WinterMountainScene extends Phaser.Scene {
     this.dismissFoxCompanion(620, 820);
   }
 
-  private showCompanionAnswer(accepted: boolean): void {
-    this.store.update((s) => {
-      const realm = s.realms["winter-mountain"];
-      if (realm) realm.choices.companion = accepted ? "accepted" : "declined";
-      if (accepted && !s.satchel.includes("snow-fox-cub")) s.satchel.push("snow-fox-cub");
-    });
-    this.checkpoint("companion-answer", { accepted });
+  private showCompanionAnswer(accepted: boolean, phase: "commit" | "present" | "restore" = "restore"): void {
+    if (phase !== "present") {
+      this.store.update((s) => {
+        const realm = s.realms["winter-mountain"];
+        if (realm) realm.choices.companion = accepted ? "accepted" : "declined";
+        if (accepted && !s.satchel.includes("snow-fox-cub")) s.satchel.push("snow-fox-cub");
+      });
+      this.checkpoint("companion-answer", { accepted });
+      if (phase === "commit") return;
+    }
     if (accepted) {
       this.showFoxCompanion();
       this.setNarrator("At your whisper, the snow-fox comes closer.");
@@ -3848,7 +3882,7 @@ export class WinterMountainScene extends Phaser.Scene {
     if (event.ctrlKey || event.metaKey) return;
     if (this.chapterMenu?.handleKey(event)) return;
     if (this.reading.handleKey(event)) return;
-    if (this.trailTransitionPending || this.foxCareTransitionPending || this.returnTransitionPending) { event.preventDefault(); return; }
+    if (this.choiceExit || this.trailTransitionPending || this.foxCareTransitionPending || this.returnTransitionPending) { event.preventDefault(); return; }
     // The received-horn acknowledgment opens only after its short handoff.
     // Early Continue/typing must not count as a miss while no word is live.
     if (this.huntressHornTransferPending) { event.preventDefault(); return; }
@@ -3958,14 +3992,15 @@ export class WinterMountainScene extends Phaser.Scene {
     }
   }
 
-  private clearActiveTargets(): void {
+  private clearActiveTargets({ keepCompletedExit = false } = {}): void {
+    this.choiceExit = null;
     this.clearHeldurWordAnchors();
     this.clearForkChoiceWordAnchors();
     this.clearFoxWordAnchors();
     this.dismissRevisitMemoryCue(false);
     for (const t of this.activeTargets) {
       this.typingInput.unregister(t);
-      t.destroy();
+      if (!keepCompletedExit || !t.isComplete()) t.destroy();
     }
     this.activeTargets = [];
   }

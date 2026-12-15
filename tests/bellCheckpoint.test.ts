@@ -6,6 +6,7 @@ import { BELL_STEPS, bellIndex, bellStep } from "../src/game/bellCheckpoint";
 import { BreathMeter, MAX_AIR } from "../src/game/breathMeter";
 import { SaveStore, emptySave, type SaveBackend, type SaveState } from "../src/game/saveState";
 import { TypingInputController } from "../src/game/typingInput";
+import { TextWordTarget } from "../src/game/wordTarget";
 import { resolveCombatLoadout } from "../src/game/relicEffects";
 import { rememberRealmFork, resolveRealmFork, rememberCompanionDecision, resolveCompanionDecision } from "../src/game/realmChoices";
 
@@ -27,6 +28,7 @@ const code = ts.transpileModule(`${constants}\nclass Bell { ${methods}\n initial
 }).outputText;
 const noop = () => {};
 const globals: Record<string, unknown> = {
+  isPuristToggleKey: () => false, playClack: noop,
   attachWrenHeldProp: attachWrenHeldPropFixture,
   bellStep, bellIndex, TypingInputController, resolveCombatLoadout, rememberRealmFork, resolveRealmFork, rememberCompanionDecision, resolveCompanionDecision,
   satchelIconFor: (id: string) => ({ key: `almanac-icon-${id}` }),
@@ -88,7 +90,10 @@ function fixture(initial = emptySave(), revisit = false) {
     tweens: { killTweensOf() {}, add() {} },
     add: { container: (x: number, y: number) => node(x, y), text: (x: number, y: number) => node(x, y), image: (x: number, y: number) => node(x, y) },
     textures: { exists: () => true },
-    clearActiveTargets() { scene.activeTargets = []; },
+    clearActiveTargets() {
+      for (const target of scene.activeTargets) scene.typingInput.unregister(target);
+      scene.activeTargets = [];
+    },
     drawOlin() { events.push("olin"); scene.olinImage = node(); },
     dismissOlin() { scene.olinImage = undefined; },
     setBandSpeaker() {}, pulseBellWave() {}, drawBreathBar() {}, setBreathActive(active: boolean) {
@@ -128,6 +133,10 @@ function fixture(initial = emptySave(), revisit = false) {
   });
   return { scene, stats, store, backend, captions, tasks, targets, events, timers, beats,
     hasGate: () => !!gate,
+    choose(label: string) {
+      const target = scene.activeTargets.find((item: any) => item.word === label);
+      target.onSettled(); target.onComplete();
+    },
     next() { assert(gate, "the original Continue gate exists"); const next = gate!; gate = undefined; next(); },
     complete() { assert(scene.activeTargets.length > 0, "a native target exists"); const target = scene.activeTargets.at(-1); target.onComplete(); },
     tick() { assert(timers.length > 0, "a native transition timer exists"); timers.shift()!.run(); },
@@ -234,9 +243,75 @@ await suite("Bell checkpoints: lantern indices and Olin response gates resume wi
   assertEqual(reply.scene.activeTargets[0].word, "teach me", "Continue resumes the following original teaching request");
 });
 
+await suite("Bell choices: the last letter saves one path before its banner fades", async () => {
+  for (const [fork, label, value, next] of [
+    ["fork1", "open slowly", "chant", "chant"],
+    ["fork1", "force them open", "force", "force"],
+    ["fork2", "free king aurland", "free-aurland", "free-aurland"],
+    ["fork2", "claim the tongue", "claim-tongue", "claim-tongue"],
+    ["companion", "take her with you", "accepted", "companion-answer"],
+    ["companion", "let her go", "declined", "companion-answer"],
+  ] as const) {
+    const f = fixture(chosen(fork === "fork1" ? null : "chant", fork === "companion" ? "free-aurland" : null));
+    const scene = f.scene, input: TypingInputController = scene.typingInput;
+    const exits: (() => void)[] = [];
+    const make = (options: any) => Object.assign(Object.create(TextWordTarget.prototype), {
+      opts: { ...options, burstColor: null }, word: options.word.toLowerCase(), caseWord: options.word,
+      cursor: 0, complete: false, container: node(), relayout: noop, playBannerWake: noop, destroy: noop,
+      onClaim: noop, setCandidate: noop, setDimmed: noop,
+      visibleWord() { return { typed: "", remaining: this.remaining() }; },
+    });
+    scene.makeBellForkWord = (_body: any, opts: any) => make(opts);
+    scene.makeGlassFishWord = make;
+    scene.registerActiveTarget = (...targets: any[]) => targets.forEach(target => {
+      scene.activeTargets.push(target); input.register(target);
+    });
+    scene.tweens.add = (opts: any) => { if (opts.duration === 320) exits.push(opts.onComplete); };
+    scene.reading.handleKey = () => false;
+    let paused = false;
+    scene.chapterMenu = { handleKey(event: KeyboardEvent) { return paused = event.key === "Escape"; } };
+    const key = (letter: string) => scene.onKeyDown({ key: letter, preventDefault: noop });
+
+    if (fork === "fork1") scene.startFork1();
+    if (fork === "fork2") { scene.startFork2(); f.next(); }
+    if (fork === "companion") { scene.startGlassFishGate(); f.next(); }
+    const [loser] = scene.activeTargets.filter((t: any) => t.word !== label);
+    assertEqual(input.visibleWords().length, 2, "both choices are initially typeable");
+    for (const letter of label.slice(0, -1)) key(letter);
+    assertEqual(f.store.get().realms["sunken-bell"]!.choices[fork], undefined, "a partial choice is reversible");
+    key(label.at(-1)!);
+    assertEqual([exits.length, input.hasPendingInput(), input.visibleWords()], [1, false, []],
+      "the actual word exit is held with both choices retired");
+    const cp = f.store.get().checkpoint!;
+    assertEqual([cp.step, cp.data.statsCombo], [next, label.length], "checkpoint includes the final correct letter");
+    assertEqual(f.store.get().realms["sunken-bell"]!.choices[fork], value, "completion commits the original path");
+    for (const letter of loser.word + " ") key(letter);
+    loser.opts.onComplete();
+    key("Escape");
+    assert(paused && !f.hasGate(), "pause still works without opening the opposite branch or advancing the story");
+    assertEqual([exits.length, input.getStats().getCombo()], [1, label.length], "rapid follow-on typing is harmless");
+    await new Promise(resolve => setTimeout(resolve, 0));
+    const saved = await f.backend.load();
+    assertEqual(saved?.checkpoint, cp, "the completed letter is durable without a manual flush or visual callback");
+    assertEqual(saved!.satchel, value === "accepted" ? ["glass-fish"] : value === "force" ? ["lock-bar"] : [],
+      "the earned item is already in the device save before the exit");
+    const resumed = fixture(saved!);
+    resumed.scene.resumeBell();
+    assertEqual([resumed.store.get().checkpoint?.step, resumed.store.get().realms["sunken-bell"]!.choices[fork]],
+      [next, value], "refresh restores only the chosen branch");
+    assertEqual(resumed.store.get().satchel, value === "accepted" ? ["glass-fish"] : value === "force" ? ["lock-bar"] : [],
+      "refresh grants exactly the earned items");
+    exits[0]!(); exits[0]!(); loser.opts.onSettled(); loser.opts.onComplete();
+    assert(!scene.pendingChoice, "the response releases typing and retired choices stay retired");
+    assert(f.store.get().checkpoint === cp, "the visual exit never replaces the saved choice");
+    assertEqual([f.store.get().checkpoint?.step, f.store.get().satchel, f.hasGate()],
+      [next, resumed.store.get().satchel, resumed.hasGate()], "a repeated exit cannot trigger a second response");
+  }
+});
+
 await suite("Bell checkpoints: chant response, open masonry and reward handoff survive reload without rerolling", async () => {
   const f = fixture(chosen(null, null)); f.scene.startFork1();
-  f.scene.activeTargets.find((target: any) => target.word === "open slowly").onComplete();
+  f.choose("open slowly");
   assertEqual(f.store.get().realms["sunken-bell"]!.choices.fork1, "chant", "branch is committed before its first passage");
   for (let i = 0; i < 4; i++) {
     assert(f.scene.activeTargets.length > 0, "the next original chant target exists");
@@ -258,7 +333,7 @@ await suite("Bell checkpoints: chant response, open masonry and reward handoff s
 
 await suite("Bell checkpoints: force remains committed and resumes the next breaking word", async () => {
   const f = fixture(chosen(null, null)); f.scene.startFork1();
-  f.scene.activeTargets.find((target: any) => target.word === "force them open").onComplete();
+  f.choose("force them open");
   assertEqual(f.store.get().satchel, ["lock-bar"], "the original force choice reward timing is preserved");
   f.next(); assertEqual(f.scene.activeTargets[0].word, "OPEN", "the original capitalized gate remains");
   f.complete(); f.tick(); f.complete();
@@ -271,7 +346,7 @@ await suite("Bell checkpoints: force remains committed and resumes the next brea
 await suite("Bell checkpoints: earned force-door and corridor restores start the first Warden combat clock", async () => {
   for (const step of ["force", "force-break", "corridor"]) {
     const f = fixture(chosen(null, null)); f.scene.startFork1();
-    f.scene.activeTargets.find((target: any) => target.word === "force them open").onComplete();
+    f.choose("force them open");
     if (step !== "force") { f.next(); f.complete(); }
     if (step === "corridor") {
       f.tick();
@@ -307,7 +382,7 @@ await suite("Bell rhythm handoff: consumed practice Continue replaces the stale 
 
 await suite("Bell checkpoints: the earned force reward and reload retain a painted Lock-Bar in Wren's hand", async () => {
   const f = fixture(chosen(null, null)); f.scene.startFork1();
-  f.scene.activeTargets.find((target: any) => target.word === "force them open").onComplete();
+  f.choose("force them open");
   const earned = [...f.store.get().satchel];
   assertEqual(f.scene.heldLockBarSprite, null, "choosing force does not display the taken bar before the doors break");
   f.next(); f.complete(); f.tick();
@@ -342,7 +417,7 @@ await suite("Bell checkpoints: Aurland binding, token reward and companion answe
   assert(gift.events.includes("aurland") && gift.events.includes("token") && gift.hasGate(), "the saved gift card rebuilds its giver and token");
   assertEqual(gift.store.get().satchel, ["king-aurland", "trident-token"], "the visible gift does not award it twice");
   gift.next(); gift.next();
-  gift.scene.activeTargets.find((target: any) => target.word === "take her with you").onComplete();
+  gift.choose("take her with you");
   const fish = await gift.reload(); fish.scene.resumeBell();
   assert(fish.hasGate() && fish.events.includes("fish"), "acceptance returns the fish and its original response");
   assertEqual(fish.store.get().realms["sunken-bell"]!.choices.companion, "accepted", "acceptance is committed in realm choices");
@@ -359,7 +434,7 @@ await suite("Bell checkpoints: tongue consequence and a refused companion never 
   const reward = await reply.reload(); reward.scene.resumeBell(); reward.next();
   assertEqual(reward.store.get().checkpoint!.step, "true-name", "claiming the tongue never offers the ineligible companion");
   const refused = fixture(chosen("chant", "free-aurland")); refused.scene.startGlassFishGate(); refused.next();
-  refused.scene.activeTargets.find((target: any) => target.word === "let her go").onComplete();
+  refused.choose("let her go");
   const resumed = await refused.reload(); resumed.scene.resumeBell();
   assert(resumed.hasGate() && resumed.captions.at(-1)!.includes("let the glass-fish go"), "a refusal retains its own readable response");
   assertEqual(resumed.store.get().realms["sunken-bell"]!.choices.companion, "declined", "the explicit refusal survives");

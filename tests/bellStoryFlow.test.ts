@@ -8,7 +8,7 @@ import { assert, assertEqual, suite } from "./_assert";
 const path = new URL("../src/scenes/SunkenBellScene.ts", import.meta.url);
 const source = ts.createSourceFile(path.pathname, readFileSync(path, "utf8"), ts.ScriptTarget.Latest, true);
 const owner = source.statements.find(ts.isClassDeclaration)!;
-const methods = ["startBellKeepersChamber", "showBellKeeperRead", "showFork2Reward", "takeStageData", "clearBellKeeperLectern", "onWardenDefeated", "startFork2", "startFork2FreeAurland", "startFork2ClaimTongue", "runFreePassageChain", "setStoryObjective"].map(name =>
+const methods = ["startBellKeepersChamber", "showBellKeeperRead", "showFork2Reward", "takeStageData", "clearBellKeeperLectern", "onWardenDefeated", "storyChoice", "startFork2", "startFork2FreeAurland", "startFork2ClaimTongue", "runFreePassageChain", "setStoryObjective"].map(name =>
   owner.members.find(value => value.name?.getText(source) === name)!.getText(source));
 const code = ts.transpileModule(`class Harness { ${methods.join("\n")} }`, {
   compilerOptions: { target: ts.ScriptTarget.ES2022 },

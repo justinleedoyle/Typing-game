@@ -73,7 +73,7 @@ function invokerFixture(options: { available?: OffensiveOneShot[]; initialSpent?
   const invoker = new Invoker({
     scene: { scale: { width: 1920, height: 1080 }, time: { addEvent(options: any) { const timer = { ...options, removed: false, remove() { this.removed = true; } }; timers.push(timer); return timer; } },
       tweens: { killTweensOf() {}, add() { return { stop() {} }; } } },
-    typingInput: { register: (target: any) => registered.push(target), unregister: (target: any) => unregistered.push(target), hasClaim: () => false },
+    typingInput: { register: (target: any) => registered.push(target), unregister: (target: any) => unregistered.push(target), isTyping: () => false },
     available: options.available ?? ["toll-strike", "jam-foe"], initialSpent: options.initialSpent,
     cost: 50, getSoul: () => soul, spendSoul(cost: number) { if (soul < cost) return false; soul -= cost; return true; },
     getThreats: () => [{ enemy: "scroll", progress: .5, wordLength: 8 }],
@@ -104,10 +104,10 @@ await suite("checkpoint one-shots: unspent cards retain ordinary charge, native 
   assertEqual(f.registered.length, 1, "the unspent card alone registers a native invocation");
   assertEqual(f.created[0].options.word, "jam", "fresh card keeps its canonical invocation word");
   assertEqual(f.announcements, [INVOCATIONS["jam-foe"].readyCue], "fresh card announces readiness normally");
-  f.created[0].options.onComplete();
+  f.created[0].options.onSettled();
   assertEqual([f.effects, f.soul(), f.invoker.getSpent()], [["jam-foe"], 50, ["toll-strike", "jam-foe"]], "native completion spends Soul and commits the pending effect once");
   assertEqual(f.announcements.at(-1), INVOCATIONS["jam-foe"].spentCue, "new spending still emits its normal cue");
-  f.created[0].options.onComplete(); f.invoker.poll();
+  f.created[0].options.onComplete(); f.created[0].options.onSettled(); f.invoker.poll();
   assertEqual([f.effects.length, f.soul(), f.registered.length], [1, 50, 1], "duplicate completion or polling cannot recharge a spent effect");
   f.invoker.destroy();
   const empty = invokerFixture({ available: [], initialSpent: ["toll-strike"] });
@@ -146,7 +146,7 @@ await suite("checkpoint schema v3: all five realms survive the actual backend an
 });
 
 await suite("checkpoint migration: v2 journeys and older Winter markers retain identity, inventory and choices", () => {
-  const old = { ...emptySave("Aiden"), schemaVersion: 2, typewriterAwakened: true, runId: "existing-family-run", wrenGender: "boy",
+  const old = { ...emptySave("Rowan"), schemaVersion: 2, typewriterAwakened: true, runId: "existing-family-run", wrenGender: "boy",
     realms: { "winter-mountain": { cleared: true, choices: { fork1: "huntress", fork2: "bury" } }, "sunken-bell": { cleared: false, choices: { fork1: "chant" } } },
     satchel: ["hunters-horn", "quiet-chant"], almanacLore: ["the-huntress"], keyStats: { a: { hits: 10, misses: 2 } },
     difficulty: "forgiving", textScale: "large", reducedMotion: true };

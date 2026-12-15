@@ -48,7 +48,7 @@ const url = new URL("../src/scenes/SkyIslandScene.ts", import.meta.url);
 const source = ts.createSourceFile(url.pathname, readFileSync(url, "utf8"), ts.ScriptTarget.Latest, true);
 const owner = source.statements.find(ts.isClassDeclaration)!;
 const methods = ["createBeaconFlameCue", "fitBeaconPainting", "setEttaHelpBeaconBright", "dimBeaconFlameVisual", "takeBeaconSparkVisual", "showHeldBeaconSpark", "clearHeldBeaconSpark", "clearSkyForkCues", "startFork1StealFlame", "runPassageChain", "skyOwnedWordPosition", "makeSkyForkWord", "fadeOutForkCue",
-  "showFork2Cues", "createKindAnswerCue", "createTetherThreadCue", "releaseFork2Spirit", "startFork2", "startFork2KindEnding", "startFork2CutTether", "startLanternMothGate", "onBossDefeated", "resumeSky", "drawAmbientLanterns", "setAmbientLanternFieldAlpha", "clearAmbientLanterns"];
+  "showFork2Cues", "createKindAnswerCue", "createTetherThreadCue", "releaseFork2Spirit", "startFork2", "startFork2KindEnding", "startFork2CutTether", "startLanternMothGate", "onBossDefeated", "resumeSky", "drawAmbientLanterns", "setAmbientLanternFieldAlpha", "clearAmbientLanterns", "lockChoice", "settleForkChoice"];
 const constantNames = ["SKY_BEACON_BASE", "SCHOLAR_SPIRIT_HEIGHT", "SKY_WREN_STAGE_X", "SKY_WREN_STAGE_Y"];
 const constants = source.statements.filter(ts.isVariableStatement).flatMap(statement => statement.declarationList.declarations
   .filter(declaration => constantNames.includes(declaration.name.getText(source))).map(declaration => `const ${declaration.getText(source)};`)).join("\n");
@@ -117,7 +117,7 @@ function fixture(reduced = false) {
     band: { setObjective: noop }, hideEtta: noop, commitFork: (_key: string, value: string) => value,
     setTempleBeamsActive: noop, narration: { say: noop }, spawnBossLanternBurst: noop,
     quietLordFiredInPhase2: true, time: { delayedCall(delay: number, callback: () => void) { timers.push({ delay, callback }); } },
-    readThen(callback: () => void) { assert(!next, "an unread result cannot be overwritten"); next = callback; },
+    readThen(callback: () => void) { s.pendingChoice = null; assert(!next, "an unread result cannot be overwritten"); next = callback; },
     setNarrator(text: string) {
       if (text.includes("in your palm")) {
         assert(!s.beaconFlameCue.getByName("beacon-spark"), "the source flame is absent before the truthful in-palm response");
@@ -125,8 +125,10 @@ function fixture(reduced = false) {
       }
       captions.push(text);
     },
-    makeWord(options: any) { return { ...options, getAnchorX: () => options.x, getAnchorY: () => options.y }; },
-    registerActiveTarget(...values: any[]) { targets.push(...values); }, clearActiveTargets: noop,
+    makeWord(options: any) { return { ...options, getAnchorX: () => options.x, getAnchorY: () => options.y,
+      onComplete() { options.onSettled?.(); options.onComplete(); } }; },
+    registerActiveTarget(...values: any[]) { s.activeTargets = values; targets.push(...values); },
+    clearActiveTargets() { s.activeTargets = []; s.clearForkChoiceWordAnchors(); },
     clearForkChoiceWordAnchors() { for (const anchor of s.forkChoiceWordAnchors) anchor.destroy(); s.forkChoiceWordAnchors = []; },
     store: { get: () => state, update(edit: (save: typeof state) => void) { edit(state); } }, startAct3() { acts++; },
     startTrueNamePassage() { moths++; },

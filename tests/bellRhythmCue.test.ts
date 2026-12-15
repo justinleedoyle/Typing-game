@@ -14,7 +14,7 @@ const sceneClass = source.statements.find(ts.isClassDeclaration)!;
 const methods = ["createEchoDim", "createRhythmTrack", "setStoryObjective", "onBeatTick", "pulseBeatRing", "pulseOffbeatRing",
   "spawnSplitGhost", "bellPassageWordPosition", "startFork1ForceBreak", "showFork1Reward", "takeStageData", "openForceDoorCue",
   "clearBellForkCues", "drawCathedralDoor", "showDoorCues", "createDoorCue", "openCathedralDoor",
-  "clearDoorwayStage", "showHeldLockBar", "clearHeldLockBar", "runBeatLockedChain", "startFork1Chant", "startFork1Force", "startFork1", "startAct3Corridor", "onKeyDown"].map(name =>
+  "clearDoorwayStage", "showHeldLockBar", "clearHeldLockBar", "runBeatLockedChain", "startFork1Chant", "saveForcedDoor", "startFork1Force", "storyChoice", "startFork1", "startAct3Corridor", "onKeyDown"].map(name =>
   sceneClass.members.find(member => member.name?.getText(source) === name)!.getText(source));
 const constants = source.statements.filter(ts.isVariableStatement).flatMap(statement =>
   statement.declarationList.declarations.filter(declaration => ["NAVE_DOOR", "WREN_X", "WREN_Y"].includes(declaration.name.getText(source)))

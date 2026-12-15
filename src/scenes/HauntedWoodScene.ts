@@ -181,6 +181,7 @@ export class HauntedWoodScene extends Phaser.Scene {
   private onWaveCleared: (() => void) | null = null;
 
   // Fork choices tracked for save state
+  private pendingChoice: TextWordTarget | null = null;
   private fork1Choice: "offering" | "bone-flute" | null = null;
   private fork2Choice: "bargain" | "force" | null = null;
   private companionChoice: "call" | "leave" | null = null;
@@ -261,6 +262,7 @@ export class HauntedWoodScene extends Phaser.Scene {
       ? this.resumeCheckpoint.data.spentOneShots.split(",").filter((effect): effect is OffensiveOneShot => ["toll-strike", "bind-beat", "jam-foe"].includes(effect)) : [];
     this.ghosts = [];
     this.activeTargets = [];
+    this.pendingChoice = null;
     this.oneShotInvoker = null;
     this.onWaveCleared = null;
     this.fork1Choice = resolveRealmFork("haunted-wood", "fork1", this.store.get().realms["haunted-wood"], this.store.get().satchel) as typeof this.fork1Choice;
@@ -648,7 +650,7 @@ export class HauntedWoodScene extends Phaser.Scene {
       final2: () => this.deliverFinalSecondPassage(index),
       sealed: () => this.onFinalPassageComplete(),
       "cat-gate": () => this.startWispCatGate(),
-      "cat-answer": () => this.finishCatChoice(),
+      "cat-answer": () => this.finishCatChoice(true),
     };
     routes[step]();
   }
@@ -1733,11 +1735,8 @@ export class HauntedWoodScene extends Phaser.Scene {
       y: offeringPos.y,
       fontSize: 30,
       frame: "banner",
-      onComplete: () => {
-        this.clearActiveTargets();
-        this.fork1Choice = "offering";
-        this.startFork1Offering();
-      },
+      onSettled: () => this.settleForkChoice(offeringTarget, "offering"),
+      onComplete: () => { if (this.pendingChoice === offeringTarget) this.startFork1Offering(); },
     }, -42);
     const flutePos = this.ownerPassageWordPosition(this.boneFluteCue, -62, {
       side: "right",
@@ -1749,11 +1748,8 @@ export class HauntedWoodScene extends Phaser.Scene {
       y: flutePos.y,
       fontSize: 30,
       frame: "banner",
-      onComplete: () => {
-        this.clearActiveTargets();
-        this.fork1Choice = "bone-flute";
-        this.startFork1BoneFlute();
-      },
+      onSettled: () => this.settleForkChoice(fluteTarget, "bone-flute"),
+      onComplete: () => { if (this.pendingChoice === fluteTarget) this.startFork1BoneFlute(); },
     }, -62);
     this.registerActiveTarget(offeringTarget, fluteTarget);
   }
@@ -1761,11 +1757,11 @@ export class HauntedWoodScene extends Phaser.Scene {
   // ─── Fork 1A — Offering ───────────────────────────────────────────────────
 
   private startFork1Offering(index = 0, response = false, begun = false): void {
-    this.fork1Choice = this.commitFork("fork1", "offering") as typeof this.fork1Choice;
+    if (!this.pendingChoice) this.fork1Choice = this.commitFork("fork1", "offering") as typeof this.fork1Choice;
     if (this.fork1Choice !== "offering") { this.startFork1BoneFlute(); return; }
     this.fadeOutForkCue(this.boneFluteCue);
     this.boneFluteCue = null;
-    this.checkpoint("offering", { index, response, begun });
+    if (!this.pendingChoice) this.checkpoint("offering", { index, response, begun });
     this.setNarrator("The bowl waits for a word of remembrance.");
     this.band.setObjective("Honor the lost at the shrine. Press Enter or Space to begin.");
     const begin = (): void => {
@@ -1810,11 +1806,11 @@ export class HauntedWoodScene extends Phaser.Scene {
   // ─── Fork 1B — Bone-Flute ─────────────────────────────────────────────────
 
   private startFork1BoneFlute(index = 0, response = false, begun = false): void {
-    this.fork1Choice = this.commitFork("fork1", "bone-flute") as typeof this.fork1Choice;
+    if (!this.pendingChoice) this.fork1Choice = this.commitFork("fork1", "bone-flute") as typeof this.fork1Choice;
     if (this.fork1Choice !== "bone-flute") { this.startFork1Offering(); return; }
     this.fadeOutForkCue(this.offeringCue);
     this.offeringCue = null;
-    this.checkpoint("flute", { index, response, begun });
+    if (!this.pendingChoice) this.checkpoint("flute", { index, response, begun });
     this.setNarrator("The bone-flute is cold inside the stone hollow.");
     this.band.setObjective("Take the bone-flute. Press Enter or Space to begin.");
     const begin = (): void => {
@@ -1938,9 +1934,9 @@ export class HauntedWoodScene extends Phaser.Scene {
       y: bargainPos.y,
       fontSize: 28,
       frame: "banner",
+      onSettled: () => this.settleForkChoice(bargainTarget, "bargain"),
       onComplete: () => {
-        this.clearActiveTargets();
-        this.fork2Choice = "bargain";
+        if (this.pendingChoice !== bargainTarget) return;
         this.attendGhostKing();
         this.startFork2Bargain();
       },
@@ -1955,9 +1951,9 @@ export class HauntedWoodScene extends Phaser.Scene {
       y: forcePos.y,
       fontSize: 28,
       frame: "banner",
+      onSettled: () => this.settleForkChoice(forceTarget, "force"),
       onComplete: () => {
-        this.clearActiveTargets();
-        this.fork2Choice = "force";
+        if (this.pendingChoice !== forceTarget) return;
         this.soundscape?.cue("wood-lantern");
         this.startFork2Force();
       },
@@ -1968,11 +1964,11 @@ export class HauntedWoodScene extends Phaser.Scene {
   // ─── Fork 2A — Bargain ────────────────────────────────────────────────────
 
   private startFork2Bargain(index = 0, response = false, begun = false): void {
-    this.fork2Choice = this.commitFork("fork2", "bargain") as typeof this.fork2Choice;
+    if (!this.pendingChoice) this.fork2Choice = this.commitFork("fork2", "bargain") as typeof this.fork2Choice;
     if (this.fork2Choice !== "bargain") { this.startFork2Force(); return; }
     this.fadeOutForkCue(this.groveLightCue);
     this.groveLightCue = null;
-    this.checkpoint("bargain", { index, response, begun });
+    if (!this.pendingChoice) this.checkpoint("bargain", { index, response, begun });
     this.setNarrator("The Ghost-King pauses. He turns to face you fully.");
     this.band.setObjective("Speak to the Ghost-King. Press Enter or Space to begin the bargain.");
     this.attendGhostKing();
@@ -2012,10 +2008,12 @@ export class HauntedWoodScene extends Phaser.Scene {
   // ─── Boss Fight — two waves ────────────────────────────────────────────────
 
   private startFork2Force(): void {
-    this.fork2Choice = this.commitFork("fork2", "force") as typeof this.fork2Choice;
+    if (!this.pendingChoice) this.fork2Choice = this.commitFork("fork2", "force") as typeof this.fork2Choice;
     if (this.fork2Choice !== "force") { this.startFork2Bargain(); return; }
-    this.checkpoint("force");
-    this.store.update(s => { if (!s.satchel.includes("ash-vial")) s.satchel.push("ash-vial"); });
+    if (!this.pendingChoice) {
+      this.checkpoint("force");
+      this.store.update(s => { if (!s.satchel.includes("ash-vial")) s.satchel.push("ash-vial"); });
+    }
     this.attendGhostKing();
     this.igniteGroveLightCue();
     this.showGatheredAshVial();
@@ -2286,19 +2284,8 @@ export class HauntedWoodScene extends Phaser.Scene {
         y: callPos.y,
         fontSize: 30,
         frame: "banner",
-        onComplete: () => {
-          this.clearActiveTargets();
-          let accepted = false;
-          this.store.update((s) => {
-            accepted = rememberCompanionDecision(s, "haunted-wood", "accepted") === "accepted";
-            if (accepted && !s.satchel.includes("wisp-cat")) {
-              s.satchel.push("wisp-cat");
-            }
-          });
-          this.companionChoice = accepted ? "call" : "leave";
-          if (!accepted) { this.startEnding(); return; }
-          this.finishCatChoice();
-        },
+        onSettled: () => this.settleCatChoice(callTarget, true),
+        onComplete: () => { if (this.pendingChoice === callTarget) this.finishCatChoice(); },
       });
       const leaveTarget = this.makeWispCatWord({
         scene: this,
@@ -2307,39 +2294,50 @@ export class HauntedWoodScene extends Phaser.Scene {
         y: leavePos.y,
         fontSize: 30,
         frame: "banner",
-        onComplete: () => {
-          this.clearActiveTargets();
-          this.companionChoice = "leave";
-          this.store.update(s => { rememberCompanionDecision(s, "haunted-wood", "declined"); });
-          this.finishCatChoice();
-        },
+        onSettled: () => this.settleCatChoice(leaveTarget, false),
+        onComplete: () => { if (this.pendingChoice === leaveTarget) this.finishCatChoice(); },
       });
       this.registerActiveTarget(callTarget, leaveTarget);
     });
   }
 
-  private finishCatChoice(): void {
+  private settleCatChoice(target: TextWordTarget, call: boolean): void {
+    if (!this.lockChoice(target)) return;
+    let accepted = false;
+    this.store.update(s => {
+      accepted = rememberCompanionDecision(s, "haunted-wood", call ? "accepted" : "declined") === "accepted";
+      if (accepted && !s.satchel.includes("wisp-cat")) s.satchel.push("wisp-cat");
+    });
+    this.companionChoice = accepted ? "call" : "leave";
     this.checkpoint("cat-answer");
-    this.showWispCatCompanion();
+  }
+
+  private finishCatChoice(restored = false): void {
+    if (!this.pendingChoice) this.checkpoint("cat-answer");
     if (this.companionChoice === "call") {
-      playChime();
-      this.setNarrator("At your call, the wisp-cat comes closer.");
-      this.band.setObjective("The wisp-cat comes closer.");
+      const choice = this.pendingChoice;
+      this.showWispCatCompanion();
+      if (!restored) {
+        playChime();
+        this.setNarrator("At your call, the wisp-cat comes closer.");
+        this.band.setObjective("The wisp-cat comes closer.");
+      }
       this.settleWispCatByWren(() => {
+        if (choice !== this.pendingChoice) return;
         this.setNarrator("She stands beside you, glowing softly at your feet.");
         this.band.setObjective("Wisp-Cat joined you. Press Enter or Space to continue.");
-        this.pulseWispCatCompanion();
+        if (!restored) this.pulseWispCatCompanion();
         this.readThen(() => this.startEnding());
-      });
+      }, restored);
     } else {
       this.setNarrator("She watches you go. Her light stays in the clearing.");
       this.band.setObjective("The wisp-cat stays in the clearing. Press Enter or Space to continue.");
-      this.dismissWispCatCompanion(1450, 740);
+      if (!restored) this.dismissWispCatCompanion(1450, 740);
       this.readThen(() => this.startEnding());
     }
   }
 
-  private settleWispCatByWren(onSettled: () => void): void {
+  private settleWispCatByWren(onSettled: () => void, restored = false): void {
     const cat = this.wispCatCompanion;
     if (!cat?.scene) { onSettled(); return; }
     // Stop the throne entrance/idle so it cannot pull her back after joining.
@@ -2347,7 +2345,7 @@ export class HauntedWoodScene extends Phaser.Scene {
     this.tweens.killTweensOf(cat);
     cat.setScale(1);
     const beside = { x: this.wrenContainer.x + 136, y: this.wrenContainer.y };
-    if (reducedMotion(this)) {
+    if (restored || reducedMotion(this)) {
       cat.setPosition(beside.x, beside.y).setAlpha(1);
       onSettled();
       return;
@@ -2441,7 +2439,34 @@ export class HauntedWoodScene extends Phaser.Scene {
   }
 
   private readThen(next: () => void): void {
+    this.pendingChoice = null;
     this.reading.show(next, () => this.narration.replay());
+  }
+
+  /** The controller already retired the winner. Keep its exit animation alive
+   * while removing the alternative and both anchors before another key lands. */
+  private lockChoice(winner: TextWordTarget): boolean {
+    const index = this.activeTargets.indexOf(winner);
+    if (this.pendingChoice || index < 0) return false;
+    this.pendingChoice = winner;
+    this.activeTargets.splice(index, 1);
+    this.clearActiveTargets();
+    return true;
+  }
+
+  private settleForkChoice(target: TextWordTarget, choice: NonNullable<typeof this.fork1Choice | typeof this.fork2Choice>): void {
+    if (!this.lockChoice(target)) return;
+    const intro = { index: 0, response: false, begun: false };
+    if (choice === "offering" || choice === "bone-flute") {
+      this.fork1Choice = this.commitFork("fork1", choice) as typeof this.fork1Choice;
+      this.checkpoint(this.fork1Choice === "offering" ? "offering" : "flute", intro);
+    } else {
+      this.fork2Choice = this.commitFork("fork2", choice) as typeof this.fork2Choice;
+      if (this.fork2Choice === "force") {
+        this.store.update(s => { if (!s.satchel.includes("ash-vial")) s.satchel.push("ash-vial"); });
+        this.checkpoint("force");
+      } else this.checkpoint("bargain", intro);
+    }
   }
 
   private commitFork(fork: RealmFork, requested: string): string {
@@ -2906,7 +2931,7 @@ export class HauntedWoodScene extends Phaser.Scene {
     if (event.ctrlKey || event.metaKey) return;
     if (this.chapterMenu?.handleKey(event)) return;
     if (this.reading.handleKey(event)) return;
-    if (this.fluteHandoffPending) {
+    if (this.fluteHandoffPending || this.pendingChoice) {
       event.preventDefault();
       return;
     }

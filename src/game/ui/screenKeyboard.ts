@@ -58,8 +58,14 @@ function makeReadout(toggle: HTMLButtonElement) {
       scroll.classList.toggle("more", scroll.scrollHeight > scroll.clientHeight + scroll.scrollTop + 4), { passive: true });
   }
   panel.append(top, copy, selected, timing, words);
-  let lastWords = "";
-  return { panel, update(scene: string, display: PlayReadout) {
+  const refreshOverflow = (node: HTMLElement) => {
+    const extra = node.scrollHeight - node.clientHeight;
+    node.classList.toggle("more", extra > node.scrollTop + 4);
+  };
+  const overflow = new ResizeObserver(() => { refreshOverflow(copy); refreshOverflow(words); });
+  overflow.observe(copy); overflow.observe(words);
+  let lastWords = "", lastCopy = "";
+  return { panel, destroy: () => overflow.disconnect(), update(scene: string, display: PlayReadout) {
     showText(where, CHAPTERS[scene]);
     showText(status, display.status);
     panel.classList.toggle("large", Boolean(display.large));
@@ -69,8 +75,12 @@ function makeReadout(toggle: HTMLButtonElement) {
     showText(speaker, display.speaker);
     showText(caption, copyText);
     showText(task, touchInstructions(display.task ?? ""));
-    if (turn) copy.scrollTop = 0;
-    copy.classList.toggle("more", copy.scrollHeight > copy.clientHeight + copy.scrollTop + 4);
+    const copyKey = [scene, display.speaker, copyText, display.task, display.large].join("|");
+    if (lastCopy !== copyKey) {
+      if (turn || !copyText) copy.scrollTop = 0;
+      lastCopy = copyKey;
+      refreshOverflow(copy);
+    }
     showText(selected, display.selected);
     const cue = display.timing;
     timing.classList.toggle("ready", Boolean(cue?.ready));
@@ -86,8 +96,17 @@ function makeReadout(toggle: HTMLButtonElement) {
     if (display.reading) {
       words.append(el("span", "reading", display.reading === "replay" ? "Continue   ·   R to read again" : "Continue when ready"));
     } else if (display.words?.length) {
-      const prompt = display.words.some(w => w.matchCase) ? "⇪ Caps · Match case" : "Type";
-      words.append(el("span", "cue", prompt), ...display.words.map(wordLabel));
+      const actions = display.words.filter(w => !w.relic);
+      const relics = display.words.filter(w => w.relic);
+      if (actions.length) {
+        const prompt = actions.some(w => w.matchCase) ? "⇪ Caps · Match case" : "Type";
+        words.append(el("span", "cue", prompt), ...actions.map(wordLabel));
+      }
+      if (relics.length) {
+        const group = el("div", "optional-relics");
+        group.append(el("span", "cue", "Optional relics"), ...relics.map(wordLabel));
+        words.append(group);
+      }
     }
     // Keep the next letter in view even on a landscape phone. Never move
     // the game canvas or force the list back up as scroll masks change.
@@ -108,7 +127,7 @@ function makeReadout(toggle: HTMLButtonElement) {
     } else {
       words.scrollTop = turn || display.reading ? 0 : position;
     }
-    words.classList.toggle("more", words.scrollHeight > words.clientHeight + words.scrollTop + 4);
+    refreshOverflow(words);
   }};
 }
 
@@ -264,6 +283,6 @@ export function installScreenKeyboard(game: Phaser.Game) {
     window.removeEventListener("blur", reset);
     game.events.off("poststep", draw);
     document.body.classList.remove("with-keys");
-    readout.panel.remove(); strip.remove(); show.remove();
+    readout.destroy(); readout.panel.remove(); strip.remove(); show.remove();
   });
 }

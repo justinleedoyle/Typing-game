@@ -86,8 +86,9 @@ function parseSatchelOverride(value: string | null): string[] | null {
   return ids.length > 0 ? ids : null;
 }
 
-/** Parse the dev intent from a URL query string (location.search). Pure. */
-export function parseDevTarget(search: string): DevTarget {
+/** Public links always use the real journey. Local reviews stay isolated. */
+export function parseDevTarget(search: string, host = typeof location === "undefined" ? "localhost" : location.hostname): DevTarget {
+  if (!["localhost", "127.0.0.1", "[::1]"].includes(host)) return { unlock: false, realmSceneKey: null };
   const params = new URLSearchParams(search);
   if (!params.has("dev")) return { unlock: false, realmSceneKey: null };
   const realm = params.get("dev") ?? "";

@@ -1,5 +1,5 @@
-import { downloadJourneyTransfer, showJourneyTransfer } from "../src/game/journeyTransferUI";
-import { decodeJourneyTransfer } from "../src/game/saveTransfer";
+import { downloadJourneyTransfer, readJourneyFile, showJourneyTransfer } from "../src/game/journeyTransferUI";
+import { decodeJourneyTransfer, encodeJourneyTransfer, MAX_JOURNEY_TRANSFER_BYTES } from "../src/game/saveTransfer";
 import { showRecoveryDialog } from "../src/game/ui/recoveryDialog";
 import { emptySave, SaveConflictError, type SaveBackend, type SaveImportPreview } from "../src/game/saveState";
 import { assert, assertEqual, suite } from "./_assert";
@@ -19,7 +19,7 @@ function fixture(options: { native?: boolean; current?: boolean } = {}) {
     },
   };
   const native = options.native ? { async chooseImport() { return incoming; }, async exportJourney() { exports++; return true; } } : undefined;
-  const ui = showJourneyTransfer({ backend, native, onClose() { closed++; }, onImported() { imported++; },
+  const ui = showJourneyTransfer({ backend, native, chooseBrowserFile: async () => incoming, onClose() { closed++; }, onImported() { imported++; },
     download() { exports++; }, showDialog(next) { model = next; return { destroy() {}, setMessage() {}, setBusy() {} }; } });
   const action = (shortcut: string) => model.actions.find((item: any) => item.shortcut === shortcut).onSelect();
   const settle = async () => { for (let i = 0; i < 16; i++) await Promise.resolve(); };
@@ -60,7 +60,7 @@ await suite("Journey transfer UI: failed or stale commit never claims success or
 
 await suite("Journey transfer UI: browser export is read-only and shutdown blocks late download/review", async () => {
   const f = fixture({ current: true });
-  assert(!f.model().actions.some((item: any) => item.shortcut === "i"), "browser transfer does not expose desktop import");
+  assert(f.model().actions.some((item: any) => item.shortcut === "i"), "guest browser offers a local file choice");
   f.action("e"); await f.settle();
   assertEqual([f.counts().writes, f.counts().exports], [0, 2], "browser export reads its durable snapshot and requests a download without import writes");
   assert(f.model().message.includes("asked to download"), "requesting a browser download does not claim physical file delivery");
@@ -248,4 +248,22 @@ await suite("Journey transfer dialog: a late snapshot after exit never creates a
     for (let i = 0; i < 8; i++) await Promise.resolve();
     assertEqual([f.blobs.size, f.requests.length, f.links().length], [0, 0, 0], "a pending export cannot recreate a download after its scene is gone");
   } finally { ui?.destroy(); f.restore(); }
+});
+
+await suite("Guest browser transfer reads bounded local files and asks before writing", async () => {
+  const state = emptySave("Fox"), content = encodeJourneyTransfer(state);
+  let reads = 0, errors = 0;
+  for (const size of [0, MAX_JOURNEY_TRANSFER_BYTES + 1]) {
+    try { await readJourneyFile({ size, text: async () => { reads++; return content; } }); } catch { errors++; }
+  }
+  try { await readJourneyFile({ size: 2, text: async () => "{}" }); } catch { errors++; }
+  assertEqual([reads, errors], [0, 3], "empty and oversized files never fill memory, invalid data never opens");
+  assertEqual(await readJourneyFile(new Blob([content])), state, "a real portable file decodes to its exact game save");
+  const f = fixture({ current: true });
+  f.action("i"); await f.settle();
+  assertEqual([f.counts().reads, f.counts().writes], [1, 0], "opening the file only compares");
+  f.action("Escape"); assertEqual(f.counts().writes, 0, "cancel leaves this browser unchanged");
+  f.action("i"); await f.settle(); f.action("i"); await f.settle();
+  f.release(); await f.settle(); f.action("Escape");
+  assertEqual([f.counts().writes, f.counts().imported], [1, 1], "only an acknowledged explicit import reloads the title");
 });

@@ -1,5 +1,5 @@
 import { saveJourneySummary } from "./saveChoice";
-import { encodeJourneyTransfer, journeyTransferFilename } from "./saveTransfer";
+import { decodeJourneyTransfer, encodeJourneyTransfer, journeyTransferFilename, MAX_JOURNEY_TRANSFER_BYTES } from "./saveTransfer";
 import { SaveConflictError, UnsupportedSaveVersionError, type SaveBackend, type SaveImportPreview, type SaveState } from "./saveState";
 import { showRecoveryDialog, type RecoveryDialog } from "./ui/recoveryDialog";
 
@@ -34,11 +34,41 @@ export function downloadJourneyTransfer(state: SaveState): JourneyTransferDownlo
   return { link, dispose };
 }
 
+/** The browser reads one local file. No contents or filenames leave this device. */
+export async function readJourneyFile(file: Pick<File, "size" | "text">): Promise<SaveState> {
+  if (!file.size || file.size > MAX_JOURNEY_TRANSFER_BYTES) throw new Error("Invalid journey file size");
+  return decodeJourneyTransfer(await file.text());
+}
+
+function chooseBrowserJourney(signal: AbortSignal): Promise<SaveState | null> {
+  return new Promise((resolve, reject) => {
+    const picker = document.createElement("input");
+    picker.type = "file";
+    picker.accept = ".json,application/json";
+    picker.hidden = true;
+    const finish = () => {
+      signal.removeEventListener("abort", cancel);
+      picker.remove();
+    };
+    const cancel = () => { finish(); resolve(null); };
+    picker.addEventListener("cancel", cancel, { once: true });
+    signal.addEventListener("abort", cancel, { once: true });
+    picker.addEventListener("change", () => {
+      const file = picker.files?.[0];
+      finish();
+      if (!file) resolve(null);
+      else readJourneyFile(file).then(resolve, reject);
+    }, { once: true });
+    document.body.append(picker);
+    try { picker.click(); } catch (error) { finish(); reject(error); }
+  });
+}
+
 function comparison(preview: SaveImportPreview): HTMLElement | undefined {
   if (typeof document === "undefined") return undefined;
   const row = document.createElement("div");
   Object.assign(row.style, { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(250px, 100%), 1fr))", gap: "18px", textAlign: "left", margin: "0 0 28px" });
-  for (const [label, state] of [["On this computer", preview.current], ["From the journey file", preview.incoming]] as const) {
+  for (const [label, state] of [["Saved here", preview.current], ["From the journey file", preview.incoming]] as const) {
     const card = document.createElement("section");
     Object.assign(card.style, { border: "1px solid #9e7f3c", borderRadius: "8px", background: "#211c13", padding: "20px" });
     const heading = document.createElement("h2"); heading.textContent = label;
@@ -55,6 +85,7 @@ function comparison(preview: SaveImportPreview): HTMLElement | undefined {
 export function showJourneyTransfer(options: {
   backend: SaveBackend;
   native?: NativeJourneyFiles;
+  chooseBrowserFile?: (signal: AbortSignal) => Promise<SaveState | null>;
   onClose(): void;
   onImported(): void;
   showDialog?: typeof showRecoveryDialog;
@@ -63,9 +94,12 @@ export function showJourneyTransfer(options: {
   let dialog: RecoveryDialog | undefined;
   let download: JourneyTransferDownload | undefined;
   let destroyed = false, busy = false, generation = 0;
+  const picker = new AbortController();
+  const canImport = () => Boolean(options.native || (options.backend.prepareImport && options.backend.commitImport &&
+    (options.backend.canImportJourney?.() ?? true)));
   const show = options.showDialog ?? showRecoveryDialog;
   const clearDownload = () => { download?.dispose(); download = undefined; };
-  const destroy = () => { destroyed = true; generation++; clearDownload(); dialog?.destroy(); dialog = undefined; };
+  const destroy = () => { destroyed = true; generation++; picker.abort(); clearDownload(); dialog?.destroy(); dialog = undefined; };
   const close = () => { if (busy || destroyed) return; destroy(); options.onClose(); };
   const render = (model: Parameters<typeof showRecoveryDialog>[0]) => { dialog?.destroy(); dialog = show(model); };
   const perform = async <T>(phase: "read" | "export" | "commit", work: () => Promise<T>, success: (result: T) => void) => {
@@ -82,7 +116,7 @@ export function showJourneyTransfer(options: {
       const changed = error instanceof SaveConflictError;
       render({
         title: newer ? "This journey needs a newer game version" : changed ? "The saved journey needs a fresh review" : phase === "commit" ? "The import could not be confirmed" : phase === "export" ? "The journey file could not be saved" : "The journey file could not be opened",
-        message: newer ? "Update the game before trying this file again. Your existing saved data has been kept." : changed ? "A saved journey changed, or there is an unresolved save choice. Return to the title and review the current journey before importing." : phase === "commit" ? "Return to the title to check which journey is current before trying again. If replacement began, the previous data was kept in a separate recovery copy." : phase === "export" ? "Check the save location and available space. If saved data needs attention, load the current journey and use Save & return to title before exporting. Your game progress has not been replaced." : "Choose a journey file exported from the game. Recovery files and damaged files cannot be played here. If this computer's saved data needs attention, load its current journey and use Save & return to title before transferring.",
+        message: newer ? "Update the game before trying this file again. Your existing saved data has been kept." : changed ? "A saved journey changed, or there is an unresolved save choice. Return to the title and review the current journey before importing." : phase === "commit" ? "Return to the title to check which journey is current before trying again. If replacement began, the previous data was kept in a separate recovery copy." : phase === "export" ? "Check the save location and available space. If saved data needs attention, load the current journey and use Save & return to title before exporting. Your game progress has not been replaced." : "Choose a journey file exported from the game. Recovery files and damaged files cannot be played here. If the saved data here needs attention, load its current journey and use Save & return to title before transferring.",
         actions: [{ label: "Return to title · Esc", shortcut: "Escape", onSelect: close }, { label: "Back to transfer · B", shortcut: "b", onSelect: () => menu() }],
       });
     }
@@ -97,24 +131,25 @@ export function showJourneyTransfer(options: {
     if (options.download) options.download(state);
     else download = downloadJourneyTransfer(state);
     return true;
-  }, result => menu(result === null ? "There is no saved journey to export yet. Begin playing, then save and return to the title." : result === false ? "The file dialog was cancelled. Your journey has not changed." : options.native ? "The journey file was saved. Keep it somewhere safe." : "Your browser has been asked to download the journey file. Check your Downloads before opening it in the desktop game.")); };
+  }, result => menu(result === null ? "There is no saved journey to export yet. Begin playing, then save and return to the title." : result === false ? "The file dialog was cancelled. Your journey has not changed." : options.native ? "The journey file was saved. Keep it somewhere safe." : "Your browser has been asked to download the journey file. Open the file on the other device or website using Move a journey.")); };
   const review = (preview: SaveImportPreview) => {
     render({
       title: "Review the journey before importing",
-      message: preview.current ? "The file journey will become Continue on this computer. The current journey will first be kept in a separate recovery copy." : "The file journey will become Continue on this computer.",
-      detail: "The file and the original browser journey stay unchanged. Nothing has been replaced yet.",
+      message: preview.current ? "The journey in the file will open here next time. Your current journey will first be kept in a separate recovery copy." : "The journey in the file will open here next time.",
+      detail: "The original file stays unchanged. Nothing has been replaced yet.",
       content: comparison(preview),
       actions: [
-        { label: "Keep this computer unchanged · Esc", shortcut: "Escape", onSelect: () => menu("The import was cancelled. This computer's journey has not changed.") },
+        { label: "Cancel import · Esc", shortcut: "Escape", onSelect: () => menu("The import was cancelled. Your current journey has not changed.") },
         { label: "Import this journey · I", shortcut: "i", onSelect: () => { void perform("commit", async () => {
           if (!options.backend.commitImport) throw new Error("Journey import is unavailable.");
           return options.backend.commitImport(preview.token);
-        }, () => render({ title: "The journey is ready on this computer", message: "The imported journey has been saved. Return to the title and press Enter to continue it.", actions: [{ label: "Return to title · Esc", shortcut: "Escape", onSelect: () => { destroy(); options.onImported(); } }] })); } },
+        }, () => render({ title: "Your journey is ready", message: "The imported journey has been saved. Return to the title to continue playing.", actions: [{ label: "Return to title · Esc", shortcut: "Escape", onSelect: () => { destroy(); options.onImported(); } }] })); } },
       ],
     });
   };
   const chooseFile = () => { void perform("read", async () => {
-    const incoming = await options.native?.chooseImport();
+    const incoming = options.native ? await options.native.chooseImport()
+      : await (options.chooseBrowserFile ?? chooseBrowserJourney)(picker.signal);
     if (destroyed) return null;
     if (!incoming) return null;
     if (!options.backend.prepareImport) throw new Error("Journey import is unavailable.");
@@ -122,13 +157,15 @@ export function showJourneyTransfer(options: {
   }, preview => preview ? review(preview) : menu("The file dialog was cancelled. Your journey has not changed.")); };
   const menu = (status?: string) => render({
     title: "Move a journey",
-    message: status ?? (options.native ? "Keep a portable copy of this computer's journey, or bring a journey file here from the browser game." : "Save a portable copy of the journey on this device, then open that file in the desktop game."),
-    detail: options.native ? "Importing is separate from Google sign-in and cloud saving. You will review the file before anything is replaced." : "In the desktop game, choose Move a journey, then Choose a journey file. This export does not move or delete your browser save.",
+    message: status ?? (options.native ? "Keep a portable copy of this computer's journey, or bring a journey file here from the browser game." : "Save a copy of your journey to play on another device or website."),
+    detail: options.native ? "Importing is separate from Google sign-in and cloud saving. You will review the file before anything is replaced." : canImport()
+      ? "To bring a journey here, choose its file. You can compare both journeys before deciding. Saving a copy leaves the original here."
+      : "You can export a copy here. Open a guest game to import a journey. Account saves stay separate.",
     content: download?.link,
     actions: [
       { label: "Back to title · Esc", shortcut: "Escape", onSelect: close },
       { label: "Save a journey file · E", shortcut: "e", onSelect: exportFile },
-      ...(options.native ? [{ label: "Choose a journey file · I", shortcut: "i", onSelect: chooseFile }] : []),
+      ...(canImport() ? [{ label: "Choose a journey file · I", shortcut: "i", onSelect: chooseFile }] : []),
     ],
   });
   menu();

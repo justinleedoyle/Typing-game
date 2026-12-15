@@ -241,6 +241,7 @@ export interface SaveBackend {
   getRecovery?(): Promise<SaveRecoverySnapshot | null>;
   startFreshAfterRecovery?(snapshot: SaveRecoverySnapshot): Promise<SaveState>;
   snapshotForTransfer?(): Promise<SaveState | null>;
+  canImportJourney?(): boolean;
   prepareImport?(state: SaveState): Promise<SaveImportPreview>;
   commitImport?(token: string): Promise<SaveState>;
 }
@@ -443,8 +444,9 @@ export class LocalStorageBackend implements SaveBackend {
       return { token, current: current ? structuredClone(current) : null, incoming: structuredClone(incoming) };
     });
   }
-  async commitImport(token: string): Promise<SaveState> {
+  async commitImport(token: string, guard?: () => void): Promise<SaveState> {
     return this.lock.run(this.storageKey, () => {
+      guard?.();
       const issued = this.importTransaction;
       if (this.userId !== null || typeof token !== "string" || !issued || issued.token !== token || issued.sequence !== this.importSequence) {
         throw new InvalidSaveError("This transfer has not been confirmed for the current guest save. Choose the file and review it again.");
@@ -868,6 +870,30 @@ export class SyncedBackend implements SaveBackend {
     const fresh = await this.scoped.startFreshAfterRecovery(snapshot);
     this.observedCloud = undefined; this.cloudError = null; this.conflict = null;
     return fresh;
+  }
+  /** Incoming files belong to the local guest slot only. Identity checks and
+   * the writer instance must still match after a picker or storage wait. */
+  canImportJourney(): boolean {
+    return this.bound && this.owner === null && !this.getConflict();
+  }
+  private async importDestination(): Promise<LocalStorageBackend> {
+    const scoped = this.scoped;
+    if (!this.canImportJourney()) throw new SaveConflictError("Import is only available for a guest journey.");
+    await this.verifyRecoveryOwner();
+    if (this.scoped !== scoped || !this.canImportJourney()) throw new SaveConflictError();
+    return scoped;
+  }
+  async prepareImport(state: SaveState): Promise<SaveImportPreview> {
+    const scoped = await this.importDestination();
+    const preview = await scoped.prepareImport(state);
+    if (await this.importDestination() !== scoped) throw new SaveConflictError();
+    return preview;
+  }
+  async commitImport(token: string): Promise<SaveState> {
+    const scoped = await this.importDestination();
+    return scoped.commitImport(token, () => {
+      if (scoped !== this.scoped || !this.canImportJourney()) throw new SaveConflictError();
+    });
   }
   private checkCompatibility(local: SaveState, cloud: SaveState): void {
     try { assertCompatible(local, cloud); }

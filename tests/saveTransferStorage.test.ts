@@ -272,3 +272,26 @@ await suite("Save transfer export: cloud conflicts and identity changes before o
     assertEqual(cloud.writes, 0, "guarding the export never uploads a journey");
   }
 });
+
+await suite("Browser-to-browser transfers stay local, require a current preview and never write account data", async () => {
+  const source = fixture(), destination = fixture(), cloud = new Cloud();
+  const incoming = await source.backend.snapshotForTransfer();
+  const target = new SyncedBackend(destination.backend, cloud);
+  assert(!target.canImportJourney(), "an unbound writer cannot import");
+  await target.load();
+  assert(target.canImportJourney(), "a loaded guest can import");
+  const preview = await target.prepareImport(incoming!);
+  assertEqual(destination.bytes.writes, [], "review has no side effects");
+  cloud.user = "account-b";
+  assert(await fails(target.commitImport(preview.token)), "account change invalidates the confirmation");
+  await target.load();
+  assert(!target.canImportJourney(), "accounts cannot be replaced from the guest picker");
+  assert(await fails(target.prepareImport(incoming!)), "the backend also refuses while signed in");
+  cloud.user = null; await target.load();
+  assert(await fails(target.commitImport(preview.token)), "returning to guest needs a new preview");
+  assertEqual(destination.bytes.writes, [], "no stale writes occurred");
+  const next = await target.prepareImport(source.incoming);
+  const imported = await target.commitImport(next.token);
+  assertEqual(await target.load(), imported, "new browser can reopen the incoming journey");
+  assertEqual([imported.runId, cloud.writes, source.bytes.writes.length], [source.incoming.runId, 0, 0], "same original run and no cloud or source mutation");
+});

@@ -43,6 +43,25 @@ function damaged(userId: string | null = null) {
   bytes.values.set(`${key}.lkg`, '{partial backup bytes');
   return { bytes, backend, key };
 }
+
+await suite("Save rotation: a failed backup cannot replace the only playable copy", async () => {
+  for (const denied of ["read", "write"]) {
+    const bytes = new Bytes(), backend = new LocalStorageBackend(bytes);
+    const original = emptySave("Original");
+    await backend.save(original);
+    const before = bytes.getItem(backend.storageKey);
+    const backup = backend.storageKey + ".lkg";
+    if (denied === "write") bytes.deniedWrite = key => key === backup;
+    else bytes.deniedRead = backup;
+    const next = { ...original, profileName: "Next" };
+    assert(await failure(backend.save(next)), "the caller is told the backup could not be confirmed");
+    assertEqual(bytes.getItem(backend.storageKey), before, "the original remains untouched until retry");
+    bytes.deniedRead = null; bytes.deniedWrite = null;
+    await backend.save(next);
+    assertEqual(bytes.getItem(backup), before, "retry retains exact old bytes");
+    assertEqual((await backend.load())?.profileName, "Next", "the new state is then readable");
+  }
+});
 function archive(bytes: Bytes, snapshot: SaveRecoverySnapshot, key: string): SaveRecoverySnapshot {
   const raw = bytes.getItem(`${key}.damaged-recovery.${snapshot.token}`);
   assert(raw !== null, 'explicit recovery keeps an immutable local archive');

@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import ts from "typescript";
-import { REALM_LORE, REALM_ORDER } from "../src/game/realmLore";
+import { REALM_LORE, REALM_ORDER, quietLordFragment } from "../src/game/realmLore";
 import { RELICS } from "../src/game/relics";
 import { assert, assertEqual, suite } from "./_assert";
 
@@ -8,13 +8,13 @@ const url = new URL("../src/scenes/AlmanacScene.ts", import.meta.url);
 const source = ts.createSourceFile(url.pathname, readFileSync(url, "utf8"), ts.ScriptTarget.Latest, true);
 const owner = source.statements.find(ts.isClassDeclaration)!;
 const names = ["addOverviewTitle", "renderOverviewPage"];
-const constants = ["BOOK_X", "BOOK_Y", "BOOK_WIDTH", "BOOK_HEIGHT", "LEFT_PAGE_X", "RIGHT_PAGE_X", "TOP_TEXT_Y", "PAGE_TEXT_WIDTH", "COMPANION_IDS", "QUIET_LORD_FRAGMENTS", "PAGE_INK", "PAGE_INK_DIM"];
+const constants = ["BOOK_X", "BOOK_Y", "BOOK_WIDTH", "BOOK_HEIGHT", "LEFT_PAGE_X", "RIGHT_PAGE_X", "TOP_TEXT_Y", "PAGE_TEXT_WIDTH", "COMPANION_IDS", "PAGE_INK", "PAGE_INK_DIM"];
 const code = ts.transpileModule(`${source.statements.filter(ts.isVariableStatement).flatMap(statement =>
   statement.declarationList.declarations.filter(declaration => constants.includes(declaration.name.getText(source)))
     .map(declaration => `const ${declaration.getText(source)};`)).join("\n")}
 class Almanac { ${names.map(name => owner.members.find(method => method.name?.getText(source) === name)!.getText(source)).join("\n")} }
 return { Almanac, LEFT_PAGE_X, TOP_TEXT_Y, PAGE_TEXT_WIDTH };`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
-const { Almanac, LEFT_PAGE_X, TOP_TEXT_Y, PAGE_TEXT_WIDTH } = new Function("REALM_LORE", "REALM_ORDER", "RELICS", "UI_CSS", code)(REALM_LORE, REALM_ORDER, RELICS, { ink: "#2a1f12" });
+const { Almanac, LEFT_PAGE_X, TOP_TEXT_Y, PAGE_TEXT_WIDTH } = new Function("REALM_LORE", "REALM_ORDER", "RELICS", "UI_CSS", "quietLordFragment", code)(REALM_LORE, REALM_ORDER, RELICS, { ink: "#2a1f12" }, quietLordFragment);
 
 // A measuring renderer double exercises the production method with unequal
 // glyph advances. The browser screenshot separately checks the bundled font.
@@ -24,7 +24,7 @@ function fixture(profileName: string) {
   const scene = new Almanac();
   const marks: any[] = [];
   Object.assign(scene, {
-    store: { get: () => state }, clearedRealms: [],
+    store: { get: () => state }, clearedRealms: [], pageStack: [],
     addPageText(x: number, y: number, text: string, style: any) {
       const record = { x, y, text, size: Number.parseInt(style.fontSize), style,
         get width() { return Math.ceil(Array.from(this.text).reduce((sum, point) => sum + (point === "W" ? 1.12 : point === "i" ? 0.22 : /[^\x00-\x7f]/u.test(point) ? 1.2 : 0.52), 0) * this.size); },

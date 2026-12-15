@@ -105,5 +105,31 @@ await suite("Desktop close: an in-flight rejected import reply is a failed write
   await commit;
   for (let i = 0; i < 20; i++) await Promise.resolve();
   assertEqual(replies, [], "a clean old Title store cannot hide the pending import's failed storage reply");
-  assertEqual(model.actions.length, 2, "the game stays open with the ordinary retry or keep-playing recovery");
+  assertEqual(model.actions.map((action: any) => action.shortcut), ["Escape"], "a clean Title store cannot be offered as a retry of the failed import");
+  model.actions[0].onSelect();
+  assertEqual(replies, [[19, false]], "the import screen stays available for review");
+});
+
+await suite("Desktop close: the save session opening is part of an import even before its first file request", async () => {
+  let begin!: (session: string) => void, settle!: (reply: DesktopSaveReply) => void;
+  const replies: boolean[] = [];
+  const bridge: DesktopBridge = {
+    version: 1, platform: "darwin", openSaveSession: () => new Promise(done => { begin = done; }),
+    requestSave: () => new Promise(done => { settle = done; }), onCloseRequest: () => () => {},
+    finishClose: (_id, saved) => replies.push(saved),
+  };
+  const backend = new DesktopSaveBackend(bridge);
+  const commit = backend.commitImport("approved");
+  const close = createDesktopCloseHandler({ bridge, freeze: () => () => {},
+    showDialog: () => ({ destroy() {}, setMessage() {}, setBusy() {} }) });
+  close(20);
+  for (let i = 0; i < 20; i++) await Promise.resolve();
+  assertEqual(replies, [], "closing cannot outrun session initialization");
+  begin("new-session");
+  await Promise.resolve();
+  assertEqual(replies, [], "the reply must also be durable");
+  settle({ ok: true, value: emptySave(), conflict: null });
+  await commit;
+  for (let i = 0; i < 20; i++) await Promise.resolve();
+  assertEqual(replies, [true], "one real success can close the window");
 });

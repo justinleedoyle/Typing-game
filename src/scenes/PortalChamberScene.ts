@@ -14,6 +14,7 @@ import { PALETTE, PALETTE_HEX, SERIF } from "../game/palette";
 import { desktopBridge } from "../game/desktopBridge";
 import { RELICS } from "../game/relics";
 import { resolveRealmFork } from "../game/realmChoices";
+import { quietLordFragment } from "../game/realmLore";
 import { winterReturnRoute } from "../game/winterReturnRoute";
 import type { Difficulty, SaveStore } from "../game/saveState";
 import {
@@ -1049,7 +1050,7 @@ export class PortalChamberScene extends Phaser.Scene {
   // ─── Navigation target helper ─────────────────────────────────────────────
 
   private drawFragment(): void {
-    const full = this.buildFragment();
+    const full = quietLordFragment(this.store.get().realms);
     if (!full) return;
 
     const isFinal = full === "Again.";
@@ -1153,19 +1154,6 @@ export class PortalChamberScene extends Phaser.Scene {
     g.fillStyle(stroke, isFinal ? 0.1 : 0.06);
     g.fillCircle(x - half * 0.96, y + 10, 2);
     g.fillCircle(x + half * 0.96, y + 5, 2);
-  }
-
-  /** Returns the current state of the accumulating Quiet Lord fragment.
-   *  Each cleared realm reveals one more letter: A→Ag→Aga→Agai→Again→Again. */
-  private buildFragment(): string {
-    const REALMS = ["winter-mountain", "sunken-bell", "clockwork-forge", "sky-island", "haunted-wood"] as const;
-    const LETTERS = ["A", "Ag", "Aga", "Agai", "Again", "Again."];
-    const state = this.store.get();
-    const cleared = REALMS.filter((id) => state.realms[id]?.cleared).length;
-    if (cleared === 0) return "";
-    if (cleared >= 5 && state.realms["great-battle"]?.cleared) return "Again.";
-    if (cleared >= 5) return "";
-    return LETTERS[Math.min(cleared, LETTERS.length - 1)];
   }
 
   private registerNavTarget(

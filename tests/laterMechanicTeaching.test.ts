@@ -903,3 +903,26 @@ await suite("Sky final answer: fading follows Backspace and difficulty resets, t
   assertEqual(defeated, 1, "answer completion reaches the original defeat flow");
   assert(tweens.at(-1)!.stopped, "the progress fade yields to the separate defeat animation");
 });
+
+await suite("Songbird waits for four idle seconds per word and cannot sing through a page turn", () => {
+  const Words = actualMethod(finale, "runFinalPhraseWords");
+  const w = new Words();
+  let phrase: any, clock: any, songs = 0, endings = 0;
+  Object.assign(w, {
+    store: { get: () => ({ satchel: ["brass-songbird"] }) },
+    band: { setObjective() {} }, finalPhraseWordPosition: () => ({ x: 0, y: 0 }),
+    makeFinalPhraseWord: (opts: any) => phrase = { ...opts, isComplete: () => false },
+    time: { delayedCall: (delay: number, callback: () => void) =>
+      clock = { delay, callback, elapsed: 0, removed: false, remove() { this.removed = true; } } },
+    registerActiveTarget() {}, applyBrassSongbirdHint() { songs++; }, commitFinalVictory() { endings++; },
+  });
+  w.runFinalPhraseWords(["are", "kept."], 0);
+  clock.elapsed = 3970;
+  phrase.onAdvance();
+  assertEqual([clock.elapsed, clock.delay, songs], [0, 4000, 0], "typing restarts the wait");
+  clock.callback(); clock.callback();
+  assertEqual([songs, endings], [1, 0], "only one hint, no early victory");
+  w.runFinalPhraseWords(["are", "kept."], 1);
+  phrase.onSettled(); clock.callback();
+  assertEqual([clock.removed, songs, endings], [true, 1, 1], "settled victory cancels any remaining hint");
+});

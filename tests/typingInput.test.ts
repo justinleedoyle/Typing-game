@@ -1,4 +1,5 @@
 import { TypingInputController, type ClaimMods, type WordTarget } from "../src/game/typingInput";
+import { TextWordTarget } from "../src/game/wordTarget";
 import type { Difficulty, SaveStore } from "../src/game/saveState";
 import { assert, assertEqual, suite } from "./_assert";
 
@@ -238,4 +239,64 @@ await suite("typing input: partial candidate expiry preserves raw-case matching 
   input.register(choice);
   type(input, "C");
   assertEqual(choice.completions, 1, "last expiry clears both normalized and raw-case prefix buffers");
+});
+
+await suite("Shared words remember only the first key's modifiers and reserve every viable target", () => {
+  const input = new TypingInputController(), claw = new Target("claw"), cliff = new Target("cliff");
+  input.register(claw); input.register(cliff);
+  input.handleChar("C", { spell: true });
+  assert(input.isTyping(claw) && input.isTyping(cliff), "a helpful ally doesn't steal either possible word");
+  type(input, "la");
+  assertEqual(claw.mods, { spell: true, alt: false }, "first capital survives the shared prefix");
+  assert(input.isTyping(claw) && !input.isTyping(cliff), "the other word is available after the fork");
+  input.handleChar("Escape");
+  input.handleChar("c", { alt: true });
+  input.handleChar("Backspace");
+  type(input, "cl");
+  input.handleChar("A", { spell: true, alt: true });
+  assertEqual(claw.mods, { spell: false, alt: false }, "later Shift and cancelled Alt cannot start a spell");
+  input.handleChar("Escape");
+  input.handleChar("c", { alt: true });
+  type(input, "li");
+  assertEqual(cliff.mods, { spell: false, alt: true }, "Alt on the opening letter survives");
+  input.handleChar("Escape");
+  input.handleChar("c", { spell: true });
+  input.unregister(claw); input.unregister(cliff);
+  input.register(claw);
+  type(input, "c");
+  assertEqual(claw.mods, { spell: false, alt: false }, "expired candidates cannot transfer a spell");
+});
+
+await suite("Songbird helps only the intended word without inventing practice or player rewards", () => {
+  const { keys, store } = recordingStore();
+  const input = new TypingInputController(store), word = new Target("kept."), other = new Target("keep");
+  let rewards = 0;
+  input.setKeystrokeHooks({ onCorrect: () => rewards++ });
+  input.register(word); input.register(other);
+  type(input, "ke");
+  input.assist(word, 3);
+  assertEqual(word.cursor, 0, "a choice is still open");
+  type(input, "p");
+  input.assist(other, 3);
+  assertEqual(other.cursor, 0, "an active claim is never stolen");
+  input.assist(word, 3); input.assist(word, 3);
+  assertEqual([word.completions, input.hasPendingInput(), rewards, keys.length], [1, false, 3, 3], "an assisted ending including punctuation completes once");
+  input.assist(other, 3);
+  assertEqual([other.cursor, rewards, keys.length], [3, 3, 3], "an untouched word can also receive free letters");
+  type(input, "p");
+  assertEqual([other.completions, rewards, keys.length], [1, 4, 4], "player finishes the remaining letter");
+});
+
+await suite("A scroll pardon survives the real Purist release rule for precisely one miss", () => {
+  const { store, keys } = recordingStore("purist"), input = new TypingInputController(store);
+  const target: TextWordTarget = Object.assign(Object.create(TextWordTarget.prototype), {
+    word: "ever", caseWord: "ever", cursor: 0, complete: false, container: { x: 0 },
+    opts: { resetOnMiss: true, scene: { tweens: { add() {} } } },
+    relayout() {}, onClaim() {}, onRelease() {}, setCandidate() {}, setDimmed() {},
+  });
+  target.setForgiveResets(1);
+  input.register(target); type(input, "evx");
+  assertEqual([target.remaining(), input.hasClaim(), keys.at(-1)], ["er", true, { key: "e", hit: false }], "one miss is recorded but progress stays");
+  type(input, "x");
+  assertEqual([target.remaining(), input.hasClaim()], ["ever", false], "second miss resets and releases normally");
 });

@@ -2,7 +2,7 @@
 // No Phaser, browser storage, Supabase or scene boot is involved.
 import { assert, assertEqual, suite } from "./_assert";
 import {
-  REALM_LORE, realmPathSummary, winterRealmSummary, winterLorePageMatchesChoices,
+  REALM_LORE, REALM_ORDER, quietLordFragment, realmPathSummary, winterRealmSummary, winterLorePageMatchesChoices,
   winterLorePageBody,
 } from "../src/game/realmLore";
 import { ALMANAC_LORE_PAGES } from "../src/game/almanacLorePages";
@@ -193,5 +193,25 @@ await suite("Almanac shortcuts: cancel before close and leave typing/browser sho
       assertEqual(navigationAction({ key, repeat: true }, "book", typing), "ignore", "holding a key cannot skip pages or cancel then immediately close");
       for (const modifier of ["ctrlKey", "metaKey", "altKey"] as const) assertEqual(navigationAction({ key, [modifier]: true }, "book", typing), "ignore", "browser shortcuts are left alone");
     }
+  }
+});
+
+await suite("Portal and book share the five restored letters, with a final stop only after victory", () => {
+  const realms: Record<string, { cleared: boolean; choices: {} }> = {};
+  assertEqual(quietLordFragment(realms), "", "the first page is silent");
+  for (const [i, realm] of REALM_ORDER.entries()) {
+    realms[realm] = { cleared: true, choices: {} };
+    assertEqual(quietLordFragment(realms), ["A", "Ag", "Aga", "Agai", "Again"][i], realm);
+  }
+  realms["great-battle"] = { cleared: true, choices: {} };
+  assertEqual(quietLordFragment(realms), "Again.", "homecoming");
+  delete realms[REALM_ORDER[1]];
+  assertEqual(quietLordFragment(realms), "Agai", "a broken or partial history cannot invent a fifth seal");
+});
+await suite("The book remembers what Wren did before choosing to move on", () => {
+  for (const fox of ["ignored", "spared"]) for (const foxApproach of ["light", "space"]) {
+    const passage = winterRealmSummary({ cleared: true, choices: { fox, foxApproach } }).passages[0];
+    assert(passage.includes(foxApproach === "light" ? "light" : "knelt") && !passage.includes("without stopping"), "keeps the approach");
+    assertEqual(passage.includes("no harm"), fox === "spared", "does not invent a promise");
   }
 });

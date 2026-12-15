@@ -1804,6 +1804,9 @@ export class GreatBattleScene extends Phaser.Scene {
   }
 
   private clearActiveTargets(): void {
+    this.brassSongbirdStallTimer?.remove();
+    this.brassSongbirdStallTimer = null;
+    this.brassSongbirdActiveTarget = null;
     for (const t of this.activeTargets) {
       this.clearTargetAnchor(t);
       this.typingInput.unregister(t);
@@ -2350,22 +2353,27 @@ export class GreatBattleScene extends Phaser.Scene {
       this.spawnEnemy(waveDef, xPositions[i]!, words[i]!, this.currentWaveIdx);
     }
 
-    // §5.5.11 — Sigrid (hunters-horn): extra interrupts — occasionally an enemy
-    // jitters/stalls mid-advance (simulated by a brief tween pause on one enemy)
+    const allyWave = this.currentWaveIdx;
+    const afterArrival = (delay: number, action: () => void) => {
+      this.time.delayedCall(delay, () => {
+        if (!this.runOver && this.currentWaveIdx === allyWave) action();
+      });
+    };
+    // Sigrid's horn briefly holds a single advancing echo.
     if (satchel.includes("hunters-horn")) {
-      this.time.delayedCall(1200, () => this.applyHuntersHornInterrupt());
+      afterArrival(1200, () => this.applyHuntersHornInterrupt());
     }
 
     // §5.5.11 — Scholar Etta (ettas-ledger): auto-complete the easiest enemy
     // (shortest word) after a short delay each wave
     if (satchel.includes("ettas-ledger")) {
-      this.time.delayedCall(2500, () => this.applyEttasLedgerAutoComplete());
+      afterArrival(2500, () => this.applyEttasLedgerAutoComplete());
     }
 
     // §5.5.11 — Ghost-King (ghost-kings-promise): intercept one minion per wave —
     // defeat one enemy before it engages (after a short delay)
     if (satchel.includes("ghost-kings-promise")) {
-      this.time.delayedCall(1800, () => this.applyGhostKingIntercept());
+      afterArrival(1800, () => this.applyGhostKingIntercept());
     }
 
     this.watchForWaveClear(waveDef);
@@ -2381,10 +2389,10 @@ export class GreatBattleScene extends Phaser.Scene {
     return [0.25, 0.5, 0.75].map((ratio) => this.scale.width * ratio);
   }
 
-  // §5.5.11 — hunters-horn: jitter one live enemy graphic briefly
+  // Stop the actual approach for the duration of the visible interruption.
   private applyHuntersHornInterrupt(): void {
     const waveEnemies = this.enemies.filter(
-      (e) => e.waveIdx === this.currentWaveIdx && !e.defeated,
+      (e) => e.waveIdx === this.currentWaveIdx && !e.defeated && e.advanceTween && !e.target?.isComplete(),
     );
     if (waveEnemies.length === 0) return;
     const target = waveEnemies[Math.floor(Math.random() * waveEnemies.length)]!;
@@ -2399,10 +2407,17 @@ export class GreatBattleScene extends Phaser.Scene {
       count: 8,
       durationMs: 360,
     });
-    // Stutter: shake the graphic horizontally twice
-    this.tweens.add({
+    const advance = target.advanceTween!;
+    advance.pause();
+    const x = target.graphic.x;
+    this.time.delayedCall(640, () => {
+      if (this.runOver || target.defeated || target.advanceTween !== advance) return;
+      target.graphic.x = x;
+      advance.resume();
+    });
+    if (!reducedMotion(this)) this.tweens.add({
       targets: target.graphic,
-      x: { from: target.graphic.x - 10, to: target.graphic.x + 10 },
+      x: { from: x, to: x + 10 },
       duration: 80,
       yoyo: true,
       repeat: 3,
@@ -2466,7 +2481,8 @@ export class GreatBattleScene extends Phaser.Scene {
   // §5.5.11 — ettas-ledger: defeat the shortest-word live enemy automatically
   private applyEttasLedgerAutoComplete(): void {
     const waveEnemies = this.enemies.filter(
-      (e) => e.waveIdx === this.currentWaveIdx && !e.defeated,
+      (e) => e.waveIdx === this.currentWaveIdx && !e.defeated && e.target &&
+        !e.target.isComplete() && !this.typingInput.isTyping(e.target),
     );
     if (waveEnemies.length === 0) return;
     // Find shortest word
@@ -2481,7 +2497,8 @@ export class GreatBattleScene extends Phaser.Scene {
   // §5.5.11 — ghost-kings-promise: kill one random minion before it engages
   private applyGhostKingIntercept(): void {
     const waveEnemies = this.enemies.filter(
-      (e) => e.waveIdx === this.currentWaveIdx && !e.defeated,
+      (e) => e.waveIdx === this.currentWaveIdx && !e.defeated && e.target &&
+        !e.target.isComplete() && !this.typingInput.isTyping(e.target),
     );
     if (waveEnemies.length === 0) return;
     const victim = waveEnemies[Math.floor(Math.random() * waveEnemies.length)]!;
@@ -4661,18 +4678,21 @@ export class GreatBattleScene extends Phaser.Scene {
       x: wordPos.x,
       y: wordPos.y,
       fontSize: 44,
+      onAdvance: () => {
+        // The same scene clock pauses with the chapter. Assistance consumes
+        // its timer before advancing, so it cannot trigger a second song.
+        if (this.brassSongbirdActiveTarget === target && this.brassSongbirdStallTimer) {
+          this.brassSongbirdStallTimer.elapsed = 0;
+        }
+      },
       onSettled: () => {
+        this.brassSongbirdStallTimer?.remove();
+        this.brassSongbirdStallTimer = null;
+        this.brassSongbirdActiveTarget = null;
         if (idx === words.length - 1) this.commitFinalVictory();
       },
       onComplete: () => {
         if (idx === words.length - 1) this.commitFinalVictory();
-        // Cancel any pending brass-songbird stall timer for this word
-        if (this.brassSongbirdStallTimer) {
-          this.brassSongbirdStallTimer.remove();
-          this.brassSongbirdStallTimer = null;
-        }
-        this.brassSongbirdActiveTarget = null;
-
         playChime();
         // Brighten the Again. text slightly
         const currentAlpha = this.againText.alpha;
@@ -4700,10 +4720,10 @@ export class GreatBattleScene extends Phaser.Scene {
     const satchel = this.store.get().satchel;
     if (satchel.includes("brass-songbird")) {
       this.brassSongbirdStallTimer = this.time.delayedCall(4000, () => {
+        if (this.brassSongbirdActiveTarget !== target || target.isComplete()) return;
         this.brassSongbirdStallTimer = null;
-        if (this.brassSongbirdActiveTarget === target) {
-          this.applyBrassSongbirdHint(target);
-        }
+        this.brassSongbirdActiveTarget = null;
+        this.applyBrassSongbirdHint(target);
       });
     }
   }
@@ -4720,13 +4740,7 @@ export class GreatBattleScene extends Phaser.Scene {
       }
     });
 
-    // Simulate the song by injecting the next three untyped characters. Use the
-    // target cursor's remaining text so a partial word gets continued, not
-    // restarted from its first letter.
-    const hintChars = target.rawRemaining().slice(0, 3);
-    for (const ch of hintChars) {
-      this.typingInput.handleChar(ch, { spell: false });
-    }
+    this.typingInput.assist(target, 3);
   }
 
   private commitFinalVictory(): void {

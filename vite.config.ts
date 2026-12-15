@@ -7,7 +7,9 @@ export default defineConfig({
   base: "/Typing-game/",
   build: {
     target: "es2022",
-    sourcemap: true,
+    // Public builds contain the playable game only. Source paths and private
+    // development comments belong in the local checkout.
+    sourcemap: false,
     // Phaser alone is ~1.4 MB, so the default 500 kB warning always fires.
     // Bump the limit and split third-party code (Phaser, Supabase, etc.)
     // into a dedicated `vendor` chunk that browsers can cache separately

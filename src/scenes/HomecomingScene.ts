@@ -253,7 +253,7 @@ export class HomecomingScene extends Phaser.Scene {
     panel.add([bg, cornerTicks(this, 1000, 360, { inset: 12, size: 18, width: 2 })]);
     [
       ["A story about words and the people who keep them.", -108, 28],
-      ["Co-designed by Aiden.", -20, 34],
+      ["For my son, who dreamed up this world with me.", -20, 32],
       ["Written and built by Justin.", 42, 28],
       ["Continue to return to the library.", 116, 24],
     ].forEach(([text, y, size]) => panel.add(this.add.text(0, y as number, text as string, {

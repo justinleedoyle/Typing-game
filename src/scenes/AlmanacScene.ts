@@ -9,7 +9,7 @@ import {
 import { PALETTE, PALETTE_HEX, SERIF } from "../game/palette";
 import { UI_CSS, UI_HEX } from "../game/ui/uiTheme";
 import {
-  REALM_LORE, REALM_ORDER, realmPathSummary, winterRealmSummary,
+  REALM_LORE, REALM_ORDER, realmPathSummary, winterRealmSummary, quietLordFragment,
   winterLorePageMatchesChoices, winterLorePageBody,
 } from "../game/realmLore";
 import { RELICS } from "../game/relics";
@@ -107,18 +107,6 @@ function iconFor(id: string): { key: string; url: string } | null {
     : globUrl(RELIC_ICON_URLS, id);
   return url ? { key: `almanac-icon-${id}`, url } : null;
 }
-
-// Quiet Lord's fragment per cleared-realm count, per §5.5.10. The period
-// only clicks in at the finale, not at the 5th realm boss — so count=5 is
-// "Again", not "Again."
-const QUIET_LORD_FRAGMENTS: readonly string[] = [
-  "",
-  "A",
-  "Ag",
-  "Aga",
-  "Agai",
-  "Again",
-];
 
 export class AlmanacScene extends Phaser.Scene {
   private store!: SaveStore;
@@ -711,17 +699,17 @@ export class AlmanacScene extends Phaser.Scene {
     // Quiet Lord fragment — recorded as an in-page omen, not as the global
     // full-screen intrusion treatment. The old cream-on-ink scratch effect
     // reads like stray overlay chrome when it sits on parchment.
+    const fragment = quietLordFragment(state.realms);
     this.addPageText(
       RIGHT_PAGE_X,
       TOP_TEXT_Y + 360,
-      "The Quiet Lord whispers",
+      fragment === "Again." ? "The final mark" : "The Quiet Lord whispers",
       {
         fontSize: "26px",
         fontStyle: "italic",
         color: PAGE_INK_DIM,
       },
     );
-    const fragment = QUIET_LORD_FRAGMENTS[cleared] ?? "";
     if (fragment) {
       this.addOverviewQuietLordRecord(RIGHT_PAGE_X, TOP_TEXT_Y + 402, fragment);
     } else {
@@ -740,7 +728,7 @@ export class AlmanacScene extends Phaser.Scene {
       RIGHT_PAGE_X,
       TOP_TEXT_Y + 530,
       realmRelicCount,
-      state.almanacLore.length,
+      this.pageStack.filter(entry => entry.kind === "lore").length,
     );
 
     this.renderPageFooter();

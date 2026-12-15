@@ -304,20 +304,18 @@ function parseSave(raw: string): SaveState {
 function asError(error: unknown): Error { return error instanceof Error ? error : new Error(String(error)); }
 
 export function snapshotLastKnownGood(storage: StoragePort = browserStorage(), key = STORAGE_KEY): void {
-  try {
-    const backup = storage.getItem(`${key}.lkg`);
-    if (backup !== null) {
-      try { parseSave(backup); }
-      catch (error) { if (error instanceof UnsupportedSaveVersionError) throw error; }
-    }
-    const current = storage.getItem(key);
-    if (current !== null) { parseSave(current); storage.setItem(`${key}.lkg`, current); }
-  } catch (error) {
-    // A newer-format copy may contain progress this build cannot understand.
-    // Refuse the write rather than rotating that active copy out of the slot.
-    if (error instanceof UnsupportedSaveVersionError) throw error;
-    /* Never copy malformed bytes over a good backup. */
+  // Only damaged data is recoverable here. A read or write failure must
+  // reach the caller before it can replace the last known playable save.
+  const backup = storage.getItem(`${key}.lkg`);
+  if (backup !== null) {
+    try { parseSave(backup); }
+    catch (error) { if (!(error instanceof InvalidSaveError)) throw error; }
   }
+  const current = storage.getItem(key);
+  if (current === null) return;
+  try { parseSave(current); }
+  catch (error) { if (error instanceof InvalidSaveError) return; throw error; }
+  storage.setItem(`${key}.lkg`, current);
 }
 export function loadLastKnownGood(storage: StoragePort = browserStorage(), key = STORAGE_KEY): SaveState | null {
   try { const raw = storage.getItem(`${key}.lkg`); return raw === null ? null : parseSave(raw); } catch { return null; }

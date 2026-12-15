@@ -114,6 +114,13 @@ export const REALM_ORDER = [
   "haunted-wood",
 ];
 
+/** Each seal restores one letter. Only a won battle adds the final mark. */
+export function quietLordFragment(realms: Readonly<Record<string, RealmProgress>>): string {
+  const count = REALM_ORDER.filter(id => realms[id]?.cleared === true).length;
+  return count === REALM_ORDER.length && realms["great-battle"]?.cleared === true
+    ? "Again." : "Again".slice(0, count);
+}
+
 export interface RealmPathSummary {
   primary: string;
   secondary?: string;
@@ -187,10 +194,14 @@ export function winterRealmSummary(
 ): WinterRealmSummary {
   const choices = progress?.choices ?? {};
   const endings = REALM_LORE["winter-mountain"].endings;
+  const approach = choices.foxApproach === "light" ? "Wren held out a light for the wounded fox."
+    : choices.foxApproach === "space" ? "Wren knelt a little way from the wounded fox." : "";
   const fox = choices.fox === "spared"
-    ? 'Wren paused for the wounded fox and said, “I mean no harm.” She watched from the pines.'
+    ? approach ? approach + ' “I mean no harm.” She watched from the pines.'
+      : 'Wren paused for the wounded fox and said, “I mean no harm.” She watched from the pines.'
     : choices.fox === "ignored"
-      ? "Wren passed the wounded fox without stopping. She vanished into the trees."
+      ? approach ? approach + " Then Wren moved on. She slipped into the trees."
+        : "Wren passed the wounded fox without stopping. She vanished into the trees."
       : "The first meeting with the snow-fox is not recorded.";
   const originalTrail = choices.fork1 === "huntress" || choices.fork1 === "firefly"
     ? endings[choices.fork1]

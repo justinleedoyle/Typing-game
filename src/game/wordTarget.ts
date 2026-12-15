@@ -337,7 +337,7 @@ export class TextWordTarget implements WordTarget {
     this.applyDim();
   }
 
-  miss(): void {
+  miss(): void | "pardoned" {
     const anchor = this.opts.anchor;
     if (anchor?.setTint) {
       anchor.setTint(0xff7766);
@@ -359,6 +359,7 @@ export class TextWordTarget implements WordTarget {
     if (this.opts.resetOnMiss) this.resetCursor();
     if (pardoned) {
       this.opts.onResetForgiven?.();
+      return "pardoned";
     } else {
       this.opts.onMiss?.();
     }

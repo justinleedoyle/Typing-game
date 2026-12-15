@@ -47,8 +47,8 @@ export interface WordTarget {
    *  Used by purist mode — wipes typing progress without releasing the
    *  claim. */
   resetCursor?(): void;
-  /** Called when the user types a wrong character mid-claim. */
-  miss(): void;
+  /** A consumed scroll pardon protects both the cursor and the claim. */
+  miss(): void | "pardoned";
   /** Called when this target is claimed. `mods.spell` is true if Shift was
    *  held; `mods.alt` is true if Alt was held. Targets can react visually
    *  and the controller routes completion to the matching variant
@@ -84,6 +84,8 @@ export class TypingInputController {
    *  case-sensitive targets via rawRemaining(). Always kept in sync with
    *  typingBuffer length. */
   private rawTypingBuffer = "";
+  /** A shared prefix can outlast the Shift or Alt key that started it. */
+  private prefixMods: ClaimMods = { spell: false, alt: false };
   private onCorrectChar?: () => void;
   private onMissChar?: () => void;
   private onClaimChar?: (spell: boolean) => void;
@@ -153,6 +155,13 @@ export class TypingInputController {
     return this.claimed !== null || this.typingBuffer.length > 0;
   }
 
+  /** An ally may clear a different word, never this one or any live
+   * interpretation of a prefix the player is still spelling. */
+  isTyping(target: WordTarget): boolean {
+    return this.claimed === target || (this.typingBuffer.length > 0 &&
+      this.findCandidates(this.typingBuffer, this.rawTypingBuffer).includes(target));
+  }
+
   /** Next expected (lowercase) char of the claimed word, or null when nothing
    *  is claimed. Rhythm scenes peek this to decide whether the next keystroke
    *  crosses a beat boundary that must land in the window. */
@@ -171,6 +180,22 @@ export class TypingInputController {
   /** Current unconfirmed typed prefix (before a target is claimed). */
   getTypingBuffer(): string {
     return this.typingBuffer;
+  }
+
+  /** Companion help advances only the intended live word. It isn't a player
+   * keystroke, a reason to gain Soul, or evidence for the practice model. */
+  assist(target: WordTarget, count: number): void {
+    if (!this.targets.includes(target) || target.isComplete() || this.typingBuffer || count <= 0) return;
+    if (!this.claimed) {
+      this.claimed = target;
+      target.onClaim({ spell: false, alt: false });
+      if (this.claimed !== target) return;
+      this.dimOthers(true);
+    }
+    for (let i = 0; i < count && this.claimed === target && !target.isComplete(); i++) {
+      target.advance();
+    }
+    if (this.claimed === target && target.isComplete()) this.completeClaimed();
   }
 
   /**
@@ -247,7 +272,7 @@ export class TypingInputController {
         }
         return true;
       }
-      target.miss();
+      const outcome = target.miss();
       // Practice the key the player was asked for, rather than penalizing the
       // unrelated key they accidentally pressed. Ambiguous pre-claim misses
       // still have no single expected key and retain their existing logging.
@@ -257,7 +282,7 @@ export class TypingInputController {
       // A miss can end the encounter synchronously (the finale's last candle),
       // or a feedback hook can replace its targets. Never reset or release a
       // different claim after those callbacks have handed input to a new beat.
-      if (this.claimed !== target) return true;
+      if (this.claimed !== target || outcome === "pardoned") return true;
       // Difficulty: standard+ wipes the word's typed progress; purist also
       // drops the claim, so the enemy keeps coming and you must re-acquire it.
       if (this.store && missResetsProgress(this.store)) {
@@ -285,12 +310,18 @@ export class TypingInputController {
       return false;
     }
 
+    // Replace the modifier snapshot on every new prefix, including after a
+    // cancellation, empty Backspace, target expiry or a completed word.
+    if (!this.typingBuffer) {
+      this.prefixMods = { spell: mods?.spell === true, alt: mods?.alt === true };
+    }
+    this.typingBuffer = newBuffer;
+    this.rawTypingBuffer = newRawBuffer;
     // Record the char as correct — it narrowed the field.
     this.store?.recordKeystroke(ch, true);
     this.stats.record(true);
     this.onCorrectChar?.();
-    this.typingBuffer = newBuffer;
-    this.rawTypingBuffer = newRawBuffer;
+    if (this.typingBuffer !== newBuffer || this.rawTypingBuffer !== newRawBuffer || this.claimed) return true;
 
     const fullyTyped = candidates.filter((target) =>
       target.remaining().length === newBuffer.length,
@@ -302,21 +333,22 @@ export class TypingInputController {
       // Unique action, duplicate label, or exact shorter word: pick one live
       // target deterministically, never leave an unfinishable full buffer.
       const target = pickBest(fullyTyped.length > 0 ? fullyTyped : candidates);
-      const claimMods: ClaimMods = {
-        spell: mods?.spell === true,
-        alt: mods?.alt === true,
-      };
+      const claimMods = this.prefixMods;
+      if (!this.targets.includes(target)) return true;
       this.claimed = target;
+      this.typingBuffer = "";
+      this.rawTypingBuffer = "";
       target.onClaim(claimMods);
+      if (this.claimed !== target) return true;
       // The onClaim hook only fires when a spell-variant lock-on happens —
       // the audio sting cue. Alt also counts here so the spark zap can
       // play on Alt-claims too.
       this.onClaimChar?.(claimMods.spell || claimMods.alt);
       for (let i = 0; i < newBuffer.length; i++) {
+        if (this.claimed !== target) return true;
         target.advance();
       }
-      this.typingBuffer = "";
-      this.rawTypingBuffer = "";
+      if (this.claimed !== target) return true;
       for (const t of this.targets) t.setCandidate?.(false);
       this.dimOthers(true);
       if (target.isComplete()) {

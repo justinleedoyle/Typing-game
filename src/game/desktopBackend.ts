@@ -6,7 +6,7 @@ import {
 import { showRecoveryDialog, type RecoveryDialog } from "./ui/recoveryDialog";
 
 let activeStore: SaveStore | undefined;
-const pendingWrites = new Set<Promise<unknown>>();
+const pendingWrites = new Map<Promise<unknown>, DesktopSaveOperation>();
 let lifecycleInstalled = false;
 
 /** The renderer receives save operations only, never Node, a path or raw IPC. */
@@ -17,10 +17,10 @@ export class DesktopSaveBackend implements SaveBackend {
   onStoreReady(store: SaveStore): void { activeStore = store; }
   getConflict(): SaveConflict | null { return this.conflict && structuredClone(this.conflict); }
   private async call(operation: DesktopSaveOperation, payload?: unknown): Promise<SaveState | SaveRecoverySnapshot | SaveImportPreview | boolean | null | undefined> {
-    const session = await this.session;
     // Close must await interpreted failures as well as IPC delivery. A reply
     // with ok:false acknowledges transport, not a durable storage operation.
     const work = (async () => {
+      const session = await this.session;
       const reply = await this.bridge.requestSave(session, operation, payload);
       this.conflict = reply.conflict;
       if (!reply.ok) {
@@ -32,7 +32,7 @@ export class DesktopSaveBackend implements SaveBackend {
       }
       return reply.value;
     })();
-    pendingWrites.add(work);
+    pendingWrites.set(work, operation);
     try { return await work; }
     finally { pendingWrites.delete(work); }
   }
@@ -81,19 +81,42 @@ export function createDesktopCloseHandler(options: {
       dialog?.destroy();
       dialog = (options.showDialog ?? showRecoveryDialog)({ title: "Keeping your place", message: "Saving your latest checkpoint before closing…", actions: [] });
       dialog.setBusy(true);
+      // Observe work already in flight before awaiting the store. A transfer
+      // can finish (or fail) while the previous title store is still flushing.
+      const outstanding = [...pendingWrites];
+      const settled = Promise.allSettled(outstanding.map(([work]) => work));
+      let needsReview = false;
       try {
-        await (options.store?.() ?? activeStore)?.flush();
-        await (options.waitForWrites?.() ?? Promise.all([...pendingWrites]));
+        const [storeResult, operations] = await Promise.all([
+          Promise.allSettled([(options.store?.() ?? activeStore)?.flush()]),
+          settled,
+        ]);
+        // Retry only if this store saw its own save fail. A different
+        // backend's rejected write cannot be retried by flushing a clean store.
+        needsReview = operations.some((result, i) => result.status === "rejected" &&
+          (outstanding[i]![1] !== "save" || storeResult[0].status === "fulfilled"));
+        if (needsReview || storeResult[0].status === "rejected") throw new Error("Save not confirmed");
+        if (options.waitForWrites) await options.waitForWrites();
+        else {
+          while (pendingWrites.size) {
+            const next = [...pendingWrites];
+            const results = await Promise.allSettled(next.map(([work]) => work));
+            needsReview = results.some(result => result.status === "rejected");
+            if (needsReview) throw new Error("Save not confirmed");
+          }
+        }
         dialog?.destroy(); dialog = undefined;
         options.bridge.finishClose(id, true);
       } catch {
-        closing = false; dialog?.destroy();
+        dialog?.destroy();
         dialog = (options.showDialog ?? showRecoveryDialog)({
-          title: "Your journey could not finish saving",
-          message: "The game will stay open so you can retry. Your last saved checkpoint has been kept.",
+          title: needsReview ? "Check your journey before closing" : "Your journey could not finish saving",
+          message: needsReview
+            ? "The game couldn’t confirm the last file action. Return to the game to review it before closing."
+            : "The game will stay open so you can retry. Your last saved checkpoint has been kept.",
           actions: [
-            { label: "Keep playing · Esc", shortcut: "Escape", onSelect: () => { dialog?.destroy(); dialog = undefined; resume?.(); resume = undefined; options.bridge.finishClose(id, false); } },
-            { label: "Try saving and close · R", shortcut: "r", onSelect: () => { void finish(); } },
+            { label: needsReview ? "Keep open · Esc" : "Keep playing · Esc", shortcut: "Escape", onSelect: () => { dialog?.destroy(); dialog = undefined; resume?.(); resume = undefined; closing = false; options.bridge.finishClose(id, false); } },
+            ...(needsReview ? [] : [{ label: "Try saving and close · R", shortcut: "r", onSelect: () => { void finish(); } }]),
           ],
         });
       }

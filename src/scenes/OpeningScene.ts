@@ -376,6 +376,7 @@ export class OpeningScene extends Phaser.Scene {
       this.beat2_5Targets = [];
       this.clearStudyWordAnchors();
       this.clearIdentityChoiceCards(true);
+      this.narration.clear();
       this.wrenGender = gender;
       this.store.update((s) => {
         s.wrenGender = gender;

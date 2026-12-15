@@ -23,3 +23,21 @@ export function titleCheckpoint(
   }
   return null;
 }
+
+/** Resolve the title copy using the same precedence as scene entry. A profile
+ * created by changing a setting alone is still a new adventure. */
+export function titleAction(state: Readonly<SaveState>) {
+  const realms = Object.values(CHECKPOINT_REALMS);
+  const restored = realms.filter(id => state.realms[id]?.cleared).length;
+  const seals = restored + " of " + realms.length + " realms restored";
+  const chapter = titleCheckpoint(state);
+  if (titleHomecoming(state)) return { action: "Continue", detail: "Homecoming · " + seals };
+  if (chapter) {
+    const where = chapter.scene === "OpeningScene" ? "The study" :
+      CHECKPOINT_REALMS[chapter.scene].split("-").map(word => word[0].toUpperCase() + word.slice(1)).join(" ");
+    return { action: "Continue", detail: where + (restored ? " · " + seals : "") };
+  }
+  if (!state.typewriterAwakened) return { action: "Begin", detail: "" };
+  const done = state.realms["great-battle"]?.cleared;
+  return { action: done ? "Visit the library" : "Continue", detail: done ? "Home again · " + seals : "Portal library · " + seals };
+}

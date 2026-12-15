@@ -48,11 +48,27 @@ export function beginAssetLoad(
   let dialog: RecoveryHandle | undefined;
   let cancelDeadline: (() => void) | undefined;
   const data = scene.sys.settings.data;
+  // Only show the transition for a real wait. Cached scene changes should
+  // never flicker, and one loader cannot dismiss a later scene's progress.
+  const arrival = typeof document !== "undefined" ? document.querySelector<HTMLElement>("#arrival") : null;
+  const meter = arrival?.querySelector("progress");
+  let showTimer: ReturnType<typeof setTimeout> | undefined;
+  const progress = (fraction: number) => {
+    if (meter && arrival?.dataset.scene === scene.sys.settings.key) meter.value = fraction;
+  };
+  const finish = () => {
+    if (showTimer) clearTimeout(showTimer);
+    if (!arrival || arrival.dataset.scene !== scene.sys.settings.key) return;
+    arrival.hidden = true;
+    delete arrival.dataset.scene;
+    scene.load.off("progress", progress);
+  };
   const attempt: AssetLoadAttempt = {
     blocked: false,
     dispose() {
       if (disposed) return;
       disposed = true;
+      finish();
       cancelDeadline?.();
       // Phaser Loader.reset clears its sets without aborting their transports.
       // Detach both network and image-decode handlers before aborting: an old
@@ -96,6 +112,7 @@ export function beginAssetLoad(
   const block = (): void => {
     if (disposed || attempt.blocked) return;
     attempt.blocked = true;
+    finish();
     cancelDeadline?.();
     scene.events.once("create", pauseBlockedScene);
     dialog = environment.showDialog({
@@ -132,11 +149,23 @@ export function beginAssetLoad(
   };
   const onStart = (): void => {
     if (disposed) return;
+    if (arrival) {
+      const key = scene.sys.settings.key;
+      arrival.dataset.scene = key;
+      const label = arrival.querySelector("span");
+      if (label) label.textContent = key === "TitleScene" ? "Opening the Almanac…" : "Turning the page…";
+      meter?.removeAttribute("value");
+      scene.load.on("progress", progress);
+      showTimer = setTimeout(() => {
+        if (arrival.dataset.scene === key && !attempt.blocked && !disposed) arrival.hidden = false;
+      }, 280);
+    }
     cancelDeadline = environment.schedule(block, ASSET_LOAD_TIMEOUT_MS);
   };
   const onComplete = (): void => {
     if (disposed) return;
     cancelDeadline?.();
+    finish();
     // Phaser's image decode error is not a loaderror event. A queued image
     // without a cached texture must therefore also fail the gate at COMPLETE.
     if ([...keys].some(key => !scene.textures.exists(key))) block();

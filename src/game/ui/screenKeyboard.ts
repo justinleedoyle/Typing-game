@@ -77,7 +77,7 @@ function makeReadout(toggle: HTMLButtonElement) {
     lastWords = nextWords;
     words.replaceChildren();
     if (display.reading) {
-      words.append(el("span", "reading", display.reading === "replay" ? "Enter to continue   ·   R to read again" : "Enter to continue"));
+      words.append(el("span", "reading", display.reading === "replay" ? "Continue   ·   R to read again" : "Continue when ready"));
     } else if (display.words?.length) {
       const prompt = display.words.some(w => w.matchCase) ? "Match case" : "Type";
       words.append(el("span", "cue", prompt), ...display.words.map(wordLabel));

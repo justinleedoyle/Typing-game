@@ -9,15 +9,16 @@ import { showRecoveryDialog, type RecoveryDialog } from "../game/ui/recoveryDial
 import { defaultSaveBackend, DesktopSaveBackend } from "../game/desktopBackend";
 import { showJourneyTransfer } from "../game/journeyTransferUI";
 import { titleCheckpoint, titleHomecoming } from "../game/titleResume";
-import { saveChoiceFocus, saveChoicePresentation, saveJourneySummary } from "../game/saveChoice";
-import { SERIF } from "../game/palette";
+import { saveChoicePresentation } from "../game/saveChoice";
+import { showSaveChoicePanel } from "../game/ui/saveChoicePanel";
+import { showTitlePage } from "../game/ui/titlePage";
 import {
   addAmbientDrift,
   addBackdropDrift,
   addContainerWake,
   addLivingLight,
 } from "../game/livingScene";
-import { cornerTicks, UI_CSS, UI_HEX } from "../game/ui/uiTheme";
+import { UI_HEX } from "../game/ui/uiTheme";
 import {
   emptySave,
   SaveStore,
@@ -32,26 +33,16 @@ import {
 } from "../game/saveState";
 import openingBackdrop from "../../art/references/opening-typewriter-study-clean.png";
 
-const TITLE_TYPEWRITER = { x: 790, y: 740 } as const;
-const TITLE_PROMPT = { x: 760, y: 744 } as const;
-const TITLE_PLATE = { x: 760, y: 528, width: 790, height: 214 } as const;
-const TITLE_PORTAL = { x: 1510, y: 610 } as const;
+const TITLE_TYPEWRITER = { x: 546, y: 612 } as const;
+const TITLE_PORTAL = { x: 1440, y: 551 } as const;
 const TITLE_PORTAL_BLUE = 0x9fd7ff;
 
 export class TitleScene extends Phaser.Scene {
-  private prompt!: Phaser.GameObjects.Text;
-  private promptPlate?: Phaser.GameObjects.Graphics;
-  private promptPlateCorners?: Phaser.GameObjects.Graphics;
-  private promptPlateW = 0;
-  private promptPlateH = 0;
-  private promptTween?: Phaser.Tweens.Tween;
+  private cover?: ReturnType<typeof showTitlePage>;
   private store?: SaveStore;
   private storePromise?: Promise<SaveStore>;
   private backend?: SaveBackend;
-  private saveChoicePanel?: Phaser.GameObjects.Container;
-  private saveChoiceRows: Array<{ source: SaveSource; box: Phaser.GameObjects.Rectangle }> = [];
-  private saveChoiceMessage?: Phaser.GameObjects.Text;
-  private selectedSave: SaveSource | null = null;
+  private saveChoicePanel?: ReturnType<typeof showSaveChoicePanel>;
   private resolvingSave = false;
   private recoveryDialog?: RecoveryDialog;
   private recoveringSave = false;
@@ -76,16 +67,9 @@ export class TitleScene extends Phaser.Scene {
     this.store = undefined;
     this.storePromise = undefined;
     this.backend = undefined;
-    this.saveChoicePanel = undefined;
-    this.saveChoiceRows = [];
-    this.saveChoiceMessage = undefined;
-    this.selectedSave = null;
+    this.saveChoicePanel?.destroy(); this.saveChoicePanel = undefined;
     this.resolvingSave = false;
-    this.promptTween = undefined;
-    this.promptPlate = undefined;
-    this.promptPlateCorners = undefined;
-    this.promptPlateW = 0;
-    this.promptPlateH = 0;
+    this.cover?.destroy(); this.cover = undefined;
   }
 
   preload(): void {
@@ -95,6 +79,8 @@ export class TitleScene extends Phaser.Scene {
 
   create(): void {
     if (assetLoadBlocked(this)) return;
+    const opening = document.getElementById("arrival");
+    if (opening) opening.hidden = true;
     this.resetTitleRun();
     const { width, height } = this.scale;
 
@@ -106,7 +92,7 @@ export class TitleScene extends Phaser.Scene {
     addBackdropDrift(this, backdrop, { durationMs: 16500, driftX: -5, driftY: -4 });
 
     const shade = this.add.graphics().setDepth(-10);
-    shade.fillStyle(0x0b0a0f, 0.48);
+    shade.fillStyle(0x0b0a0f, 0.06);
     shade.fillRect(0, 0, width, height);
 
     addAmbientDrift(this, {
@@ -123,8 +109,7 @@ export class TitleScene extends Phaser.Scene {
       maxDurationMs: 15000,
     });
     addLivingLight(this, {
-      x: 790,
-      y: 740,
+      ...TITLE_TYPEWRITER,
       width: 240,
       height: 150,
       color: 0xf0ad58,
@@ -132,8 +117,7 @@ export class TitleScene extends Phaser.Scene {
       durationMs: 2200,
     });
     addLivingLight(this, {
-      x: 1510,
-      y: 610,
+      ...TITLE_PORTAL,
       width: 260,
       height: 360,
       color: 0x9fd7ff,
@@ -157,44 +141,22 @@ export class TitleScene extends Phaser.Scene {
     });
     this.startTitleSourceWakes();
 
-    const titleObjects = this.drawTitlePlate(TITLE_PLATE.x, TITLE_PLATE.y);
-    titleObjects.forEach((object, index) => {
-      this.stageTitleObject(object, 90 + index * 45, {
-        offsetY: index === 0 ? 8 : 12,
-      });
+    const dev = parseDevTarget(location.search);
+    this.cover = showTitlePage({
+      play: () => this.play(),
+      transfer: dev.unlock ? undefined : () => { void this.openTransfer(); },
     });
-
-    this.prompt = this.add
-      .text(TITLE_PROMPT.x, TITLE_PROMPT.y, "Enter · begin or continue", {
-        fontFamily: SERIF,
-        fontSize: "22px",
-        color: UI_CSS.ink,
-        fontStyle: "italic",
-      })
-      .setOrigin(0.5)
-      .setDepth(4);
-    this.promptPlate = this.drawPromptPlate(this.prompt);
-    this.promptPlateCorners = this.drawPromptPlateCorners(this.prompt);
-    this.stageTitleObject(this.promptPlate, 300, { offsetY: 6 });
-    this.stageTitleObject(this.promptPlateCorners, 315, { offsetY: 6 });
-    this.stageTitleObject(this.prompt, 335, { offsetY: 10, skipIfTyped: true });
-
-    this.time.delayedCall(650, () => {
-      this.startPromptIdleTween();
+    const token = this.run.token();
+    void this.loadStore().then(store => {
+      if (this.run.isCurrent(token) && !this.run.has("transition")) this.cover?.ready(store.get());
+    }, () => {
+      if (this.run.isCurrent(token)) this.cover?.message("Open your journey to review the saved copies.");
     });
-
-    // Kick off save loading immediately so the chamber transition doesn't
-    // wait on disk I/O. registry stores the backend so tests / future
-    // SupabaseBackend swap can override it from outside.
-    this.loadStore();
-    const dev = parseDevTarget(typeof location !== "undefined" ? location.search : "");
-    if (!dev.unlock) this.add.text(TITLE_PROMPT.x, TITLE_PROMPT.y + 78, "Move a journey · T", {
-      fontFamily: SERIF, fontSize: "21px", color: UI_CSS.brass,
-    }).setOrigin(0.5).setDepth(6).setInteractive({ useHandCursor: true }).on("pointerdown", () => { void this.openTransfer(); });
-
     this.input.keyboard?.on("keydown", this.onKeyDown, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.run.end();
+      this.cover?.destroy(); this.cover = undefined;
+      this.saveChoicePanel?.destroy(); this.saveChoicePanel = undefined;
       this.recoveryDialog?.destroy();
       this.recoveryDialog = undefined;
       this.recoveringSave = false;
@@ -262,250 +224,26 @@ export class TitleScene extends Phaser.Scene {
     });
   }
 
-  private drawTitlePlate(x: number, y: number): Phaser.GameObjects.GameObject[] {
-    const w = TITLE_PLATE.width;
-    const h = TITLE_PLATE.height;
-    const shadow = this.add.graphics().setDepth(1);
-    shadow.fillStyle(0x000000, 0.2);
-    shadow.fillEllipse(x, y + h * 0.47, w * 0.86, h * 0.26);
-
-    const plate = this.add.graphics().setDepth(2);
-    plate.fillStyle(UI_HEX.parchment, 0.93);
-    plate.fillRoundedRect(x - w / 2, y - h / 2, w, h, 12);
-    plate.lineStyle(3, UI_HEX.frame, 0.92);
-    plate.strokeRoundedRect(x - w / 2, y - h / 2, w, h, 12);
-    plate.lineStyle(1, UI_HEX.brass, 0.3);
-    plate.lineBetween(x - w / 2 + 34, y + 48, x + w / 2 - 34, y + 48);
-    plate.lineStyle(1, UI_HEX.frame, 0.12);
-    plate.lineBetween(x - w / 2 + 44, y - 66, x + w / 2 - 44, y - 66);
-    const corners = cornerTicks(this, w, h, { inset: 10, size: 18, width: 3 })
-      .setPosition(x, y)
-      .setDepth(3);
-
-    const titleTop = this.add
-      .text(x, y - 50, "The Portalwright's", {
-        fontFamily: SERIF,
-        fontSize: "56px",
-        color: UI_CSS.ink,
-        align: "center",
-      })
-      .setOrigin(0.5)
-      .setDepth(4);
-
-    const titleBottom = this.add
-      .text(x, y + 16, "Almanac", {
-        fontFamily: SERIF,
-        fontSize: "68px",
-        color: UI_CSS.ink,
-        align: "center",
-      })
-      .setOrigin(0.5)
-      .setDepth(4);
-
-    const subtitle = this.add
-      .text(x, y + 78, "a typing adventure", {
-        fontFamily: SERIF,
-        fontSize: "30px",
-        fontStyle: "italic",
-        color: UI_CSS.inkSoft,
-      })
-      .setOrigin(0.5)
-      .setDepth(4);
-
-    return [shadow, plate, corners, titleTop, titleBottom, subtitle];
-  }
-
-  private drawPromptPlate(prompt: Phaser.GameObjects.Text): Phaser.GameObjects.Graphics {
-    const w = this.promptPlateWidth(prompt);
-    const h = Math.max(42, prompt.height + 18);
-    this.promptPlateW = w;
-    this.promptPlateH = h;
-    const plate = this.add.graphics().setDepth(3);
-    plate.fillStyle(0x0d0b08, 0.26);
-    plate.fillEllipse(prompt.x, prompt.y + h * 0.34, w * 0.88, h * 0.44);
-    plate.fillStyle(UI_HEX.parchment, 0.88);
-    plate.fillRoundedRect(prompt.x - w / 2, prompt.y - h / 2, w, h, 6);
-    plate.lineStyle(2, UI_HEX.brass, 0.66);
-    plate.strokeRoundedRect(prompt.x - w / 2, prompt.y - h / 2, w, h, 6);
-    plate.lineStyle(1, UI_HEX.frame, 0.18);
-    plate.lineBetween(prompt.x - w / 2 + 18, prompt.y + h * 0.18, prompt.x + w / 2 - 18, prompt.y + h * 0.18);
-    return plate;
-  }
-
-  private drawPromptPlateCorners(
-    prompt: Phaser.GameObjects.Text,
-  ): Phaser.GameObjects.Graphics {
-    return cornerTicks(this, this.promptPlateW, this.promptPlateH, {
-      inset: 6,
-      size: 7,
-      width: 2,
-    })
-      .setPosition(prompt.x, prompt.y)
-      .setDepth(4);
-  }
-
-  private promptPlateWidth(prompt: Phaser.GameObjects.Text): number {
-    return Math.min(500, Math.max(300, prompt.width + 72));
-  }
-
-  private redrawPromptPlate(): void {
-    this.promptPlate?.destroy();
-    this.promptPlateCorners?.destroy();
-    this.promptPlate = this.drawPromptPlate(this.prompt);
-    this.promptPlateCorners = this.drawPromptPlateCorners(this.prompt);
-    this.playPromptCardWake();
-  }
-
-  private playPromptCardWake(): void {
-    if (this.promptPlateW <= 0 || this.promptPlateH <= 0) return;
-    const pulse = this.add
-      .graphics()
-      .setPosition(this.prompt.x, this.prompt.y)
-      .setDepth(5)
-      .setAlpha(0.72);
-    pulse.lineStyle(2, UI_HEX.brass, 0.5);
-    pulse.strokeRoundedRect(
-      -this.promptPlateW / 2 - 5,
-      -this.promptPlateH / 2 - 5,
-      this.promptPlateW + 10,
-      this.promptPlateH + 10,
-      9,
-    );
-    pulse.fillStyle(UI_HEX.brass, 0.12);
-    pulse.fillRect(-this.promptPlateW / 2, -this.promptPlateH / 2, this.promptPlateW, 3);
-    this.tweens.add({
-      targets: pulse,
-      alpha: 0,
-      scaleX: 1.06,
-      scaleY: 1.22,
-      duration: 430,
-      ease: "Sine.easeOut",
-      onComplete: () => pulse.destroy(),
-    });
-  }
-
-  private startPromptIdleTween(): void {
-    if (
-      this.run.has("typed") ||
-      this.run.has("transition") ||
-      this.promptTween ||
-      !this.prompt.scene
-    ) {
-      return;
-    }
-    this.promptTween = this.tweens.add({
-      targets: this.prompt,
-      alpha: { from: 1, to: 0.78 },
-      duration: 1400,
-      yoyo: true,
-      repeat: -1,
-      ease: "Sine.easeInOut",
-    });
-  }
-
-  private stageTitleObject(
-    object: Phaser.GameObjects.GameObject,
-    delayMs: number,
-    opts: { offsetY?: number; skipIfTyped?: boolean } = {},
-  ): void {
-    const item = object as Phaser.GameObjects.GameObject & {
-      alpha: number;
-      y: number;
-      setAlpha: (value: number) => unknown;
-      setY: (value: number) => unknown;
-    };
-    if (typeof item.y !== "number" || !item.setAlpha || !item.setY) return;
-
-    const baseY = item.y;
-    const finalAlpha = item.alpha;
-    item.setAlpha(0);
-    item.setY(baseY + (opts.offsetY ?? 10));
-    this.time.delayedCall(delayMs, () => {
-      if (opts.skipIfTyped && this.run.has("typed")) return;
-      if (!object.scene) return;
-      this.tweens.add({
-        targets: item,
-        alpha: finalAlpha,
-        y: baseY,
-        duration: 260,
-        ease: "Sine.easeOut",
-      });
-    });
-  }
-
-  private playTitleStartPulse(): void {
-    const titleX = TITLE_PLATE.x;
-    const titleY = TITLE_PLATE.y;
-
-    const titlePulse = this.add
-      .graphics()
-      .setPosition(titleX, titleY)
-      .setDepth(5)
-      .setAlpha(0.72);
-    titlePulse.lineStyle(4, UI_HEX.brass, 0.7);
-    titlePulse.strokeRoundedRect(
-      -TITLE_PLATE.width / 2 - 14,
-      -TITLE_PLATE.height / 2 - 12,
-      TITLE_PLATE.width + 28,
-      TITLE_PLATE.height + 24,
-      16,
-    );
-
-    this.tweens.add({
-      targets: titlePulse,
-      alpha: 0,
-      scaleX: 1.045,
-      scaleY: 1.16,
-      duration: 620,
-      ease: "Sine.easeOut",
-      onComplete: () => titlePulse.destroy(),
-    });
-
-    const promptW = this.promptPlateWidth(this.prompt);
-    const promptH = Math.max(42, this.prompt.height + 18);
-    const promptPulse = this.add
-      .graphics()
-      .setPosition(this.prompt.x, this.prompt.y)
-      .setDepth(5)
-      .setAlpha(0.82);
-    promptPulse.lineStyle(3, UI_HEX.ember, 0.65);
-    promptPulse.strokeRoundedRect(-promptW / 2, -promptH / 2, promptW, promptH, 10);
-
-    this.tweens.add({
-      targets: promptPulse,
-      alpha: 0,
-      scaleX: 1.08,
-      scaleY: 1.28,
-      duration: 430,
-      ease: "Sine.easeOut",
-      onComplete: () => promptPulse.destroy(),
-    });
+  private play(): void {
+    if (this.run.has("transition") || this.transferring || this.recoveryDialog || this.saveChoicePanel) return;
+    playClack();
+    this.cover?.pending();
+    void this.beginTransition();
   }
 
   private onKeyDown(event: KeyboardEvent): void {
-    if (event.ctrlKey || event.metaKey || event.altKey) return;
-    if (this.transferring) return;
-    if (this.saveChoicePanel) {
-      this.handleSaveChoiceKey(event);
-      return;
+    if (event.ctrlKey || event.metaKey || event.altKey || event.repeat ||
+        this.transferring || this.recoveryDialog || this.saveChoicePanel || this.run.has("transition")) return;
+    if (event.key.toLowerCase() === "t" && !parseDevTarget(location.search).unlock) {
+      event.preventDefault();
+      void this.openTransfer();
+    } else if (event.key.toLowerCase() === "h") {
+      event.preventDefault();
+      this.cover?.displayHelp();
+    } else if ((event.key === "Enter" || event.key === " ") && !(event.target instanceof HTMLButtonElement)) {
+      event.preventDefault();
+      this.play();
     }
-    if (event.key.toLowerCase() === "t" && !event.repeat && !parseDevTarget(typeof location !== "undefined" ? location.search : "").unlock) {
-      void this.openTransfer(); return;
-    }
-    if (event.key.length !== 1 && event.key !== "Enter" && event.key !== " ") {
-      return;
-    }
-    playClack();
-    if (this.run.once("typed")) {
-      this.promptTween?.stop();
-      this.tweens.killTweensOf(this.prompt);
-      this.prompt.setAlpha(1);
-      this.prompt.setPosition(TITLE_PROMPT.x, TITLE_PROMPT.y);
-      this.prompt.setText("the cartographer is waking up...");
-      this.redrawPromptPlate();
-      this.playTitleStartPulse();
-    }
-    void this.beginTransition();
   }
 
   private async openTransfer(): Promise<void> {
@@ -606,7 +344,6 @@ export class TitleScene extends Phaser.Scene {
   private showSaveRecovery(error: unknown, snapshot?: SaveRecoverySnapshot | null, storageUnavailable = false, message?: string): void {
     this.recoveryDialog?.destroy();
     this.recoveringSave = false;
-    this.promptTween?.stop();
     const token = this.run.token();
     const copy = saveRecoveryPresentation(error, snapshot, storageUnavailable);
     const actions = [{ label: "Try loading again · R", shortcut: "r", onSelect: () => {
@@ -614,8 +351,7 @@ export class TitleScene extends Phaser.Scene {
       this.recoveryDialog?.destroy(); this.recoveryDialog = undefined;
       this.storePromise = undefined;
       this.run.release("transition");
-      this.prompt.setText("Loading your saved journey…");
-      this.redrawPromptPlate();
+      this.cover?.message("Loading your saved journey…");
       void this.beginTransition();
     } }];
     if (snapshot) actions.push({ label: "Download a recovery copy · D", shortcut: "d", onSelect: () => {
@@ -690,89 +426,16 @@ export class TitleScene extends Phaser.Scene {
   }
 
   private showSaveChoice(conflict: SaveConflict, message?: string): void {
-    const copy = saveChoicePresentation(conflict);
     this.saveChoicePanel?.destroy();
-    this.selectedSave = null;
     this.resolvingSave = false;
-    this.saveChoiceRows = [];
-    const { width, height } = this.scale;
-    const panel = this.add.container(width / 2, height / 2).setDepth(2100);
-    this.saveChoicePanel = panel;
-    const shade = this.add.rectangle(0, 0, width, height, 0x080b12, 0.92);
-    const plate = this.add.rectangle(0, 0, 1360, 690, UI_HEX.panel, 1)
-      .setStrokeStyle(2, UI_HEX.brass, 0.9);
-    const title = this.add.text(0, -286, "Which journey would you like to continue?", {
-      fontFamily: SERIF, fontSize: "40px", color: UI_CSS.parchment, align: "center",
-    }).setOrigin(0.5);
-    const explanation = this.add.text(0, -222,
-      copy.explanation, {
-        fontFamily: SERIF, fontSize: "24px", color: UI_CSS.cream, align: "center",
-      }).setOrigin(0.5);
-    panel.add([shade, plate, title, explanation]);
-    for (const [index, source] of (["local", "cloud"] as const).entries()) {
-      const x = index === 0 ? -330 : 330;
-      const state = conflict[source];
-      const box = this.add.rectangle(x, -4, 600, 328, UI_HEX.panel, 1)
-        .setStrokeStyle(2, UI_HEX.brass, 0.35)
-        .setInteractive({ useHandCursor: true });
-      box.on("pointerover", () => {
-        if (!this.resolvingSave) this.focusSaveChoice(source);
-      });
-      box.on("pointerdown", () => {
-        if (this.resolvingSave) return;
-        this.focusSaveChoice(source);
-        void this.resolveSaveChoice(source);
-      });
-      const label = this.add.text(x, -126, copy.labels[source], {
-        fontFamily: SERIF, fontSize: "31px", color: UI_CSS.brass, align: "center",
-      }).setOrigin(0.5);
-      const summary = this.add.text(x, -38, saveJourneySummary(state), {
-        fontFamily: SERIF, fontSize: "25px", color: UI_CSS.cream, align: "center",
-        lineSpacing: 10, wordWrap: { width: 550 },
-      }).setOrigin(0.5);
-      const date = new Date(state.updatedAt).toLocaleString(undefined, {
-        dateStyle: "medium", timeStyle: "short",
-      });
-      const saved = this.add.text(x, 62, `${conflict.kind === "device" && source === "local" ? "Updated" : "Saved"} ${date}`, {
-        fontFamily: SERIF, fontSize: "21px", color: UI_CSS.cream, align: "center",
-      }).setOrigin(0.5);
-      const action = this.add.text(x, 122, copy.actions[source], {
-        fontFamily: SERIF, fontSize: "27px", color: UI_CSS.brass, align: "center",
-      }).setOrigin(0.5);
-      panel.add([box, label, summary, saved, action]);
-      this.saveChoiceRows.push({ source, box });
-    }
-    this.saveChoiceMessage = this.add.text(0, 234,
-      message ?? "L / C or arrow keys to choose · Enter to continue\nYou can also click a save above.", {
-        fontFamily: SERIF, fontSize: "24px", color: UI_CSS.cream, align: "center",
-        lineSpacing: 8, wordWrap: { width: 1190 },
-      }).setOrigin(0.5);
-    panel.add(this.saveChoiceMessage);
-  }
-
-  private focusSaveChoice(source: SaveSource): void {
-    this.selectedSave = source;
-    for (const row of this.saveChoiceRows) {
-      row.box.setStrokeStyle(row.source === source ? 4 : 2, UI_HEX.brass,
-        row.source === source ? 1 : 0.35);
-    }
-  }
-
-  private handleSaveChoiceKey(event: KeyboardEvent): void {
-    event.preventDefault();
-    if (event.repeat || this.resolvingSave) return;
-    const source = saveChoiceFocus(event.key, this.selectedSave);
-    if (source) this.focusSaveChoice(source);
-    if (event.key === "Enter" && this.selectedSave) {
-      void this.resolveSaveChoice(this.selectedSave);
-    }
+    this.saveChoicePanel = showSaveChoicePanel(conflict, source => { void this.resolveSaveChoice(source); }, message);
   }
 
   private async resolveSaveChoice(source: SaveSource): Promise<void> {
     if (this.resolvingSave || !this.backend?.resolveConflict) return;
     this.resolvingSave = true;
     const token = this.run.token();
-    this.saveChoiceMessage?.setText("Keeping both versions and opening your chosen journey…");
+    this.saveChoicePanel?.message("Keeping both versions and opening your chosen journey…", true);
     try {
       const state = await this.backend.resolveConflict(source);
       if (!this.run.isCurrent(token)) return;
@@ -781,8 +444,6 @@ export class TitleScene extends Phaser.Scene {
       setAudioLevel(state.audioLevel);
       this.saveChoicePanel?.destroy();
       this.saveChoicePanel = undefined;
-      this.saveChoiceRows = [];
-      this.saveChoiceMessage = undefined;
       this.resolvingSave = false;
       this.run.release("transition");
       void this.beginTransition();
@@ -793,7 +454,7 @@ export class TitleScene extends Phaser.Scene {
         this.showSaveChoice(refreshed, saveChoicePresentation(refreshed).retry);
       } else {
         this.resolvingSave = false;
-        this.saveChoiceMessage?.setText("The choice could not finish saving. Your versions are preserved.\nSelect a save to retry.");
+        this.saveChoicePanel?.message("Both versions are preserved. Select a save to retry.", false);
       }
     }
   }
@@ -816,6 +477,8 @@ export class TitleScene extends Phaser.Scene {
   }
 
   private playTitleDepartureWake(): void {
+    this.cover?.leave();
+    if (this.store?.get().reducedMotion || this.store?.get().reducedFlashes) return;
     const wash = this.add.graphics().setDepth(5).setAlpha(0);
     wash.fillStyle(0x0b0a0f, 0.2);
     wash.fillRect(0, 0, this.scale.width, this.scale.height);
@@ -856,7 +519,6 @@ export class TitleScene extends Phaser.Scene {
     }
 
     this.playTitleDepartureFlecks(TITLE_TYPEWRITER.x, TITLE_TYPEWRITER.y, portalX, portalY, 7, 0);
-    this.playTitleDepartureFlecks(this.prompt.x, this.prompt.y - 18, portalX, portalY, 6, 70);
   }
 
   private playTitleDepartureFlecks(

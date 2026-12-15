@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs";
 import ts from "typescript";
-import { emptySave, SaveStore, SaveConflictError, InvalidSaveError, UnsupportedSaveVersionError, type SaveBackend, type SaveConflict, type SaveState } from "../src/game/saveState";
+import { CHECKPOINT_REALMS, emptySave, SaveStore, SaveConflictError, InvalidSaveError, UnsupportedSaveVersionError, type SaveBackend, type SaveConflict, type SaveState } from "../src/game/saveState";
 import { applyDevUnlock, parseDevTarget } from "../src/game/devUnlock";
 import { SceneRunGuard } from "../src/game/sceneRunGuard";
-import { titleCheckpoint, titleHomecoming } from "../src/game/titleResume";
+import { titleAction, titleCheckpoint, titleHomecoming } from "../src/game/titleResume";
 import { resetSave } from "../src/game/resetSave";
 import { assert, assertEqual, suite } from "./_assert";
 
@@ -110,4 +110,25 @@ await suite("Title recovery: only an explicitly pending earned Homecoming resume
     assertEqual(JSON.stringify(f.durable), before, "loading a reunion never resets or rewrites the earned save");
     assertEqual(f.counts.save, 0, "Title routing is read-only");
   }
+});
+
+await suite("Begin, Continue and Visit the library name the actual saved destination before travel", () => {
+  const state = emptySave();
+  assertEqual(titleAction(state), { action: "Begin", detail: "" }, "a fresh profile starts with the story");
+  state.checkpoint = { scene: "OpeningScene", step: "identity", data: {} };
+  assertEqual(titleAction(state), { action: "Continue", detail: "The study" }, "opening progress is a real checkpoint");
+  state.typewriterAwakened = true;
+  for (const [scene, label] of [
+    ["WinterMountainScene", "Winter Mountain"], ["SunkenBellScene", "Sunken Bell"], ["ClockworkForgeScene", "Clockwork Forge"],
+    ["SkyIslandScene", "Sky Island"], ["HauntedWoodScene", "Haunted Wood"],
+  ] as const) {
+    state.checkpoint = { scene, step: "arrival", data: {} };
+    assert(titleAction(state).detail.startsWith(label), "checkpoint names " + label);
+    state.realms[CHECKPOINT_REALMS[scene]] = { cleared: true, choices: {} };
+    assert(titleAction(state).detail.startsWith("Portal library"), "stale completed checkpoint stays out of the title");
+  }
+  state.realms["great-battle"] = { cleared: true, choices: { homecomingStarted: "yes" } };
+  assertEqual(titleAction(state).detail, "Homecoming · 5 of 5 realms restored", "the reunion takes precedence");
+  state.realms["great-battle"].choices.homecomingCompleted = "yes";
+  assertEqual(titleAction(state).action, "Visit the library", "completed games stay playable");
 });

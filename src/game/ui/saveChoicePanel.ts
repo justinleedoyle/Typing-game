@@ -9,7 +9,7 @@ export function showSaveChoicePanel(conflict: SaveConflict, confirm: (choice: Sa
   dialog.className = "save-choice";
   dialog.dataset.recoveryDialog = "";
   const heading = document.createElement("h1");
-  heading.textContent = "Which journey would you like to continue?";
+  heading.textContent = "Which journey should continue?";
   dialog.setAttribute("aria-label", heading.textContent);
   heading.tabIndex = -1;
   heading.autofocus = true;
@@ -21,7 +21,7 @@ export function showSaveChoicePanel(conflict: SaveConflict, confirm: (choice: Sa
   confirmButton.textContent = "Continue";
   const status = document.createElement("p");
   status.setAttribute("role", "status");
-  status.textContent = error ?? "Choose a journey first. You can use the arrow keys, then Enter.";
+  status.textContent = error ?? "Tap a journey or use the arrow keys.";
   dialog.append(heading, explanation, cards, status, confirmButton);
   let selected: SaveSource | null = null, busy = false;
   const options = new Map<SaveSource, HTMLButtonElement>();
@@ -31,14 +31,20 @@ export function showSaveChoicePanel(conflict: SaveConflict, confirm: (choice: Sa
     for (const [id, card] of options) card.setAttribute("aria-pressed", String(id === selected));
     confirmButton.disabled = false;
     confirmButton.textContent = copy.actions[source];
-    status.textContent = "Press Enter or use the button below to confirm.";
-    confirmButton.scrollIntoView({ block: "nearest" });
+    status.textContent = "Confirm below or press Enter.";
+    options.get(source)?.scrollIntoView({ block: "nearest" });
   }
   for (const source of ["local", "cloud"] as const) {
     const card = document.createElement("button");
     const state = conflict[source];
     const time = new Date(state.updatedAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
-    card.textContent = [copy.labels[source], saveJourneySummary(state), time].join("\n");
+    const label = document.createElement("strong");
+    label.textContent = copy.labels[source];
+    const summary = document.createElement("span");
+    summary.textContent = saveJourneySummary(state, source === "local" ? conflict.cloud : conflict.local);
+    const stamp = document.createElement("time");
+    stamp.textContent = time;
+    card.append(label, summary, stamp);
     card.setAttribute("aria-pressed", "false");
     card.onclick = () => choose(source);
     options.set(source, card);

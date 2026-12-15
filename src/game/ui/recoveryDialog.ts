@@ -19,8 +19,6 @@ export function showRecoveryDialog(options: {
   detail?: string;
   content?: HTMLElement;
   actions: RecoveryDialogAction[];
-  /** Keep the safe action and its alternatives in view during a save comparison. */
-  journey?: boolean;
 }): RecoveryDialog {
   const previousFocus = document.activeElement;
   const overlay = document.createElement("div");
@@ -41,12 +39,11 @@ export function showRecoveryDialog(options: {
     border: "2px solid #c9a14a", borderRadius: "12px", background: "#1a1610",
     boxShadow: "0 18px 80px rgba(0,0,0,.45)", textAlign: "center",
   });
-  const body = options.journey ? document.createElement("div") : panel;
-  if (options.journey) {
-    panel.dataset.journeyDialog = "";
-    body.className = "journey-copy";
-    panel.append(body);
-  }
+  // Retry and cancel stay reachable even when the text needs to scroll.
+  const body = document.createElement("div");
+  panel.dataset.journeyDialog = "";
+  body.className = "journey-copy";
+  panel.append(body);
   const heading = document.createElement("h1");
   heading.textContent = options.title;
   Object.assign(heading.style, { margin: "0 0 24px", fontSize: "clamp(26px, 3vw, 42px)", fontWeight: "normal", lineHeight: "1.2" });
@@ -82,7 +79,7 @@ export function showRecoveryDialog(options: {
     controls.append(button);
     return button;
   });
-  if (options.journey) controls.className = "journey-buttons";
+  controls.className = "journey-buttons";
   panel.append(controls);
   const links = Array.from(panel.querySelectorAll<HTMLAnchorElement>("a[href]"));
   const linkAttributes = links.map(link => ({ link, tabIndex: link.getAttribute("tabindex"), disabled: link.getAttribute("aria-disabled") }));
@@ -112,7 +109,7 @@ export function showRecoveryDialog(options: {
       focusable[next]?.focus();
       return;
     }
-    if (options.journey && !busy && ["ArrowDown", "ArrowUp", "PageDown", "PageUp", "Home", "End"].includes(event.key)) {
+    if (!busy && ["ArrowDown", "ArrowUp", "PageDown", "PageUp", "Home", "End"].includes(event.key)) {
       event.preventDefault();
       const reader = body.scrollHeight > body.clientHeight ? body : panel;
       const distance = event.key.startsWith("Page") ? reader.clientHeight * 0.85 : 44;

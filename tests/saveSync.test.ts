@@ -1333,3 +1333,68 @@ await suite("saveSync: a failed cloud read cannot offer a guest upload", async (
   assertEqual(await synced.guestForEmptyAccount(), null, "no preview when account is unreachable");
   assertEqual(cloud.writes.length, 0, "guest remains local");
 });
+
+await suite("saveSync: a newer clock cannot undo an encounter inside the same chapter", async () => {
+  type Point = NonNullable<SaveState["checkpoint"]>;
+  const cases: [Point["scene"], [string, Point["data"]][]][] = [
+    ["OpeningScene", [["identity", {}], ["name", {}], ["typewriter", {}], ["departure", {}]]],
+    ["WinterMountainScene", [["trail", { index: 0 }], ["trail", { index: 2 }], ["heldur", { index: 0, intro: true }],
+      ["heldur", { index: 0 }], ["heldur-answer", { index: 0 }], ["heldur", { index: 1 }], ["heldur-awake", {}],
+      ["wave", { index: 0 }], ["fox", {}], ["fox", { foxApproach: "light" }], ["fox-answer", {}],
+      ["wave", { index: 1 }], ["fork1", {}], ["return-prep", { index: 0 }], ["wave", { index: 2 }], ["boss", {}],
+      ["true-name", { index: 0 }], ["true-name", { index: 0, reading: true }], ["return-trail", { index: 0 }]]],
+    ["SunkenBellScene", [["choir", { index: 0 }], ["choir-cleared", { index: 0 }], ["choir", { index: 1 }],
+      ["chant", { index: 0 }], ["chant", { index: 1, reading: true }], ["chant", { index: 1, reading: false }],
+      ["warden", {}], ["warden3", {}], ["warden-defeated", {}]]],
+    ["ClockworkForgeScene", [["catwalk", { index: 1 }], ["catwalk-answer", { index: 1 }], ["catwalk", { index: 2 }],
+      ["boss1", { index: 2 }], ["boss2", { index: 0 }], ["boss3", { index: 1 }], ["true-name", { index: 0 }],
+      ["true-name", { index: 0, reading: true }], ["true-name", { index: 1 }]]],
+    ["SkyIslandScene", [["lighter", { stage: 1 }], ["lighter", { stage: 2 }],
+      ["temple", { index: 2 }], ["temple-cleared", { index: 2 }], ["etta", {}],
+      ...["intro", "lift", "carried", "place", "shelved"].map((stage): [string, Point["data"]] => ["etta-book", { stage }]),
+      ["temple", { index: 3 }], ["temple-cleared", { index: 3 }], ["temple", { index: 4 }],
+      ["boss", { phase: 1 }], ["boss", { phase: 1, reading: true }], ["boss", { phase: 2 }], ["boss", { phase: 3 }],
+      ["answer-kindly", {}], ["answer-kindly", { typing: true }], ["answer-kindly", { reading: true }]]],
+    ["HauntedWoodScene", [["ward", { index: 1 }], ["ward", { index: 1, response: true }], ["ward", { index: 2 }],
+      ["offering", { index: 0 }], ["offering", { index: 0, begun: true }], ["final1", { index: 5 }],
+      ["final2", { index: 0 }], ["final2", { index: 4 }], ["sealed", {}], ["cat-gate", {}]]],
+  ];
+  for (const [scene, steps] of cases) {
+    for (let i = 1; i < steps.length; i++) {
+      const point = ([step, data]: [string, Point["data"]], time: number): SaveState => ({
+        ...state("Wren", time), typewriterAwakened: scene !== "OpeningScene", checkpoint: { scene, step, data },
+      });
+      const older = point(steps[i]!, 100), stale = point(steps[i - 1]!, 400);
+      stale.audioLevel = "quiet";
+      const { account, synced, cloud } = fixture();
+      await account.save(stale); cloud.rows.set("account-a", older);
+      const context = scene + " " + steps[i - 1]![0] + " to " + steps[i]![0];
+      assert(await rejects(synced.load(), SaveConflictError), "choice protects " + context);
+      assertEqual([await account.load(), cloud.rows.get("account-a"), cloud.writes], [stale, older, []], "preserve both at " + context);
+      const forward = fixture();
+      older.updatedAt = 500;
+      await forward.account.save(stale); forward.cloud.rows.set("account-a", older);
+      assertEqual(await forward.synced.load(), older, "forward movement needs no review at " + context);
+    }
+  }
+});
+
+await suite("saveSync: incomparable checkpoints stay separate, preferences at the same checkpoint still sync", async () => {
+  type Point = NonNullable<SaveState["checkpoint"]>;
+  const pairs: [Point["scene"], string, Point["data"], string, Point["data"]][] = [
+    ["WinterMountainScene", "fox", { foxApproach: "space" }, "fox", { foxApproach: "light" }],
+    ["SkyIslandScene", "etta", { skipped: true }, "etta-book", { stage: "carried" }],
+    ["OpeningScene", "typewriter", {}, "unrecognized", {}],
+  ];
+  for (const [scene, first, earlier, second, later] of pairs) {
+    const base: SaveState = { ...state("Wren", 100), typewriterAwakened: scene !== "OpeningScene", checkpoint: { scene, step: first, data: earlier } };
+    const changed: SaveState = { ...base, updatedAt: 400, audioLevel: "quiet" };
+    const { account, synced, cloud } = fixture();
+    await account.save(base); cloud.rows.set("account-a", { ...changed, checkpoint: { scene, step: second, data: later } });
+    assert(await rejects(synced.load(), SaveConflictError), "no automatic decision for " + scene);
+    assertEqual(cloud.writes, [], "no overwrite for " + scene);
+    const same = fixture();
+    await same.account.save(base); same.cloud.rows.set("account-a", changed);
+    assertEqual(await same.synced.load(), changed, "a preference change on its own is safe");
+  }
+});

@@ -102,7 +102,10 @@ class ChapterPauseMenu extends Phaser.Scene {
   }
   playReadout() {
     return {
-      caption: this.message.text, task: this.saveHint.text,
+      caption: this.message.text.replace(" · Esc resume", "")
+        .replace("Press T or click here", "Tap T")
+        .replace("press Esc to keep playing", "tap Resume to keep playing"),
+      task: this.saveHint.text,
       selected: this.rows[this.selected]?.text.replace(/^›\s*/, ""),
       arrows: "menu" as const, back: "Resume", large: this.config.store.get().textScale === "large",
     };

@@ -68,10 +68,12 @@ function comparison(preview: SaveImportPreview): HTMLElement | undefined {
   if (typeof document === "undefined") return undefined;
   const row = document.createElement("div");
   row.className = "journey-comparison";
-  for (const [label, state] of [["Saved here", preview.current], ["From the journey file", preview.incoming]] as const) {
+  for (const [label, state, other] of [
+    ["Saved here", preview.current, preview.incoming], ["From the journey file", preview.incoming, preview.current],
+  ] as const) {
     const card = document.createElement("section");
     const heading = document.createElement("h2"); heading.textContent = label;
-    const summary = document.createElement("p"); summary.textContent = state ? saveJourneySummary(state) : "No saved journey yet";
+    const summary = document.createElement("p"); summary.textContent = state ? saveJourneySummary(state, other) : "No saved journey yet";
     card.append(heading, summary);
     if (state && Number.isFinite(new Date(state.updatedAt).getTime())) {
       const saved = document.createElement("time");
@@ -106,7 +108,7 @@ export function showJourneyTransfer(options: {
   const clearDownload = () => { download?.dispose(); download = undefined; };
   const destroy = () => { destroyed = true; generation++; picker.abort(); clearDownload(); dialog?.destroy(); dialog = undefined; };
   const close = () => { if (busy || destroyed) return; destroy(); options.onClose(); };
-  const render = (model: Parameters<typeof showRecoveryDialog>[0]) => { dialog?.destroy(); dialog = show({ ...model, journey: true }); };
+  const render = (model: Parameters<typeof showRecoveryDialog>[0]) => { dialog?.destroy(); dialog = show(model); };
   const perform = async <T>(phase: "read" | "export" | "commit", work: () => Promise<T>, success: (result: T) => void) => {
     if (busy || destroyed) return;
     busy = true; const token = ++generation; dialog?.setBusy(true);

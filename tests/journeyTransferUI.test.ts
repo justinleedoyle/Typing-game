@@ -272,7 +272,7 @@ await suite("Journey dialogs: reading a comparison keeps the safe action visible
   const f = downloadDOM(); let dialog: ReturnType<typeof showRecoveryDialog> | undefined;
   let selected = 0;
   try {
-    dialog = showRecoveryDialog({ journey: true, title: "Compare your journeys", message: "Review both copies.",
+    dialog = showRecoveryDialog({ title: "Compare your journeys", message: "Review both copies.",
       actions: [{ label: "Cancel", onSelect() {} }, { label: "Import", onSelect() { selected++; } }] });
     const panel = f.document.body.children[0].children[0];
     const reader = Object.assign(panel.children[0], { scrollHeight: 540, clientHeight: 100, scrollTop: 0 });

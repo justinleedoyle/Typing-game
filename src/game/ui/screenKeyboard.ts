@@ -74,8 +74,8 @@ function makeReadout(toggle: HTMLButtonElement) {
     const turn = caption.textContent !== copyText;
     showText(speaker, display.speaker);
     showText(caption, copyText);
-    showText(task, touchInstructions(display.task ?? ""));
-    const copyKey = [scene, display.speaker, copyText, display.task, display.large].join("|");
+    showText(task, touchInstructions(display.task ?? "", Boolean(display.reading)));
+    const copyKey = [scene, display.speaker, copyText, display.task, display.reading, display.large].join("|");
     if (lastCopy !== copyKey) {
       if (turn || !copyText) copy.scrollTop = 0;
       lastCopy = copyKey;
@@ -210,6 +210,8 @@ export function installScreenKeyboard(game: Phaser.Game) {
           key.setAttribute("aria-pressed", String(held));
         }
         showText(key, label);
+        const accessible = name === "Escape" || name === "Enter" ? label : name.replace("Arrow", "Arrow ");
+        if (key.getAttribute("aria-label") !== accessible) key.setAttribute("aria-label", accessible);
       });
     });
   }
@@ -254,8 +256,12 @@ export function installScreenKeyboard(game: Phaser.Game) {
   });
 
   let useKeys = screenKeysChosen(), suggested = suggestScreenKeys();
-  const observer = new ResizeObserver(() => {
-    if (game.scale?.canvas && area.clientWidth && area.clientHeight) game.scale.refresh();
+  const observer = new ResizeObserver(([entry]) => {
+    if (!game.scale?.canvas || !entry) return;
+    const { width, height } = entry.contentRect;
+    // Phaser FIT sizes the painting before it remeasures the parent.
+    // Supply the new slot first, including fractional sizes in split view.
+    if (width > 0 && height > 0) game.scale.setParentSize(width, height);
   });
   const modal = () => Boolean(document.querySelector("[data-recovery-dialog]"));
   const draw = () => {

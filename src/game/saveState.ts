@@ -1,6 +1,7 @@
 // Validated player progress, durable local autosaves and optional account-scoped
 // cloud sync. Scene code only mutates SaveStore; storage and network failures
 // never turn an existing save into a new, empty profile.
+import { compareCheckpoints } from "./checkpointProgress";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 export interface RealmProgress {
@@ -797,7 +798,11 @@ function retainsProgress(candidate: SaveState, previous: SaveState): boolean {
   // A preference change on an older device can have the newest clock. Do
   // not drop an unfinished marker without evidence of chapter progress.
   const chapter = previous.checkpoint?.scene;
-  if (chapter && candidate.checkpoint?.scene !== chapter) {
+  if (previous.checkpoint && candidate.checkpoint && candidate.checkpoint.scene === chapter) {
+    const order = compareCheckpoints(candidate.checkpoint, previous.checkpoint);
+    if ((order === null && stableJson(candidate.checkpoint) !== stableJson(previous.checkpoint)) ||
+      (order !== null && order < 0)) return false;
+  } else if (chapter) {
     if (chapter === "OpeningScene") {
       if (!candidate.typewriterAwakened) return false;
     } else {

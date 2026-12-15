@@ -15,9 +15,11 @@ export const NUMBER_ROWS = [
 
 /** Captions are shared with the hardware game. These are the equivalent
  * gestures for the one-letter Shift key and the locking Caps key. */
-export function touchInstructions(text: string): string {
+export function touchInstructions(text: string, reading = false): string {
   return text
     .replace(/\bBackspace\b/g, "⌫")
+    .replace(/ Press Enter or Space to continue\.$/, reading ? "" : " Tap Enter to continue.")
+    .replace(/Press Enter or Space to continue\b/g, reading ? "Tap Continue" : "Tap Enter to continue")
     .replace("Hold Shift for capitals.", "Tap ⇪ for capitals and again for lowercase.")
     .replace(/hold Shift on the first letter/gi, m => (m.startsWith("H") ? "Tap" : "tap") + " ⇧ before the first letter")
     .replace("hold Shift for CAPITALS; release it for lowercase", "tap ⇪ for CAPITALS, then tap it again for lowercase")

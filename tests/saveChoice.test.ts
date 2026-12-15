@@ -47,3 +47,45 @@ await suite("save choice: journey summaries distinguish chapter checkpoints and 
   assert(summary.includes("Final battle complete"), "completed ending is distinguished");
   assert(summary.includes("Example player"), "profile identity is visible before the decision");
 });
+
+await suite("save choice: similar journeys show their real differences without predicting a later choice", () => {
+  const a = emptySave(), b = emptySave();
+  a.updatedAt = b.updatedAt = 123;
+  a.wrenGender = "girl"; b.wrenGender = "boy";
+  a.satchel.push("ice"); b.satchel.push("bell", "flute");
+  a.typewriterAwakened = b.typewriterAwakened = true;
+  a.realms["winter-mountain"] = { cleared: false, choices: { returnRoute: "crossing" } };
+  b.realms["winter-mountain"] = { cleared: false, choices: { returnRoute: "bank" } };
+  const first = saveJourneySummary(a, b), second = saveJourneySummary(b, a);
+  assert(first.includes("Magnus") && first.includes("1 keepsake") && !first.includes("1 keepsakes"), "Magnus and singular keep");
+  assert(second.includes("Saga") && second.includes("2 keepsakes"), "Saga and plural keepsakes");
+  assert(first.includes("Chose the crossing") && second.includes("Chose the bank"), "the chosen path may not be finished");
+  a.realms["haunted-wood"] = { cleared: true, choices: { fork2: "force" } };
+  b.realms["haunted-wood"] = { cleared: true, choices: { fork2: "bargain" } };
+  assert(saveJourneySummary(a, b).includes("Lit the grove") && saveJourneySummary(b, a).includes("Bargained"), "most recent differing decision first");
+  for (const unplayed of ["none", "constructor", "__proto__"]) {
+    b.realms["haunted-wood"].choices.fork2 = unplayed;
+    assert(!saveJourneySummary(a, b).includes("grove"), "no future outcome for an unrecognized or unplayed choice");
+  }
+  a.realms["great-battle"] = { cleared: true, choices: { homecomingStarted: "yes" } };
+  assert(saveJourneySummary(a).includes("Homecoming"), "a family reunion is still waiting");
+  a.realms["great-battle"].choices.homecomingCompleted = "yes";
+  assert(saveJourneySummary(a).includes("Final battle complete"), "a finished reunion won't replay");
+});
+
+await suite("save choice: a later clock and a later part of the story are different", () => {
+  const a = emptySave(), b = emptySave();
+  a.typewriterAwakened = b.typewriterAwakened = true;
+  a.updatedAt = 80; b.updatedAt = 10;
+  a.checkpoint = { scene: "WinterMountainScene", step: "trail", data: { index: 0 } };
+  b.checkpoint = { scene: "WinterMountainScene", step: "trail", data: { index: 2 } };
+  assert(saveJourneySummary(a, b).includes("Earlier in this chapter"), "volume change does not mean later");
+  assert(saveJourneySummary(b, a).includes("Further along in this chapter"), "the older clock can have more progress");
+  assert(!saveJourneySummary(a, a).includes("Earlier"), "same position has no ranking");
+  a.checkpoint = { scene: "WinterMountainScene", step: "fox", data: { foxApproach: "space" } };
+  b.checkpoint = { scene: "WinterMountainScene", step: "fox", data: { foxApproach: "light" } };
+  assert(saveJourneySummary(a, b).includes("space") && saveJourneySummary(b, a).includes("light"), "unresolved fox approaches stay separate");
+  a.checkpoint = { scene: "SkyIslandScene", step: "etta", data: { skipped: true } };
+  b.checkpoint = { scene: "SkyIslandScene", step: "etta-book", data: { stage: "intro" } };
+  assert(saveJourneySummary(a, b).includes("Passed by Etta") && saveJourneySummary(b, a).includes("Helping Etta"), "the optional handoff is identified");
+});

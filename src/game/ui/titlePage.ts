@@ -54,7 +54,7 @@ function guide(close: () => void): RecoveryDialog {
     ["Choose a path", "Type one of the words in the painting, including its spaces and marks. Watch the letters change as you type."],
     ["Read at your pace", "Use Continue or press Enter or Space. R repeats a line when shown."],
     ["Use the keys", "⇧ makes one capital. ⇪ keeps capitals on until you tap it again. ␣ means Space."],
-    ["Change your mind", "Backspace undoes a letter. Esc releases a word, then opens pause or takes you back."],
+    ["Change your mind", "⌫ or Backspace undoes a letter. Release or Esc lets you choose another word. Pause or Esc opens the menu."],
     ["Keep your place", "Your browser remembers checkpoints. Use Save & return before leaving. Move a journey carries a copy to a different browser or site."],
   ]) {
     const row = part("p", "guide-line");
@@ -74,11 +74,6 @@ function guide(close: () => void): RecoveryDialog {
     title: "How to play", message: "Your words make things happen. Try one here without changing your journey.",
     content, actions: [{ label: "Back to the title · Esc", shortcut: "Escape", onSelect: close }],
   });
-  const panel = content.closest("section");
-  if (panel) {
-    panel.classList.add("guide-panel");
-    panel.scrollTop = 0;
-  }
   return { ...dialog, destroy() { window.removeEventListener("keydown", listen, true); dialog.destroy(); } };
 }
 

@@ -104,7 +104,10 @@ export class SettingsScene extends Phaser.Scene {
   playReadout(): PlayReadout {
     const s = this.store.get();
     const display: PlayReadout = {
-      caption: this.narrator.text, words: this.typingInput.visibleWords(),
+      caption: this.narrator.text
+        .replace("Esc cancels typing, then goes back.", "Release clears a word. Back closes settings.")
+        .replace("Type back or press Esc to retry.", "Use Back to retry."),
+      words: this.typingInput.visibleWords(),
       task: this.mode === "renaming" ? "Type a name, then Enter to save." : this.mode === "normal"
         ? `${difficultyLabel(s.difficulty)} · ${s.audioLevel} sound · ${s.textScale} text\nMotion ${s.reducedMotion ? "reduced" : "full"} · Flashes ${s.reducedFlashes ? "reduced" : "full"} · ${s.profileName}`
         : "Confirm reset or cancel to keep playing.",

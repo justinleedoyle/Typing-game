@@ -93,3 +93,11 @@ await suite("The mist conceals newly attached targets through danger and dim cha
   target.setHidden(false, 0);
   assertEqual(container.alpha, 0.12, "showing the word respects a competing claim");
 });
+
+await suite("Touch prompts only name the Continue key when that label is visible", () => {
+  const prompt = "Path crossed. Press Enter or Space to continue.";
+  assertEqual(touchInstructions(prompt, true), "Path crossed.", "one Continue affordance when reading");
+  assertEqual(touchInstructions(prompt), "Path crossed. Tap Enter to continue.", "ordinary Enter label when not reading");
+  assertEqual(touchInstructions("Press Enter or Space to continue through the forge.", true),
+    "Tap Continue through the forge.", "keeps the destination");
+});

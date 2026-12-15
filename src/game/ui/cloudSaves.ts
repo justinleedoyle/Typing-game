@@ -31,7 +31,7 @@ export function showCloudSaves(options: CloudOptions): { destroy(): void } {
   const show = (title: string, message: string, actions: RecoveryDialogAction[], detail?: string) => {
     if (closed) return;
     dialog?.destroy();
-    dialog = showRecoveryDialog({ title, message, detail, actions, journey: true });
+    dialog = showRecoveryDialog({ title, message, detail, actions });
   };
   const fail = (reason: string) => {
     changed = !!options.backend;

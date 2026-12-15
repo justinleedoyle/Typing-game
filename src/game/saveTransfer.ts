@@ -1,9 +1,5 @@
 import { CURRENT_SCHEMA_VERSION, InvalidSaveError, UnsupportedSaveVersionError, migrate, type SaveState } from "./saveState";
-import { OPENING_STEPS, WINTER_STEPS } from "./chapterFlow";
-import { BELL_STEPS } from "./bellCheckpoint";
-import { FORGE_STEPS } from "./forgeCheckpoint";
-import { SKY_STEPS } from "./skyCheckpoint";
-import { WOOD_STEPS } from "./woodCheckpoint";
+import { CHECKPOINT_STEPS } from "./checkpointProgress";
 import { SessionStats } from "./sessionStats";
 import { BreathMeter } from "./breathMeter";
 import { resolveCombatLoadout } from "./relicEffects";
@@ -17,14 +13,6 @@ const STATE_FIELDS = [
   "checkpoint", "textScale", "reducedMotion", "reducedFlashes", "updatedAt",
 ] as const;
 const damagedMessage = "This journey file could not be read. Export a new copy from the game. Your current journey has not changed.";
-const CHECKPOINT_STEPS: Record<NonNullable<SaveState["checkpoint"]>["scene"], readonly string[]> = {
-  OpeningScene: OPENING_STEPS,
-  WinterMountainScene: WINTER_STEPS,
-  SunkenBellScene: BELL_STEPS,
-  ClockworkForgeScene: FORGE_STEPS,
-  SkyIslandScene: SKY_STEPS,
-  HauntedWoodScene: WOOD_STEPS,
-};
 // Current stable content bounds. Winter/Sky cursor helpers cap at length - 1;
 // Bell/Forge/Wood also save an inclusive completed-chain boundary. These are
 // file-format validation limits, never changed gameplay counters or timers.

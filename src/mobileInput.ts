@@ -13,6 +13,20 @@ export const NUMBER_ROWS = [
   ["Caps", "Alt", ",", ".", "?", "!", "-", ";", ":", "ABC"],
 ] as const;
 
+/** Clicks produced by a real touch or mouse already sounded on pointerdown.
+ * Switches, focused keys and explicit button activations may send only a
+ * zero-detail click. A touch on a previous word cannot consume that click. */
+export function standaloneKeyActivation(event: {
+  detail: number; pointerType?: string; isTrusted: boolean; timeStamp: number;
+  clientX: number; clientY: number; sourceCapabilities?: { firesTouchEvents?: boolean } | null;
+}, pointerAt?: number): boolean {
+  if (event.detail || event.pointerType || event.sourceCapabilities?.firesTouchEvents) return false;
+  // Some WebKit touch clicks carry no detail or pointer type. Match their
+  // coordinates to a recent press. Switch activations have no pointer location.
+  const followsPress = pointerAt !== undefined && event.timeStamp >= pointerAt && event.timeStamp - pointerAt < 1500;
+  return !(event.isTrusted && followsPress && (event.clientX !== 0 || event.clientY !== 0));
+}
+
 /** Captions are shared with the hardware game. These are the equivalent
  * gestures for the one-letter Shift key and the locking Caps key. */
 export function touchInstructions(text: string, reading = false): string {

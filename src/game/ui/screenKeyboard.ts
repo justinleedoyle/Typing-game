@@ -1,5 +1,5 @@
 import type Phaser from "phaser";
-import { touchInstructions, chooseScreenKeys, LETTER_ROWS, NUMBER_ROWS, screenKeysChosen, sendStroke, suggestScreenKeys, TypewriterKeys } from "../../mobileInput";
+import { touchInstructions, chooseScreenKeys, LETTER_ROWS, NUMBER_ROWS, screenKeysChosen, sendStroke, standaloneKeyActivation, suggestScreenKeys, TypewriterKeys } from "../../mobileInput";
 import type { PlayReadout, ReadableScene } from "./playReadout";
 import { WOOD_DIRECTION_PUNCTUATION } from "../wordBank";
 import type { VisibleWord } from "../typingInput";
@@ -271,8 +271,7 @@ export function installScreenKeyboard(game: Phaser.Game) {
     if (!key) return;
     const down = tapped.get(key);
     tapped.delete(key);
-    if (down !== undefined && event.timeStamp - down < 1500) return;
-    if (!event.detail && !(event as PointerEvent).pointerType) press(key);
+    if (standaloneKeyActivation(event, down)) press(key);
   });
 
   let useKeys = screenKeysChosen(), suggested = suggestScreenKeys();

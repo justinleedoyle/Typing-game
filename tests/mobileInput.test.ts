@@ -1,4 +1,4 @@
-import { touchInstructions, LETTER_ROWS, NUMBER_ROWS, TypewriterKeys, sendStroke, spellLetter } from "../src/mobileInput";
+import { touchInstructions, LETTER_ROWS, NUMBER_ROWS, TypewriterKeys, sendStroke, spellLetter, standaloneKeyActivation } from "../src/mobileInput";
 import { TypingInputController, type WordTarget } from "../src/game/typingInput";
 import { TextWordTarget } from "../src/game/wordTarget";
 import { assert, assertEqual, suite } from "./_assert";
@@ -130,4 +130,17 @@ await suite("Newly playable words start readable while deliberate delays and the
   target.hidden = true;
   target.playEntryWake();
   assertEqual(target.visibleWord(), null, "hidden targets never appear during entry");
+});
+
+await suite("Switch input: a tap in the last word cannot remove letters from a new button activation", () => {
+  const base = { timeStamp: 1280, isTrusted: true, clientX: 0, clientY: 0, detail: 0 };
+  const touched = new Map([..."story"].map(c => [c, 100]));
+  const press = (word: string, event: typeof base) => [...word].filter(c => standaloneKeyActivation(event, touched.get(c))).join("");
+  assertEqual(press("holdfast", base), "holdfast", "switch activations retain o, s and t from the previous word");
+  assertEqual(press("holdfast", { ...base, isTrusted: false }), "holdfast", "direct button activation also works after touch");
+  assertEqual(press("bell", base), "bell", "adjacent repeated letters remain independent");
+  assert(!standaloneKeyActivation({ ...base, detail: 1 }), "a mouse has already played on press");
+  assert(!standaloneKeyActivation({ ...base, pointerType: "touch" }, 1275), "touch clicks cannot double type");
+  assert(!standaloneKeyActivation({ ...base, clientX: 105, clientY: 275 }, 1160), "a zero-detail compatibility click with coordinates cannot double type");
+  assert(!standaloneKeyActivation({ ...base, sourceCapabilities: { firesTouchEvents: true } }), "touch provenance wins even if a key was relabeled");
 });

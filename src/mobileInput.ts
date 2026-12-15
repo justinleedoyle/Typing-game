@@ -29,23 +29,20 @@ export function standaloneKeyActivation(event: {
 
 /** Captions are shared with the hardware game. These are the equivalent
  * gestures for the one-letter Shift key and the locking Caps key. */
-export function touchInstructions(text: string, reading = false, capsOn = false): string {
-  if (text === "Type TURN in capitals to command the golem.") {
-    return capsOn ? "Type TURN to command the golem." : "Tap ⇪, then type TURN to command the golem.";
-  }
+export function touchInstructions(text: string, reading = false): string {
   return text
     .replace(/\bBackspace\b/g, "⌫")
     .replace(/ Press Enter or Space to continue\.$/, reading ? "" : " Tap Enter to continue.")
     .replace(/Press Enter or Space to continue\b/g, reading ? "Tap Continue" : "Tap Enter to continue")
     .replace("Help the huntress · Type the visible phrase; Enter / Space continues each response.", "Type the phrase to help the huntress.")
-    .replace("Hold Shift for capitals.", "Tap ⇪ for capitals and again for lowercase.")
+    .replace("Hold Shift for capitals.", "Start in lowercase. Finish in capitals.")
     .replace(/hold Shift on the first letter/gi, m => (m.startsWith("H") ? "Tap" : "tap") + " ⇧ before the first letter")
     .replace("hold Shift for CAPITALS; release it for lowercase", "tap ⇪ for CAPITALS, then tap it again for lowercase")
-    .replace("Hold Shift through uppercase OPEN.", "Tap ⇪, then type OPEN.")
-    .replace("Hold Shift through TURN", "Tap ⇪, then type TURN")
-    .replace("Hold Shift through each all-caps command.", "Use ⇪ for capitals. Tap again for lowercase.")
+    .replace("Hold Shift through uppercase OPEN.", "Type OPEN in capitals.")
+    .replace("Hold Shift through each all-caps command.", "Type each command in capitals.")
     .replace("hold Shift through the capitals", "tap ⇪ when the capitals begin")
-    .replace("Use Shift for CAPITAL order fragments.", "Tap ⇪ for capitals and again for lowercase.")
+    .replace("Use Shift for CAPITAL order fragments.", "Start in lowercase. Finish in capitals.")
+    .replace(/then hold Shift for "([A-Z]+)"/g, 'then "$1" in capitals')
     .replace("; Shift is free required typing here.", ". Use ⇧ for one capital or ⇪ for several.")
     .replace(/hold Shift/gi, m => m.startsWith("H") ? "Tap ⇪" : "tap ⇪");
 }
@@ -67,14 +64,21 @@ export class TypewriterKeys {
   alt = false;
   numbers = false;
 
-  /** Caps stays locked between commands. Describe it only when it would
-   * produce the wrong case for every available letter, never for a space,
-   * masked word or an ambiguous choice that allows either case. */
+  /** Suggest one key only if every visible target needs the same change.
+   * Shift reverses Caps for one letter, so check the actual key legends. */
   caseCue(words: readonly { matchCase?: boolean; remaining: string; relic?: boolean }[]): string {
     const actions = words.filter(w => !w.relic);
     if (!actions.some(w => w.matchCase)) return "";
-    if (this.caps && !this.shift && actions.every(w => w.matchCase && /^[a-z]/.test(w.remaining))) {
-      return "Match case · ⇪ off";
+    if (actions.some(w => !w.matchCase || !/^[A-Za-z]/.test(w.remaining))) return "Match case";
+    if (this.numbers) return "Tap ABC for letters";
+    const upper = this.caps !== this.shift;
+    if (upper && actions.every(w => /^[a-z]/.test(w.remaining))) {
+      return this.shift ? "Tap ⇧ for lowercase" : "Tap ⇪ for lowercase";
+    }
+    if (!upper && actions.every(w => /^[A-Z]/.test(w.remaining))) {
+      if (this.shift) return "Tap ⇧ for capitals";
+      return actions.every(w => /^[A-Z]{2}/.test(w.remaining))
+        ? "Tap ⇪ for capitals" : "Tap ⇧ for one capital";
     }
     return "Match case";
   }

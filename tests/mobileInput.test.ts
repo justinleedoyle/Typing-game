@@ -74,15 +74,16 @@ await suite("Narrow readout mirrors the real glyphs and masks, preserving shared
 await suite("Phone instructions distinguish a one-letter spell from a locked capital command", () => {
   assertEqual(touchInstructions("Hold Shift on the first letter."), "Tap ⇧ before the first letter.", "spell");
   assertEqual(touchInstructions("Type stand in lowercase, then hold Shift for DOWN."), "Type stand in lowercase, then tap ⇪ for DOWN.", "mixed case");
-  assertEqual(touchInstructions("Hold Shift through uppercase OPEN."), "Tap ⇪, then type OPEN.", "door");
+  assertEqual(touchInstructions("Hold Shift through uppercase OPEN."), "Type OPEN in capitals.", "door never asks to invert a correct keyboard");
   const tutorial = "Type TURN in capitals to command the golem.";
-  assertEqual(touchInstructions(tutorial), "Tap ⇪, then type TURN to command the golem.", "first golem names the capitals key");
-  assertEqual(touchInstructions(tutorial, false, true), "Type TURN to command the golem.", "a lit Caps key already does the job");
+  assertEqual(touchInstructions(tutorial), tutorial, "the changing key cue sits beside TURN");
+  assertEqual(touchInstructions('Type "un" in lowercase, then hold Shift for "MAKE". After the first letter, one mistake costs a candle.'),
+    'Type "un" in lowercase, then "MAKE" in capitals. After the first letter, one mistake costs a candle.', "keeps the duel's warning");
   assertEqual(touchInstructions("Match capitals and punctuation; Shift is free required typing here."),
     "Match capitals and punctuation. Use ⇧ for one capital or ⇪ for several.", "first capital lesson distinguishes the two arrows");
   assertEqual(touchInstructions("Backspace undoes a letter."), "⌫ undoes a letter.", "correction uses the real touch legend");
-  assertEqual(touchInstructions("Hold Shift for capitals."), "Tap ⇪ for capitals and again for lowercase.", "turn off the capital lock");
-  assertEqual(touchInstructions("Use Shift for CAPITAL order fragments."), "Tap ⇪ for capitals and again for lowercase.", "repeat wave shows how to resume lowercase typing");
+  assertEqual(touchInstructions("Hold Shift for capitals."), "Start in lowercase. Finish in capitals.", "the rule stays visible through the change");
+  assertEqual(touchInstructions("Use Shift for CAPITAL order fragments."), "Start in lowercase. Finish in capitals.", "the repeat wave uses the same rule");
   assertEqual(touchInstructions("Help the huntress · Type the visible phrase; Enter / Space continues each response."),
     "Type the phrase to help the huntress.", "the huntress never asks for hardware keys on the touch keyboard");
   assertEqual(touchInstructions("The snow shifts."), "The snow shifts.", "story remains intact");
@@ -116,12 +117,36 @@ await suite("Locked capitals remain visible at the next command without telling 
   assertEqual(cue("stand DOWN"), "Match case", "lowercase never invites Caps");
   keys.press("Caps");
   assertEqual(cue("DOWN"), "Match case", "a capital run is already correct");
-  assertEqual(cue("stand DOWN"), "Match case · ⇪ off", "a second command shows how to release the lock");
+  assertEqual(cue("stand DOWN"), "Tap ⇪ for lowercase", "a second command shows how to release the lock");
   assertEqual(cue(" DOWN"), "Match case", "a space has no case");
   assertEqual(cue("···"), "Match case", "masks reveal nothing");
   assertEqual(keys.caseCue([{ matchCase: true, remaining: "go" }, { matchCase: true, remaining: "GET" }]), "Match case", "conflicting options never force a case");
   keys.press("Shift");
   assertEqual(cue("one"), "Match case", "a one-letter override already produces lowercase");
+  assertEqual(cue("DOWN"), "Tap ⇧ for capitals", "release the inversion instead of locking lowercase");
+});
+
+await suite("Touch case hints change at the actual letter, including a single capital and a space", () => {
+  const keys = new TypewriterKeys();
+  const cue = (remaining: string) => keys.caseCue([{ matchCase: true, remaining }]);
+  assertEqual(cue("Old One"), "Tap ⇧ for one capital", "one letter");
+  keys.press("Shift");
+  assertEqual(cue("Old One"), "Match case", "lit Shift already matches");
+  assertEqual(cue("stand"), "Tap ⇧ for lowercase", "a stray Shift can be undone");
+  keys.press("o");
+  assertEqual(cue("ld One"), "Match case", "lowercase follows naturally");
+  assertEqual(cue(" DOWN"), "Match case", "space comes first");
+  assertEqual(cue("DOWN"), "Tap ⇪ for capitals", "several capitals");
+  keys.press("Caps");
+  assertEqual(cue("DOWN"), "Match case", "stop asking as soon as Caps is lit");
+  assertEqual(cue("!"), "Match case", "punctuation stays neutral");
+  assertEqual(cue("·AKE"), "Match case", "a hidden initial stays hidden");
+  assertEqual(keys.caseCue([{ matchCase: true, remaining: "unMAKE" }, { remaining: "jam", relic: true }]),
+    "Tap ⇪ for lowercase", "an optional relic does not hide the command hint");
+  keys.press("123");
+  assertEqual(cue("TURN"), "Tap ABC for letters", "letters are on the other layout");
+  assertEqual(cue("·URN"), "Match case", "number mode cannot reveal a masked letter");
+  assertEqual(keys.caseCue([{ remaining: "Wren" }]), "", "ordinary names remain case insensitive");
 });
 
 await suite("Newly playable words start readable while deliberate delays and the mist stay hidden", () => {

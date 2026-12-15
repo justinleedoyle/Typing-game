@@ -80,7 +80,7 @@ function makeReadout(toggle: HTMLButtonElement) {
     const turn = caption.textContent !== copyText;
     setKeyText(speaker, display.speaker);
     setKeyText(caption, copyText);
-    const instruction = touchInstructions(display.task ?? "", !!display.reading, keys.caps && !keys.shift);
+    const instruction = touchInstructions(display.task ?? "", !!display.reading);
     setKeyText(task, instruction);
     const copyKey = [scene, display.speaker, copyText, instruction, display.reading, display.large].join("|");
     if (lastCopy !== copyKey) {

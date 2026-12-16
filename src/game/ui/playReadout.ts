@@ -1,3 +1,4 @@
+import type { TypingCue } from "./typingGuide";
 import type Phaser from "phaser";
 import type { TypingInputController, VisibleWord } from "../typingInput";
 import type { NarrationManager } from "../narrationManager";
@@ -17,6 +18,7 @@ export interface PlayReadout {
   speaker?: string;
   task?: string;
   words?: VisibleWord[];
+  guide?: TypingCue;
   /** Unlocked destinations stay typeable while the next arch leads. */
   revisits?: readonly string[];
   reading?: "continue" | "replay";

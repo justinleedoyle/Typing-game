@@ -240,3 +240,21 @@ await suite("Only a scripted interlude can take over from an empty combat keyboa
   band!.interlude = undefined;
   assertEqual(touchLayout(ui(), false, false), "keys", "a normal wait never hides the next letter");
 });
+
+await suite("Hints follow the real keyboard for a name with capitals and punctuation", () => {
+  const keys = new TypewriterKeys();
+  const mark = (key: string, rest: string) => keys.guidedKeys([key], [{ remaining: rest, matchCase: true }]);
+  assertEqual(mark("o", "Old One"), ["Shift"], "one capital comes first");
+  keys.press("Shift");
+  assertEqual(mark("o", "Old One"), ["o"], "the right physical key follows Shift");
+  keys.press("o");
+  assertEqual(mark("s", "STIRRING."), ["Caps"], "a run of capitals needs Caps");
+  keys.press("Caps");
+  assertEqual(mark("s", "STIRRING."), ["s"], "the correct legend is already showing");
+  assertEqual(mark(".", "."), ["."], "a period is never displaced by a modifier");
+  assertEqual(mark("t", "the"), ["Caps"], "a restarted name begins in lowercase");
+  keys.press("123");
+  assertEqual(mark("t", "the"), ["ABC"], "the number layout cannot type letters");
+  assertEqual(mark("Space", " One"), ["Space"], "Space remains on either layout");
+  assertEqual(keys.guidedKeys(["b","g"], [{ remaining: "boy" }, { remaining: "girl" }]), ["ABC"], "both choices are still available after switching back");
+});

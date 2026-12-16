@@ -36,6 +36,7 @@ import { flashQuietLordFragment, playQuietLordIntrusion } from "../game/quietLor
 import { isPuristToggleKey, togglePuristMode } from "../game/purist";
 import type { SaveCheckpoint, SaveStore } from "../game/saveState";
 import { SPELL_COST } from "../game/sessionStats";
+import { TypingGuide } from "../game/ui/typingGuide";
 import { TypingInputController } from "../game/typingInput";
 import { WaveDirector } from "../game/waveDirector";
 import {
@@ -210,19 +211,18 @@ const WAVES: readonly WaveConfig[] = [
   {
     wolfCount: 1,
     advanceMs: 16_000,
-    intro:
-      "one wolf, alone in the trees. type its name to drive it back. when thunder is ready, hold Shift on the first letter for a thunderclap.",
+    intro: "A lone wolf slips between the pines.",
   },
   {
     wolfCount: 2,
     advanceMs: 12_500,
-    intro: "two more — together, this time. they come as a pair.",
+    intro: "Two more wolves break cover.",
     simultaneous: true,
   },
   {
     wolfCount: 3,
     advanceMs: 9_500,
-    intro: "the pack closes. something larger watches from behind them.",
+    intro: "The pack closes in. Something larger watches from behind the trees.",
     hasBoss: true,
     bossSpawnDelayMs: 200,
   },
@@ -254,6 +254,7 @@ const TRUE_NAME_REACTIONS = [
 
 export class WinterMountainScene extends Phaser.Scene {
   private store!: SaveStore;
+  private guide?: TypingGuide;
   private typingInput!: TypingInputController;
   private director!: WaveDirector;
   private narration!: NarrationManager;
@@ -344,19 +345,20 @@ export class WinterMountainScene extends Phaser.Scene {
   playReadout(): PlayReadout {
     const display = chapterReadout(this.typingInput, this.narration, this.reading, this.band);
     if (this.riverCueBeat === "lift" && !this.trailTransitionPending && display.words?.length) {
-      display.task = display.back === "Release"
+      display.task = this.guide?.cue?.text ? "" : display.back === "Release"
         ? "Tap ⌫ to undo a letter or Release to start the word over."
         : "Type lift. Tap ⌫ to undo a letter.";
     }
     if (display.presentation !== "story" && (this.waveActive || this.coldDecayTimer)) {
       display.status = `${this.candles}\u00a0${this.candles === 1 ? "candle" : "candles"}`;
     }
-    if (display.presentation !== "story" && this.waveActive) {
+    if (display.presentation !== "story" && this.waveActive && this.waveIndex > 0) {
       const stats = this.typingInput.getStats();
       // Keep each value beside its label when the phone header wraps.
       display.status += ` ♥\u00a0${stats.getHeart()}% Soul\u00a0${stats.getSoul()}`;
     }
     display.large = this.store.get().textScale === "large";
+    if (display.words?.length) display.guide = this.guide?.cue;
     return display;
   }
 
@@ -648,11 +650,13 @@ export class WinterMountainScene extends Phaser.Scene {
     this.refreshThunderPips();
     this.typingInput.setKeystrokeHooks({
       onCorrect: () => {
+        this.guide?.progress();
         if (!reducedMotion(this)) bobWrenSprite(this.wrenSprite);
         // A clean keystroke filled Soul — the thunder pips may have ticked up.
         this.refreshThunderPips();
       },
       onMiss: () => {
+        this.guide?.miss();
         flashWrenMiss(this.wrenSprite);
         if (!reducedMotion(this)) this.cameras.main.shake(80, 0.002);
       },
@@ -664,7 +668,7 @@ export class WinterMountainScene extends Phaser.Scene {
       showSoul: !this.revisit,
       getCombo: () => this.typingInput.getStats().getCombo(),
       getCastReady: () => this.typingInput.getStats().canCast(SPELL_COST),
-      onCastReady: () => this.waveActive &&
+      onCastReady: () => this.waveActive && this.waveIndex > 0 &&
         showSpellReadyFeedback({
           scene: this,
           band: this.band,
@@ -685,6 +689,9 @@ export class WinterMountainScene extends Phaser.Scene {
       plate: false,
     });
     this.reading = new ChapterReading(this, { below: () => this.narration.bottom() });
+    this.guide = new TypingGuide(this, this.typingInput,
+      () => this.reading.prompt() || this.revisit ? undefined : this.waveActive ? "wolves" : "trail",
+      () => Math.max(190, this.narration.bottom()) + 38);
 
     this.input.keyboard?.on("keydown", this.onKeyDown, this);
     this.input.keyboard?.on("keyup", this.onKeyUp, this);
@@ -1576,13 +1583,16 @@ export class WinterMountainScene extends Phaser.Scene {
     this.setNarrator(opts.retry
       ? "Your candles went out. You are back at the start of the same encounter, with one candle lit."
       : idx === 0
-      ? "Type the word before the wolf reaches Wren. Candles show health, Heart shows accuracy. Clean typing fills Soul. For thunder, hold Shift on the first letter. You can always type without it."
-      : WAVES[idx].intro);
+      ? "A wolf is coming. Type the word above it to send it away. If it reaches Wren, a candle goes out."
+      : idx === 1
+      ? "Two wolves! Type one word, then the other. Thunder is optional. Correct letters fill Soul. With " + SPELL_COST +
+        " Soul, hold Shift on the first letter. Finish that word to push the other wolf back."
+      : "The whole pack is here. Heart shows how accurately you type. Watch for their leader.");
     this.band.setObjective(opts.retry
       ? "Retry · Press Enter or Space to try this encounter again."
       : idx === 0
-      ? "Act II · Type the wolf word. Candles keep Wren safe; Soul buys thunder."
-      : idx === 1 ? "Act II · Two wolves. Type the nearer threat first; Esc releases your word."
+      ? "Type the word above the wolf."
+      : idx === 1 ? "Thunder is optional. You can type both words as usual."
       : "Act III · Clear the pack, then name the leader. Keep a candle lit.");
     this.readThen(() => this.spawnWave(idx));
   }
@@ -1601,9 +1611,9 @@ export class WinterMountainScene extends Phaser.Scene {
     this.setNarrator(config.intro);
     this.band.setObjective(
       idx === 0
-        ? "Type the wolf word before it reaches Wren."
+        ? "Type its word before it reaches Wren."
         : idx === 1
-          ? "Track both wolves and keep the candles lit."
+          ? "Finish one word at a time. Thunder is optional."
           : "Clear the pack, then name the Pack-Leader.",
     );
 

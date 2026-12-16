@@ -89,6 +89,8 @@ export interface TextWordTargetOptions {
   /** Choice banners retain a filled plate. Inscription labels use a quiet
    *  ruled baseline for commands attached to painted objects or architecture. */
   frame?: "banner" | "inscription";
+  /** Ink on the study's light paper cards needs contrast even when dimmed. */
+  paper?: boolean;
   /** Optional low-emphasis resting alpha. The word brightens while claimed or
    *  candidate-matched, then settles back to this value. */
   idleAlpha?: number;
@@ -174,6 +176,7 @@ export class TextWordTarget implements WordTarget {
     const style: Phaser.Types.GameObjects.Text.TextStyle = {
       fontFamily: SERIF,
       fontSize: `${fontSize}px`,
+      fontStyle: opts.paper ? "bold" : "normal",
     };
 
     // Two views: `displayWord` keeps the original case for the UI; `word`
@@ -187,10 +190,10 @@ export class TextWordTarget implements WordTarget {
     this.caseWord = opts.word;
     this.priority = opts.priority ?? 0;
     this.typedText = opts.scene.add
-      .text(0, 0, "", { ...style, color: PALETTE.brass })
+      .text(0, 0, "", { ...style, color: this.typedColor })
       .setOrigin(0, 0.5);
     this.remainingText = opts.scene.add
-      .text(0, 0, this.displayWord, { ...style, color: PALETTE.cream })
+      .text(0, 0, this.displayWord, { ...style, color: this.inkColor })
       .setOrigin(0, 0.5);
 
     this.container = opts.scene.add
@@ -392,11 +395,12 @@ export class TextWordTarget implements WordTarget {
     this.altClaimed = mods.alt;
     this.playClaimPulse();
     this.playBannerWake(false);
-    if (mods.alt) {
+    // A capital on a paper card still uses the same two inks.
+    if (!this.opts.paper && mods.alt) {
       // Alt = wild — brass tint reads as electric, distinct from ember spell.
       this.typedText.setColor(PALETTE.brass);
       this.remainingText.setColor(PALETTE.brass);
-    } else if (mods.spell) {
+    } else if (!this.opts.paper && mods.spell) {
       this.typedText.setColor(PALETTE.ember);
       this.remainingText.setColor(PALETTE.ember);
     }
@@ -412,8 +416,8 @@ export class TextWordTarget implements WordTarget {
     this.spellClaimed = false;
     this.altClaimed = false;
     this.candidate = false;
-    this.typedText.setColor(PALETTE.brass);
-    this.remainingText.setColor(PALETTE.cream);
+    this.typedText.setColor(this.typedColor);
+    this.remainingText.setColor(this.inkColor);
     this.relayout();
     if (this.inscriptionRule) this.applyDim();
     this.opts.onRelease?.();
@@ -649,11 +653,14 @@ export class TextWordTarget implements WordTarget {
     this.remainingText.x = this.typedText.x + this.typedText.width;
   }
 
+  private get typedColor(): string { return this.opts.paper ? "#16665d" : PALETTE.brass; }
+  private get inkColor(): string { return this.opts.paper ? "#312015" : PALETTE.cream; }
+
   private applyDim(): void {
-    const alpha = this.dimmed ? 0.12 : this.restingAlpha();
+    const alpha = this.dimmed ? (this.opts.paper ? 0.4 : 0.12) : this.restingAlpha();
     if (!this.hidden) this.container.setAlpha(alpha);
     this.inscriptionRule?.setAlpha(this.claimed || this.candidate ? 1 : 0.68);
-    if (this.dimmed) return;
+    if (this.dimmed || this.opts.paper) return;
     // Color priority: alt > spell > candidate > danger > default.
     if (this.altClaimed) return; // brass, set in onClaim
     if (this.spellClaimed) return; // ember, set in onClaim

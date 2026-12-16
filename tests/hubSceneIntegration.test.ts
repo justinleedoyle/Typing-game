@@ -16,7 +16,7 @@ const earcut = createRequire(import.meta.url)("phaser/src/geom/polygon/Earcut.js
 const url = new URL("../src/scenes/PortalChamberScene.ts", import.meta.url);
 const source = ts.createSourceFile(url.pathname, readFileSync(url, "utf8"), ts.ScriptTarget.Latest, true);
 const owner = source.statements.find(ts.isClassDeclaration)!;
-const names = ["playReadout", "returnForOwner", "drawRoom", "drawChairForeground", "drawRuna", "drawWren", "drawArch", "renderArch", "setPortalSpin", "setCompletedPortalFocus", "updateAllArchAppearances", "focusPortalForScene", "pulsePortalTyping", "playHubArrival", "drawPortalGlow", "drawArchLabels", "drawArchKeystone", "drawKeystoneGlyph", "drawArchStatusPlaque", "registerPortalZoneTargets", "registerRealmPortalTarget", "registerShelfZoneTargets", "registerPortalReturnTarget", "registerDeskAlmanacTarget", "registerNavTarget", "stageHubTarget", "shelfItems", "showShelfNote", "moveOnShelf", "drawDisplayShelf", "clearShelfDisplay", "stageShelfObject", "openAlmanac", "resumeAfterAlmanac", "enterZone", "commitZoneAction", "clearZoneTargets", "onKeyDown"];
+const names = ["playReadout", "returnForOwner", "drawRoom", "drawChairForeground", "drawRuna", "drawWren", "drawArch", "renderArch", "setPortalSpin", "setCompletedPortalFocus", "updateAllArchAppearances", "focusPortalForScene", "pulsePortalTyping", "playHubArrival", "drawPortalGlow", "drawArchLabels", "drawArchKeystone", "drawKeystoneGlyph", "drawArchStatusPlaque", "registerPortalZoneTargets", "registerDeskZoneTargets", "registerRealmPortalTarget", "registerShelfZoneTargets", "registerPortalReturnTarget", "registerDeskAlmanacTarget", "registerNavTarget", "stageHubTarget", "shelfItems", "showShelfNote", "moveOnShelf", "drawDisplayShelf", "clearShelfDisplay", "stageShelfObject", "openAlmanac", "resumeAfterAlmanac", "enterZone", "commitZoneAction", "clearZoneTargets", "onKeyDown"];
 const constants = source.statements.filter(ts.isVariableStatement).map(node => node.getText(source)).join("\n");
 const targetY = source.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === "archTargetY")!;
 const create = owner.members.find(node => node.name?.getText(source) === "create") as ts.MethodDeclaration;
@@ -173,7 +173,7 @@ function fixture(satchel: string[] = [], cleared = 0, motionReduced = false) {
     playHubActorFocus: noop, playHubArrivalFlecks: noop, playHubArrivalMaterialize: noop,
     focusStation: (station: any) => stationFocus.push(station), pulseStationTyping: noop, showPortalFloorCallGlow: noop, showPortalFloorCallWake: noop,
     onEnterPortal: noop, registerAccountZoneTargets: noop,
-    registerDeskZoneTargets() { this.registerDeskAlmanacTarget(); this.registerPortalReturnTarget(70); },
+    deskReflectionLineId() { return "hub_desk_none"; }, drawDeskReflectionCard() {}, playDeskReflectionWake() {}, playRunaAttention() {},
     chapterMenu: { handleKey: () => false, setCovered(value: boolean) { hub.hintsCovered = value; } },
   });
   installPresentation(hub, hub.store);
@@ -540,4 +540,36 @@ await suite("Hub account changes close any overlay before starting the title, on
   Object.assign(hub.scene, { stop: (key: string) => transitions.push("stop " + key), start: (key: string) => transitions.push("start " + key) });
   hub.returnForOwner(); hub.returnForOwner();
   assertEqual(transitions, ["stop AlmanacScene", "stop ChapterPauseMenu", "start TitleScene"], "no book or pause overlay left in front of the next player");
+});
+
+await suite("Runa's desk: the next arch works here, with the same checkpoint and no second action during travel", () => {
+  for (let cleared = 0; cleared < 5; cleared++) {
+    for (const saved of [false, true]) {
+      const f = fixture([], cleared);
+      const next = f.geometry.ARCHES[cleared];
+      if (saved) Object.assign(f.state, { checkpoint: { scene: next.sceneKey, step: "arrival", data: {} } });
+      const travel: unknown[] = [];
+      f.hub.onEnterPortal = (...args: unknown[]) => travel.push(args);
+      let card = 0;
+      f.hub.drawDeskReflectionCard = () => card++;
+      f.hub.drawArchLabels();
+      f.hub.enterZone("desk", false);
+      const page = f.hub.playReadout();
+      assertEqual(card, cleared ? 1 : 0, "the first stamp earns the desk card");
+      assert(f.hub.portalInstructionObjects.length && f.hub.portalInstructionObjects.every((o: any) => o.visible), "the lit arch stays labelled at the desk");
+      assertEqual(page.words.map((w: any) => w.remaining), [next.label, "almanac"], "next arch then the book");
+      assertEqual(page.task, "Type " + next.label + (saved ? " to resume." : " to enter."), "tell the player what the arch will do");
+      f.type("al");
+      assert(!f.hub.playReadout().task, "no competing travel prompt during a different word");
+      f.key("Escape");
+      f.type(next.label.toLowerCase());
+      f.type("portals");
+      assertEqual(f.hub.playReadout().task, (saved ? "Resuming " : "Entering ") + next.label + "…", "one trip through the correct arch");
+      f.tick(330);
+      assertEqual(travel, [[next.sceneKey, false]], "a new chapter or checkpoint, never a revisit");
+    }
+  }
+  const finished = fixture([], 5);
+  finished.hub.enterZone("desk", false);
+  assertEqual(finished.hub.playReadout().words.map((w: any) => w.remaining), ["almanac"], "no phantom next arch after all five realms");
 });

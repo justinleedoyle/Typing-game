@@ -13,6 +13,7 @@ import { installSoundscape } from "../audio/soundscapes";
 import { reducedMotion, reducedFlashes } from "../game/presentation";
 import { PALETTE_HEX } from "../game/palette";
 import type { SaveStore } from "../game/saveState";
+import { TypingGuide } from "../game/ui/typingGuide";
 import { TypingInputController } from "../game/typingInput";
 import { TextWordTarget } from "../game/wordTarget";
 import {
@@ -70,13 +71,14 @@ interface StudyTargetOptions {
   y: number;
   fontSize: number;
   response: StudyResponsePoint;
-  frame?: "banner" | "inscription" | null;
+  frame?: "banner" | "inscription" | "paper";
   onSettled: () => void;
   onComplete: () => void;
 }
 
 export class OpeningScene extends Phaser.Scene {
   private store!: SaveStore;
+  private guide?: TypingGuide;
   private typingInput!: TypingInputController;
   private narration!: NarrationManager;
   private reading!: ChapterReading;
@@ -111,6 +113,7 @@ export class OpeningScene extends Phaser.Scene {
     const display = chapterReadout(this.typingInput, this.narration, this.reading);
     if (this.awaitingSibling) display.presentation = "story";
     display.large = this.store.get().textScale === "large";
+    if (display.words?.length) display.guide = this.guide?.cue;
     return display;
   }
 
@@ -229,9 +232,16 @@ export class OpeningScene extends Phaser.Scene {
 
     // ── Input ────────────────────────────────────────────────────────────────
     this.typingInput = new TypingInputController(this.store);
-    // No Wren in the opening study; miss feedback is camera-only.
+    this.guide = new TypingGuide(this, this.typingInput,
+      () => this.reading?.prompt() || this.awaitingSibling ? undefined
+        : this.beat2_5Targets.length ? "identity" : "study",
+      () => 1000);
     this.typingInput.setKeystrokeHooks({
-      onMiss: () => { if (!reducedMotion(this)) this.cameras.main.shake(80, 0.002); },
+      onCorrect: () => this.guide?.progress(),
+      onMiss: () => {
+        this.guide?.miss();
+        if (!reducedMotion(this)) this.cameras.main.shake(80, 0.002);
+      },
       onClaim: () => playClaim(),
     });
     this.reading = new ChapterReading(this, 1000);
@@ -368,7 +378,7 @@ export class OpeningScene extends Phaser.Scene {
     if (this.wrenGender !== null) { this.beat3(); return; }
     this.checkpoint("identity");
     this.setNarrator(
-      "Before we begin, I should know who I am calling down into all of this. Type 'boy' or 'girl'.",
+      "Who have I called downstairs? Type boy or girl, one letter at a time.",
       "Runa",
     );
     this.drawIdentityChoiceCards();
@@ -404,8 +414,8 @@ export class OpeningScene extends Phaser.Scene {
       word: "boy", choice: true,
       x: boyX,
       y: choiceY,
-      fontSize: 42,
-      frame: null,
+      fontSize: 50,
+      frame: "paper",
       response: { x: boyX, y: IDENTITY_CHOICE_TARGET.y - 34, color: PALETTE_HEX.cream },
       onSettled: () => pick("boy"),
       onComplete: revealSibling,
@@ -414,8 +424,8 @@ export class OpeningScene extends Phaser.Scene {
       word: "girl", choice: true,
       x: girlX,
       y: choiceY,
-      fontSize: 42,
-      frame: null,
+      fontSize: 50,
+      frame: "paper",
       response: { x: girlX, y: IDENTITY_CHOICE_TARGET.y - 34, color: PALETTE_HEX.cream },
       onSettled: () => pick("girl"),
       onComplete: revealSibling,
@@ -856,8 +866,9 @@ export class OpeningScene extends Phaser.Scene {
       x: opts.x,
       y: opts.y,
       fontSize: opts.fontSize,
-      outline: true,
-      frame: opts.frame === null ? undefined : opts.frame ?? "inscription",
+      outline: opts.frame !== "paper",
+      paper: opts.frame === "paper",
+      frame: opts.frame === "paper" ? undefined : opts.frame ?? "inscription",
       onClaim: () => {
         this.playStudyClaimLine(opts.response, target);
         this.playStudyClaimPulse(opts.response);
@@ -953,6 +964,9 @@ export class OpeningScene extends Phaser.Scene {
     seal.lineBetween(-4, 5, 4, 5);
 
     card.add([shadow, paper, ticks, seal]);
+    // A picture can teach the spelling, but only typing makes the choice.
+    card.setSize(IDENTITY_CARD_W, IDENTITY_CARD_H).setInteractive({ useHandCursor: true })
+      .on("pointerdown", () => this.guide?.explain(x < IDENTITY_CHOICE_TARGET.x ? "boy" : "girl"));
     card.setScale(0.98);
     this.tweens.add({
       targets: card,
@@ -976,6 +990,7 @@ export class OpeningScene extends Phaser.Scene {
         card.destroy();
         continue;
       }
+      card.disableInteractive();
       this.tweens.add({
         targets: card,
         alpha: 0,

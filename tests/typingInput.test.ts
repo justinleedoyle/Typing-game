@@ -1,4 +1,5 @@
 import { TypingInputController, type ClaimMods, type WordTarget } from "../src/game/typingInput";
+import { TypingGuidance } from "../src/game/ui/typingGuide";
 import { TextWordTarget } from "../src/game/wordTarget";
 import { pickAdaptiveWords } from "../src/game/wordBank";
 import type { Difficulty, SaveStore } from "../src/game/saveState";
@@ -13,6 +14,7 @@ class Target implements WordTarget {
   dimmed = false;
   mods: ClaimMods | null = null;
   constructor(readonly word: string, readonly priority = 0, private sensitive = false) {}
+  visibleWord() { return { typed: this.word.slice(0, this.cursor), remaining: this.rawRemaining() }; }
   remaining(): string { return this.rawRemaining().toLowerCase(); }
   rawRemaining(): string { return this.word.slice(this.cursor); }
   caseSensitive(): boolean { return this.sensitive; }
@@ -345,4 +347,92 @@ await suite("typing input: transitions never score an idle keystroke or steal a 
   assertEqual([misses, keys.at(-1)], [1, { key: "x", hit: false }], "the next live word still scores a genuine mistake");
   type(input, "hill");
   assert(!input.hasLiveTarget(), "the next word took precisely its own letters");
+});
+
+await suite("Typing guide: a tap explains either card without entering a letter or choosing for the player", () => {
+  const input = new TypingInputController();
+  const boy = new Target("boy"), girl = new Target("girl");
+  input.register(boy); input.register(girl);
+  const hints = new TypingGuidance();
+  const frame = (ms = 10) => hints.update("identity", input.visibleWords(), ms);
+  assertEqual(frame(), { keys: ["b", "g"], text: "" }, "both starting letters, no extra copy");
+  hints.explain("girl");
+  assertEqual(frame(), { keys: ["g"], text: "Type girl. Start with G." }, "a tap points to a key");
+  assert(!input.hasPendingInput() && !girl.claims && !boy.claims, "a tap never selects either choice");
+  type(input, "b");
+  assertEqual(frame(), { keys: ["o"], text: "" }, "typing can freely choose the other card");
+  hints.explain("girl");
+  assertEqual(frame(), { keys: ["Escape"], text: "Press Esc to change your choice." }, "a new tap explains how to switch");
+  assertEqual(boy.cursor, 1, "switch advice cannot release a word");
+  type(input, "oy");
+  assertEqual([boy.completions, girl.completions], [1, 0], "only actual letters choose a card");
+  assertEqual(hints.update(undefined, [], 80000), undefined, "no hints while reading");
+  assertEqual(hints.update("study", [{ typed: "", remaining: "Wren" }], 16), undefined, "the new page starts quietly");
+});
+
+await suite("Typing guide: after a typo the next key reflects the real difficulty and cursor", () => {
+  for (const tier of ["forgiving", "standard", "purist"] as const) {
+    const { store, keys } = recordingStore(tier);
+    const input = new TypingInputController(store), hints = new TypingGuidance();
+    input.register(new Target("Wren"));
+    input.register(new Target("Bjarn"));
+    input.setKeystrokeHooks({ onMiss: () => hints.miss(input.visibleWords()), onCorrect: () => hints.progress() });
+    const frame = () => hints.update("study", input.visibleWords(), 16);
+    type(input, "wr");
+    assertEqual(frame(), undefined, "no direction while progressing unaided");
+    type(input, "x");
+    const kept = tier === "forgiving";
+    assertEqual(frame(), kept ? { keys: ["e"], text: "Keep going. Next is E." }
+      : { keys: ["w"], text: "Start again with W." }, "correct key after a real miss at " + tier);
+    assertEqual([input.hasPendingInput(), keys.length], [tier !== "purist", 3], "no extra strokes or claims");
+    input.handleChar("n");
+    assertEqual(frame()?.text, kept ? "Keep going. Next is E." : "Start again with W.", "another quick letter cannot erase the recovery instruction");
+    type(input, kept ? "e" : "w");
+    assertEqual(frame(), { keys: [kept ? "n" : "r"], text: "" }, "the next key stays warm, the words withdraw");
+    type(input, kept ? "n" : "ren");
+    assertEqual(frame(), undefined, "help ends at the completed word");
+  }
+});
+
+await suite("Typing guide: shared prefixes, hidden letters, pauses and real spaces", () => {
+  const input = new TypingInputController(), hints = new TypingGuidance();
+  input.register(new Target("i mean no harm")); input.register(new Target("i don't have time"));
+  input.setKeystrokeHooks({ onMiss: () => hints.miss(input.visibleWords()), onCorrect: () => hints.progress() });
+  const frame = (ms = 16) => hints.update("trail", input.visibleWords(), ms);
+  assertEqual(frame(9000), undefined, "let players think");
+  assertEqual(frame(1100)?.keys, ["i"], "one common key after a quiet pause");
+  type(input, "i");
+  assertEqual(frame()?.keys, ["Space"], "a visible space gets its own key");
+  type(input, " ");
+  assertEqual(frame()?.keys, ["m", "d"], "both story choices remain open");
+  input.handleChar("z");
+  assertEqual(frame()?.keys, ["m", "d"], "a wrong letter leaves both options open");
+  assertEqual(input.getTypingBuffer(), "i ", "neither spelling was selected for them");
+  hints.reset();
+  assertEqual(frame(), undefined, "a resume starts with a fresh clock");
+  const hidden = [{ typed: "w", remaining: "···" }];
+  hints.miss(hidden);
+  assertEqual(hints.update("trail", hidden, 15000), undefined, "masked ink cannot become a hint");
+  const desk = [{ typed: "", remaining: "almanac" }];
+  assertEqual(hints.update("desk", desk, 60000), undefined, "Runa waits while we browse");
+  const wolves = [{ typed: "", remaining: "ice" }, { typed: "", remaining: "snow" }];
+  assertEqual(hints.update("wolves", wolves, 3900), undefined, "the pack allows a moment to look");
+  assertEqual(hints.update("wolves", wolves, 350)?.keys, ["i", "s"], "help before the first wolf arrives");
+});
+
+await suite("Typing guide: waiting or typing quickly cannot turn a reset into a different story choice", () => {
+  const { store } = recordingStore("purist");
+  const input = new TypingInputController(store), hints = new TypingGuidance();
+  input.register(new Target("boy")); input.register(new Target("girl"));
+  input.setKeystrokeHooks({ onMiss: () => hints.miss(input.visibleWords()), onCorrect: () => hints.progress() });
+  const frame = (ms = 16) => hints.update("identity", input.visibleWords(), ms, input.hasPendingInput());
+  type(input, "gi");
+  frame();
+  input.handleChar("z"); input.handleChar("x");
+  assertEqual(frame(), { keys: ["g"], text: "Start again with G." }, "rapid follow-up miss retains the first reset");
+  assertEqual(frame(11000)?.keys, ["g"], "a quiet wait preserves the same starting key");
+  hints.explain("boy");
+  assertEqual(frame()?.keys, ["b"], "a fresh tap can still request a different clue");
+  assert(!input.hasClaim(), "the new clue did not acquire a claim");
+  type(input, "boy");
 });

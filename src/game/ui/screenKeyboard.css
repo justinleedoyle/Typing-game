@@ -306,6 +306,30 @@
 .inscription small { color: #a9dfed; margin-right: 6px; }
 .inscription .struck { color: #81d3cd; }
 .inscription .space-mark { color: #ffb34c; }
+.typing-help:empty, .inline-help { display: none; }
+.typing-help {
+  flex: none;
+  color: #ffda91;
+  text-align: center;
+  font-size: .91em;
+  line-height: 1.2;
+  padding-top: 3px;
+}
+@container page (max-height: 11.5em) {
+  .typing-help { font-size: .83em; padding-top: 0; }
+  /* In the smallest study windows keep the text and the keys still.
+     The running title can lend its space to Runa for this one word. */
+  .study .inline-help:not(:empty) {
+    display: block;
+    flex: 1;
+    color: #ffda91;
+    font-size: max(14px, 1.06em);
+    line-height: 1.05;
+  }
+  .study .prompt-top:has(.inline-help:not(:empty)) .chapter-name, .study .typing-help { display: none; }
+  .study .reader-copy { line-height: 1.1; }
+  .study .byline:not(:empty) { float: left; margin: .3em .6em 0 0; }
+}
 .typewriter {
   grid-area: keys;
   align-self: stretch;
@@ -352,6 +376,12 @@
 .page-turns .key-line:first-child .type-key {
   font-size: clamp(15px, 2.2dvh, 22px);
   border-radius: 7px;
+}
+.type-key.guided-key {
+  background: linear-gradient(#795831, #533715);
+  border-color: #ffda91;
+  box-shadow: inset 0 0 0 1px #f1c473, 0 0 7px #f4be5033;
+  color: #fff0c5;
 }
 .type-key.lit { border-color: #d5ad5e; color: #ffe5aa; background: #594425; }
 .typewriter.hyphen-boundary .type-key[data-key="-"] {

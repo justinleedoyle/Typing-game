@@ -32,7 +32,7 @@ const hubConstants = hubSource.statements.filter(ts.isVariableStatement)
   .flatMap(statement => statement.declarationList.declarations)
   .filter(declaration => ["ARCHES", "REALM_SEQUENCE", "DESK_LINE_IDS"].includes(declaration.name.getText(hubSource)))
   .map(declaration => `const ${declaration.getText(hubSource)};`).join("\n");
-const hubValues = new Function("REALM_GLYPHS", ts.transpileModule(`${hubConstants}\nreturn { REALM_SEQUENCE, DESK_LINE_IDS };`, {
+const hubValues = new Function("REALM_GLYPHS", ts.transpileModule(`${hubConstants}\nreturn { ARCHES, REALM_SEQUENCE, DESK_LINE_IDS };`, {
   compilerOptions: { target: ts.ScriptTarget.ES2022 },
 }).outputText)(REALM_GLYPHS);
 const Hub = sceneMethods("PortalChamberScene", "Hub", ["deskReflectionLineId", "registerDeskZoneTargets"], {
@@ -226,12 +226,13 @@ await suite("Hub branches: entering the actual desk zone uses its latest complet
     store: { get: () => state }, narration: { say: (id: string) => spoken.push(id) },
     drawDeskReflectionCard: (realm: string) => cards.push(realm),
     playDeskReflectionWake: () => actions.push("wake"), playRunaAttention: () => actions.push("runa"),
+    registerRealmPortalTarget: (arch: { id: string }) => actions.push(arch.id),
     registerDeskAlmanacTarget: () => actions.push("book"), registerPortalReturnTarget: () => actions.push("return"),
   });
   scene.registerDeskZoneTargets();
   assertEqual(spoken, ["hub_desk_forge_cabal"], "actual desk registration selects the saved apprentice consequence");
   assertEqual(cards, ["clockwork-forge"], "reflection card and narration describe the same completed realm");
-  assertEqual(actions, ["wake", "runa", "book", "return"], "reflection does not alter the desk's existing interactions");
+  assertEqual(actions, ["wake", "runa", "sky-island", "book", "return"], "the next arch and the existing desk controls follow the reflection");
   assertEqual(JSON.stringify(state), before, "visiting the desk preserves progress and inventory");
 });
 
@@ -299,6 +300,7 @@ await suite("Runa's Winter reflection: repeated desk visits preserve interaction
       store: { get: () => state }, narration: { say: (id: string) => spoken.push(id) },
       drawDeskReflectionCard: (realm: string) => cards.push(realm),
       playDeskReflectionWake: () => actions.push("wake"), playRunaAttention: () => actions.push("runa"),
+      registerRealmPortalTarget: (arch: { id: string }) => actions.push(arch.id),
       registerDeskAlmanacTarget: () => actions.push("book"), registerPortalReturnTarget: () => actions.push("return"),
     });
     for (let visit = 0; visit < 3; visit++) scene.registerDeskZoneTargets();
@@ -306,7 +308,7 @@ await suite("Runa's Winter reflection: repeated desk visits preserve interaction
     assertEqual(spoken, [id, id, id], "each real desk visit selects the same earned current reflection without a one-shot flag or stale Winter override");
     const realm = bellCleared ? "sunken-bell" : "winter-mountain";
     assertEqual(cards, [realm, realm, realm], "Runa's response and the desk card continue to describe the same latest completed realm");
-    assertEqual(actions, Array.from({ length: 3 }, () => ["wake", "runa", "book", "return"]).flat(), "repeated character responses retain the existing Almanac and portal-return interactions without an added reading gate");
+    assertEqual(actions, Array.from({ length: 3 }, () => ["wake", "runa", bellCleared ? "clockwork-forge" : "sunken-bell", "book", "return"]).flat(), "repeated character responses retain the existing Almanac and portal-return interactions without an added reading gate");
     assertEqual(JSON.stringify(state), before, "visiting Runa cannot add read flags, change completion, grant items or rewrite route history");
   }
 });

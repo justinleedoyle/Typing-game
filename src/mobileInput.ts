@@ -67,6 +67,8 @@ const punctuation: Record<string, string> = {
   "'": "Quote", '"': "Quote", ".": "Period", ",": "Comma", "?": "Slash",
   "!": "Digit1", "-": "Minus", ":": "Semicolon", ";": "Semicolon", " ": "Space",
 };
+type KeyWord = { matchCase?: boolean; remaining: string; relic?: boolean };
+
 export class TypewriterKeys {
   shift = false;
   caps = false;
@@ -75,21 +77,30 @@ export class TypewriterKeys {
 
   /** Suggest one key only if every visible target needs the same change.
    * Shift reverses Caps for one letter, so check the actual key legends. */
-  caseCue(words: readonly { matchCase?: boolean; remaining: string; relic?: boolean }[]): string {
+  private caseStep(words: readonly KeyWord[]): { key?: string; text: string } {
     const actions = words.filter(w => !w.relic);
-    if (!actions.some(w => w.matchCase)) return "";
-    if (actions.some(w => !w.matchCase || !/^[A-Za-z]/.test(w.remaining))) return "Match case";
-    if (this.numbers) return "Tap ABC for letters";
+    if (!actions.some(w => w.matchCase)) return { text: "" };
+    if (actions.some(w => !w.matchCase || !/^[A-Za-z]/.test(w.remaining))) return { text: "Match case" };
+    if (this.numbers) return { key: "ABC", text: "Tap ABC for letters" };
     const upper = this.caps !== this.shift;
     if (upper && actions.every(w => /^[a-z]/.test(w.remaining))) {
-      return this.shift ? "Tap ⇧ for lowercase" : "Tap ⇪ for lowercase";
+      return this.shift ? { key: "Shift", text: "Tap ⇧ for lowercase" } : { key: "Caps", text: "Tap ⇪ for lowercase" };
     }
     if (!upper && actions.every(w => /^[A-Z]/.test(w.remaining))) {
-      if (this.shift) return "Tap ⇧ for capitals";
+      if (this.shift) return { key: "Shift", text: "Tap ⇧ for capitals" };
       return actions.every(w => /^[A-Z]{2}/.test(w.remaining))
-        ? "Tap ⇪ for capitals" : "Tap ⇧ for one capital";
+        ? { key: "Caps", text: "Tap ⇪ for capitals" } : { key: "Shift", text: "Tap ⇧ for one capital" };
     }
-    return "Match case";
+    return { text: "Match case" };
+  }
+
+  caseCue(words: readonly KeyWord[]): string { return this.caseStep(words).text; }
+
+  /** Illuminate the actual next press, including the switch back to letters. */
+  guidedKeys(expected: readonly string[], words: readonly KeyWord[]): readonly string[] {
+    if (!expected.some(k => /^[a-z]$/.test(k))) return expected;
+    const change = this.numbers ? "ABC" : this.caseStep(words).key;
+    return change ? [change] : expected;
   }
 
   reset() { this.shift = this.caps = this.alt = this.numbers = false; }

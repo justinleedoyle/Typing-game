@@ -149,6 +149,9 @@ await suite("Winter touch readout keeps candle health distinct from Heart accura
   f.scene.coldDecayTimer = null;
   f.scene.waveActive = true;
   f.scene.candles = 1;
+  f.scene.waveIndex = 0;
+  assertEqual(f.scene.playReadout().status, "1\u00a0candle", "the lone wolf teaches one stake");
+  f.scene.waveIndex = 1;
   assertEqual(f.scene.playReadout().status, "1\u00a0candle ♥\u00a088% Soul\u00a042", "each number stays beside its own label");
   f.scene.waveActive = false;
   assertEqual(f.scene.playReadout().status, undefined, "the status leaves when the danger passes");
@@ -191,6 +194,10 @@ await suite("Winter trail actions: only completed native lift/step/duck changes 
         f.scene.typingInput.hasPendingInput = () => true;
         const partial = f.scene.playReadout();
         assert(partial.back === "Release" && partial.task.includes("Release"), "teach Release while that key is visible");
+        f.scene.guide = { cue: { text: "Start again with L.", keys: ["l"] } };
+        const reset = f.scene.playReadout();
+        assertEqual([reset.task, reset.guide.text], ["", "Start again with L."], "no competing hardware prompt during a touch correction");
+        f.scene.guide = undefined;
         f.scene.typingInput.hasPendingInput = () => false;
         assert(f.tasks.at(-1)!.includes("Esc"), "physical keyboards keep their original key names");
       } else assertEqual(prompt.task, "", "the controls are taught once");

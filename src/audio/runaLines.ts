@@ -118,15 +118,15 @@ const OPENING_LINES: readonly RunaLine[] = [
   {
     id: "opening_beat4_type_name",
     scene: "opening",
-    trigger: "OpeningScene.beat4() — first typed word: 'Wren'",
+    trigger: "OpeningScene.beat4() — type Wren's name",
     text: "The kingdom has gone a hundred years without a Portalwright. Tonight we find out if it has one again. You are Wren. Hands on the keys — type Wren.",
     tone: "intimate",
   },
   {
     id: "opening_beat5_type_typewriter",
     scene: "opening",
-    trigger: "OpeningScene.beat5() — second typed word: 'Bjarn'",
-    text: "Good. Now — the machine itself. Typewriters have names; you only have to listen for them. Yours is brass, and old, and a little stubborn. It answers to Bjarn. Type it.",
+    trigger: "OpeningScene.beat5() — type the name of the typewriter",
+    text: "Good. Listen closely. Even typewriters have names. Yours is brass, old and a little stubborn. Type its name, Bjarn.",
     tone: "intimate",
   },
   {

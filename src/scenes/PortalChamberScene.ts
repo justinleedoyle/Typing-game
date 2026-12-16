@@ -24,6 +24,7 @@ import { type Difficulty, type SaveStore, SaveConflictError, SaveReloadRequiredE
 import { currentUserDisplayName } from "../game/supabaseClient";
 import { watchSaveOwner } from "../game/saveOwner";
 import { showCloudSaves } from "../game/ui/cloudSaves";
+import { TypingGuide } from "../game/ui/typingGuide";
 import { TypingInputController } from "../game/typingInput";
 import { TextWordTarget } from "../game/wordTarget";
 import { difficultyLabel, isPuristToggleKey, togglePuristMode } from "../game/purist";
@@ -226,6 +227,7 @@ const DESK_LINE_IDS: Record<string, string> = {
 
 export class PortalChamberScene extends Phaser.Scene {
   private store!: SaveStore;
+  private guide?: TypingGuide;
   private typingInput!: TypingInputController;
   private chapterMenu?: ReturnType<typeof installChapterMenu>;
   private archGraphics = new Map<string, Phaser.GameObjects.Graphics>();
@@ -294,16 +296,14 @@ export class PortalChamberScene extends Phaser.Scene {
       const items = this.shelfItems();
       const note = keepsakeNotes(items[this.shelfIndex]);
       display.speaker = note ? note.name + "  ·  " + (this.shelfIndex + 1) + " of " + items.length : "Your shelf";
-      display.caption = note ? note.flavor + " " + note.use : "Find keepsakes beyond the portals.";
+      display.caption = note ? note.flavor + " " + note.use
+        : "Find keepsakes beyond the portals." + (display.back === "Portals" ? " Tap Portals to return." : "");
       // The printed almanac command already provides the shortcut, even
       // on an empty shelf or alongside a single keepsake.
       display.task = this.typingInput.hasPendingInput() ? "Finish the word or tap Release." : "";
       if (items.length > 1) display.arrows = "shelf";
     }
-    if (this.activeZone === "desk") {
-      display.presentation = "browse";
-      display.task = panelText(this.deskDisplayObjects);
-    }
+    if (this.activeZone === "desk") display.presentation = "browse";
     if (this.activeZone === "account") display.task = panelText(this.accountDisplayObjects);
     if (this.activeZone !== "portals" && !this.typingInput.hasPendingInput()) {
       // Portals is already a key. Keep the printed command available as
@@ -311,16 +311,23 @@ export class PortalChamberScene extends Phaser.Scene {
       display.words = display.words?.filter(word => word.remaining !== "portals")
         .map(word => ({ ...word, choice: true }));
     }
-    if (this.activeZone === "portals") {
+    if (this.activeZone === "portals" || this.activeZone === "desk") {
       const state = this.store.get();
       const next = ARCHES.find(arch => !state.realms[arch.id]?.cleared);
-      display.revisits = RETURN_PATHS[next ? ARCHES.indexOf(next) : ARCHES.length];
-      display.task = next ? "Type " + next.label + (state.checkpoint?.scene === next.sceneKey ? " to resume." : " to enter.")
-        : display.caption ? ""
-        : state.realms["great-battle"]?.cleared ? "Type a realm or almanac."
-        : "Type defend holdfast.";
+      const inRoom = this.activeZone === "portals";
+      if (inRoom) display.revisits = RETURN_PATHS[next ? ARCHES.indexOf(next) : ARCHES.length];
+      else if (next) display.revisits = [];
+      // Don't send a player to the next arch while they are spelling
+      // another word or asking Runa for help with a different destination.
+      display.task = "";
+      if (!this.typingInput.hasPendingInput() && !this.guide?.cue?.text) {
+        if (next) display.task = "Type " + next.label + (state.checkpoint?.scene === next.sceneKey ? " to resume." : " to enter.");
+        else if (inRoom && !display.caption) display.task = state.realms["great-battle"]?.cleared
+          ? "Type a realm or almanac." : "Type defend holdfast.";
+      }
     }
     display.large = this.store.get().textScale === "large";
+    if (display.words?.length) display.guide = this.guide?.cue;
     return display;
   }
 
@@ -441,9 +448,15 @@ export class PortalChamberScene extends Phaser.Scene {
     this.drawFragment();
 
     this.typingInput = new TypingInputController(this.store);
+    this.guide = new TypingGuide(this, this.typingInput,
+      () => this.zoneActionPending || this.almanacOverlayOpen || this.restartingNewGame ||
+        this.newGamePrepared || this.newGameReview || this.confirmingNewGame || this.activeZone === "account"
+        ? undefined : this.activeZone,
+      () => 1036);
     this.typingInput.setKeystrokeHooks({
-      onCorrect: () => bobWrenSprite(this.wrenSprite),
+      onCorrect: () => { this.guide?.progress(); bobWrenSprite(this.wrenSprite); },
       onMiss: () => {
+        this.guide?.miss();
         flashWrenMiss(this.wrenSprite);
         if (!reducedMotion(this)) this.cameras.main.shake(80, 0.002);
       },
@@ -493,7 +506,7 @@ export class PortalChamberScene extends Phaser.Scene {
     this.newGameRequest += 1;
     this.activeZone = zone;
     this.clearZoneTargets();
-    for (const object of this.portalInstructionObjects) object.setVisible(zone === "portals");
+    for (const object of this.portalInstructionObjects) object.setVisible(zone === "portals" || zone === "desk");
     if (zone === "shelf") this.drawDisplayShelf();
     else this.clearShelfDisplay();
     this.walkWrenTo(ZONE_X[zone], animate);
@@ -949,10 +962,16 @@ export class PortalChamberScene extends Phaser.Scene {
       .reverse()
       .find((id) => state.realms[id]?.cleared) ?? "none";
     this.narration.say(this.deskReflectionLineId(lastCleared));
-    this.drawDeskReflectionCard(lastCleared);
-    this.playDeskReflectionWake();
+    if (lastCleared !== "none") {
+      this.drawDeskReflectionCard(lastCleared);
+      this.playDeskReflectionWake();
+    }
     this.playRunaAttention();
 
+    // Runa points to the next arch. Its name works right here, including
+    // when that arch leads back to a checkpoint rather than a new chapter.
+    const next = ARCHES.findIndex(arch => !state.realms[arch.id]?.cleared);
+    if (next >= 0) this.registerRealmPortalTarget(ARCHES[next], next, false, { fontSize: 24, entryDelayMs: 40 });
     this.registerDeskAlmanacTarget();
     this.registerPortalReturnTarget(70);
   }

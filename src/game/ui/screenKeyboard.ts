@@ -28,6 +28,7 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text = "") 
 
 function wordLabel(word: VisibleWord) {
   const node = el("span", "inscription");
+  if (!word.relic) node.dataset.word = word.typed + word.remaining;
   if (word.direction) node.append(el("small", "", directions[word.direction] ?? word.direction));
   if (word.typed) node.append(el("span", "struck", word.typed));
   if (word.remaining.startsWith(" ")) {
@@ -94,6 +95,11 @@ function makeReadout(toggle: HTMLButtonElement) {
   const speaker = el("span", "byline");
   const caption = el("p", "line");
   const task = el("p", "instruction");
+  const help = el("div", "typing-help");
+  const inlineHelp = el("span", "inline-help");
+  inlineHelp.setAttribute("role", "status");
+  top.insertBefore(inlineHelp, status);
+  help.setAttribute("role", "status");
   const selected = el("strong", "current");
   const timing = el("div", "bell-light");
   const marks = el("div", "ward-marks");
@@ -111,7 +117,7 @@ function makeReadout(toggle: HTMLButtonElement) {
     scroll.addEventListener("scroll", () =>
       scroll.classList.toggle("more", scroll.scrollHeight > scroll.clientHeight + scroll.scrollTop + 4), { passive: true });
   }
-  panel.append(top, copy, selected, timing, marks, words);
+  panel.append(top, copy, selected, timing, marks, help, words);
   const refreshOverflow = (node: HTMLElement) => {
     const extra = node.scrollHeight - node.clientHeight;
     node.classList.toggle("more", extra > node.scrollTop + 4);
@@ -147,8 +153,13 @@ function makeReadout(toggle: HTMLButtonElement) {
       else caption.removeAttribute("role");
     }
     setKeyText(status, display.status);
+    const tip = mode === "keys" && display.guide?.text;
+    const advice = tip ? tip.replace("Press Esc", "Tap Release").replace("Press Space", "Tap Space") : "";
+    setKeyText(help, advice ? "Runa · " + advice : "");
+    setKeyText(inlineHelp, advice);
     panel.classList.toggle("large", Boolean(display.large));
     panel.classList.toggle("book", scene === "AlmanacScene");
+    panel.classList.toggle("study", scene === "OpeningScene");
     panel.classList.toggle("moving-scrolls", !!display.movingScrolls);
     const browsing = mode === "browse";
     const copyText = touchInstructions(display.caption ?? "", !!display.reading, browsing && scene === "AlmanacScene");
@@ -291,8 +302,9 @@ export function installScreenKeyboard(game: Phaser.Game) {
   function renderKeys() {
     const confirm = current === "SettingsScene" && !!data.selected;
     const turns = data.pageTurns;
+    const guided = data.guide ? state.guidedKeys(data.guide.keys, data.words ?? []) : [];
     const layout = [mode, data.presentation, data.automatic, confirm, data.arrows, turns?.previous, turns?.next,
-      state.numbers, state.shift, state.caps, state.alt, data.reading, data.back].join("|");
+      state.numbers, state.shift, state.caps, state.alt, data.reading, data.back, guided].join("|");
     if (lastLayout === layout) return;
     lastLayout = layout;
     const reader = mode !== "keys";
@@ -336,6 +348,7 @@ export function installScreenKeyboard(game: Phaser.Game) {
         if (name === "r" && data.reading === "replay") label = "Read again";
         if (name === "Escape" && data.back) label = data.back;
         if (name === "Enter" && data.reading) label = "Continue";
+        key.classList.toggle("guided-key", !reader && guided.includes(name));
         key.classList.toggle("lit", name === "Enter" && (!!data.reading || confirm));
         if (name === "Shift" || name === "Caps" || name === "Alt") {
           const held = name === "Shift" ? state.shift : name === "Caps" ? state.caps : state.alt;
@@ -372,6 +385,16 @@ export function installScreenKeyboard(game: Phaser.Game) {
   strip.addEventListener("keydown", keyboardButton);
   readout.panel.addEventListener("keydown", keyboardButton);
   show.addEventListener("keydown", keyboardButton);
+  readout.panel.addEventListener("click", event => {
+    if (!enabled || data.automatic) return;
+    const word = (event.target as Element).closest<HTMLElement>(".inscription")?.dataset.word;
+    if (!word) return;
+    if (mode === "browse" && current === "PortalChamberScene") {
+      showBrowseKeys = true;
+      draw();
+    }
+    if (mode === "keys") readerScene?.events.emit("almanac-word-help", word);
+  });
   const pressed = new Map<number, HTMLButtonElement>();
   // Touch compatibility clicks can report detail 0 even after a matched
   // pointerdown. Remember the button through its click, including when a

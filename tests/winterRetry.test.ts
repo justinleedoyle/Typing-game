@@ -28,8 +28,8 @@ function fixture(index: number, reduced = false) {
   let flashes = 0;
   const tasks: string[] = [], captions: string[] = [], spoken: string[] = [], checkpoints: any[] = [], scheduled: any[] = [];
   const wolves = Array.from({ length: index === 0 ? 1 : index === 1 ? 2 : 4 }, () => ({ dismissed: 0, dismiss() { this.dismissed++; } }));
-  const Winter = new Function("candleAfterHit", "CANDLE_RESET_FLOOR", "reducedFlashes", compiled + "; return Winter;")(
-    candleAfterHit, CANDLE_RESET_FLOOR, () => reduced,
+  const Winter = new Function("candleAfterHit", "CANDLE_RESET_FLOOR", "reducedFlashes", "SPELL_COST", compiled + "; return Winter;")(
+    candleAfterHit, CANDLE_RESET_FLOOR, () => reduced, SPELL_COST,
   );
   const scene = new Winter();
   Object.assign(scene, {
@@ -65,21 +65,21 @@ function fixture(index: number, reduced = false) {
   };
 }
 
-await suite("Winter retry clarity: first-entry wave cards retain their existing teaching and single Continue", () => {
+await suite("Winter lessons: one new idea at a time and one Continue before each encounter", () => {
   const expectedCaptions = [
-    "Type the word before the wolf reaches Wren. Candles show health, Heart shows accuracy. Clean typing fills Soul. For thunder, hold Shift on the first letter. You can always type without it.",
-    "two more — together, this time. they come as a pair.",
-    "the pack closes. something larger watches from behind them.",
+    "A wolf is coming. Type the word above it to send it away. If it reaches Wren, a candle goes out.",
+    "Two wolves! Type one word, then the other. Thunder is optional. Correct letters fill Soul. With " + SPELL_COST + " Soul, hold Shift on the first letter. Finish that word to push the other wolf back.",
+    "The whole pack is here. Heart shows how accurately you type. Watch for their leader.",
   ];
   const expectedTasks = [
-    "Act II · Type the wolf word. Candles keep Wren safe; Soul buys thunder.",
-    "Act II · Two wolves. Type the nearer threat first; Esc releases your word.",
+    "Type the word above the wolf.",
+    "Thunder is optional. You can type both words as usual.",
     "Act III · Clear the pack, then name the leader. Keep a candle lit.",
   ];
   for (const index of [0, 1, 2]) {
     const f = fixture(index);
     f.scene.startWave(index);
-    assertEqual([f.captions, f.tasks], [[expectedCaptions[index]], [expectedTasks[index]]], "new retry wording never changes the first-entry card");
+    assertEqual([f.captions, f.tasks], [[expectedCaptions[index]], [expectedTasks[index]]], "first encounter is just one word, the second introduces thunder, the pack adds accuracy");
     assertEqual([f.gates(), f.spawned(), f.scene.waveActive], [1, 0, false], "the original held card waits before any live encounter starts");
     assertEqual(f.scene.candles, 3, "ordinary entry does not change resources");
     f.next();
@@ -196,7 +196,7 @@ await suite("Winter retry clarity: a later ordinary entry cannot inherit transie
   f.scene.startWave(2, { retry: true });
   f.next();
   f.scene.startWave(2);
-  assertEqual(f.captions.at(-1), "the pack closes. something larger watches from behind them.", "per-call retry presentation cannot leak into a later normal visit");
+  assertEqual(f.captions.at(-1), "The whole pack is here. Heart shows how accurately you type. Watch for their leader.", "per-call retry presentation cannot leak into a later normal visit");
   assert(f.tasks.at(-1)!.startsWith("Act III"), "ordinary phase instructions return without clearing any scene-level retry flag");
   assertEqual([f.gates(), f.spawned()], [2, 1], "the subsequent normal entry retains its own original single gate");
 });

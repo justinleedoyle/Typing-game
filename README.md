@@ -8,7 +8,7 @@ The full design plan lives in [`RESEARCH_AND_PLAN.md`](./RESEARCH_AND_PLAN.md).
 
 [Play The Portalwright’s Almanac](https://almanac.justindoyle.io/) or use the [original play link](https://justinleedoyle.github.io/Typing-game/). Start as a guest with **Begin**. **How to play** includes a lamp you can practice on without changing your journey.
 
-A keyboard types one letter at a time. On phones and tablets, the game includes its own keyboard, the current line, available words and timing cues. You can show or hide the keys at any time. Use **Esc** to release a word, pause or go back. **Save & return** checks the save before you leave.
+A keyboard types one letter at a time. On phones and tablets, the game includes its own keyboard, the current line, available words and timing cues. The keys make room for the art during story passages. Use Continue to advance or Read again to return to the start of a line. The keyboard returns for typing. In the Almanac, at Runa’s desk and on the keepsake shelf, Show keys opens the typing shortcuts. Use **Esc** to release a word, pause or go back. **Save & return** checks the save before you leave.
 
 ### Keep a journey
 

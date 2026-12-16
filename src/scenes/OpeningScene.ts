@@ -105,8 +105,11 @@ export class OpeningScene extends Phaser.Scene {
   // target can be cleared when its sibling is claimed.
   private beat2_5Targets: TextWordTarget[] = [];
 
+  private awaitingSibling = false;
+
   playReadout(): PlayReadout {
     const display = chapterReadout(this.typingInput, this.narration, this.reading);
+    if (this.awaitingSibling) display.presentation = "story";
     display.large = this.store.get().textScale === "large";
     return display;
   }
@@ -126,6 +129,7 @@ export class OpeningScene extends Phaser.Scene {
     this.openingWren = null;
     this.openingWrenSprite = null;
     this.openingDepartureStarted = false;
+    this.awaitingSibling = false;
     this.siblingKeepsake = null;
     this.studyTypingPulseTimes = new WeakMap();
     this.studyWordAnchorReleases = [];
@@ -380,6 +384,7 @@ export class OpeningScene extends Phaser.Scene {
       this.clearStudyWordAnchors();
       this.clearIdentityChoiceCards(true);
       this.narration.clear();
+      this.awaitingSibling = true;
       this.wrenGender = gender;
       this.store.update((s) => {
         s.wrenGender = gender;
@@ -426,6 +431,7 @@ export class OpeningScene extends Phaser.Scene {
    *  boy Wren → Saga (small, curious, drawing); girl Wren → Magnus (taller,
    *  half-amused, half-worried). Dialogue lines are spec-locked per §5.5.2. */
   private beat3(): void {
+    this.awaitingSibling = false;
     this.checkpoint("sibling");
     const isBoy = this.wrenGender === "boy";
     this.setNarrator(

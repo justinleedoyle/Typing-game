@@ -53,7 +53,7 @@ function guide(close: () => void): RecoveryDialog {
   content.append(sample, hint, keys);
   for (const [lead, description] of [
     ["Choose a path", "Type one highlighted word or phrase, including spaces and marks. The last letter makes the choice."],
-    ["Read at your pace", "Use Continue or press Enter or Space. R repeats a line when shown."],
+    ["Read at your pace", "Tap Continue or press Enter or Space. Read again (R) repeats a line. Keys return when it’s time to type."],
     ["Use the keys", "⇧ makes one capital. ⇪ keeps capitals on until you tap it again. ␣ means Space."],
     ["Change your mind", "⌫ undoes a letter. Release or Esc clears the word. With no word started, Pause or Esc opens the menu."],
     ["Keep your place", "This browser remembers checkpoints. Use Save & return before leaving. Move a journey copies your save to another browser or site."],

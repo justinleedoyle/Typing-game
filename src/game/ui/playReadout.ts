@@ -12,6 +12,9 @@ export interface PlayReadout {
   /** Unlocked destinations stay typeable while the next arch leads. */
   revisits?: readonly string[];
   reading?: "continue" | "replay";
+  /** Stay with a painting during a scripted interlude, or offer optional
+   * typing while browsing the book and keepsakes. */
+  presentation?: "story" | "browse";
   status?: string;
   timing?: { color: "blue" | "amber"; ready: boolean; boundary: boolean; until?: number };
   arrows?: "page" | "shelf" | "menu";
@@ -22,6 +25,21 @@ export interface PlayReadout {
   automatic?: boolean;
   back?: string;
 }
+export type TouchLayout = "keys" | "story" | "browse";
+
+/** An empty list alone never means it's safe to take away the keyboard.
+ * Enemies and scrolls may appear between frames. Retain a reading layout
+ * through its own brief transition, only until the scene asks for input. */
+export function touchLayout(display: PlayReadout, continuingStory: boolean, showBrowseKeys: boolean): TouchLayout {
+  if (display.reading) return "story";
+  if (display.back === "Release" || display.timing || display.movingScrolls) return "keys";
+  if (display.presentation === "browse") return showBrowseKeys ? "keys" : "browse";
+  if (display.presentation === "story" && (display.automatic || !display.words?.length)) return "story";
+  if (continuingStory && display.back === "Pause" && !display.words?.length &&
+      !display.task && !display.status && !display.arrows && !display.selected) return "story";
+  return "keys";
+}
+
 export interface ReadableScene {
   playReadout(): PlayReadout;
 }
@@ -41,6 +59,7 @@ export function chapterReadout(
     task: band?.currentTask(),
     words: held ? [] : input?.visibleWords(),
     reading: held,
+    presentation: band?.returningToLibrary ? "story" : undefined,
     back: input?.hasPendingInput() ? "Release" : "Pause",
   };
 }

@@ -11,6 +11,7 @@
 
 import Phaser from "phaser";
 import { SERIF } from "../palette";
+import { tuckAwayForStory } from "../presentation";
 import { RELICS } from "../relics";
 import { satchelIconFor } from "./satchelIcons";
 import { UI_HEX } from "./uiTheme";
@@ -175,6 +176,9 @@ function satchelShelfWidthFor(displayedCount: number, labelText: string): number
 }
 
 export class ConsoleBand {
+  /** A realm stamp and the walk back out of a memory have no more
+   * typing. Each new visit creates its own band. */
+  returningToLibrary = false;
   /** World Y of the band's top edge — scenes keep the action above this. */
   readonly bandTopY: number;
   /** Absolute screen anchor for the HeartSoulHud (right-aligned, plate off). */
@@ -233,6 +237,7 @@ export class ConsoleBand {
       .container(0, top)
       .setScrollFactor(0)
       .setDepth(DEPTH);
+    tuckAwayForStory(scene, this.container);
     this.activity = opts.activity;
     this.quietPanels = opts.quietPanels === true;
     this.fullChrome = scene.add.container(0, 0);

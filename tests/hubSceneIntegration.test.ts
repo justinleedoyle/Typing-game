@@ -465,6 +465,7 @@ await suite("Shelf inspection follows earned items through the last cabinet row 
   f.hub.enterZone("shelf", false);
   const note = () => f.hub.shelfNote?.children.map((child: any) => child.text).filter(Boolean);
   const shelf = () => f.hub.playReadout();
+  assertEqual(shelf().presentation, "browse", "shelf inspection offers keys on demand");
   assertEqual([shelf().back, shelf().arrows, shelf().words.map((word: any) => word.remaining)], ["Portals", "shelf", ["almanac"]],
     "the visible Portals key leaves the book as the only typed shelf suggestion");
   f.type("po");

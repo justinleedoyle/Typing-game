@@ -748,6 +748,8 @@ export class HauntedWoodScene extends Phaser.Scene {
     let idx = 0;
     const advance = (): void => {
       if (idx >= words.length) {
+        this.band.returningToLibrary = true;
+        this.band.setObjective("Returning to the portal library…");
         this.time.delayedCall(800, () => {
           this.cameras.main.fadeOut(700, 14, 18, 14);
           this.cameras.main.once(
@@ -2492,6 +2494,7 @@ export class HauntedWoodScene extends Phaser.Scene {
   }
 
   private showAlmanacStamp(onDone: () => void): void {
+    this.band.returningToLibrary = true;
     this.band.setObjective("Haunted Wood recorded. Returning to Holdfast…");
     playRealmClearResonance(this, {
       color: PALETTE_HEX.moss,

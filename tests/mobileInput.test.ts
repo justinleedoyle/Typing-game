@@ -1,6 +1,7 @@
 import { touchInstructions, LETTER_ROWS, NUMBER_ROWS, TypewriterKeys, sendStroke, spellLetter, standaloneKeyActivation } from "../src/mobileInput";
 import { TypingInputController, type WordTarget } from "../src/game/typingInput";
 import { TextWordTarget } from "../src/game/wordTarget";
+import { touchLayout, type PlayReadout } from "../src/game/ui/playReadout";
 import { assert, assertEqual, suite } from "./_assert";
 
 await suite("On-screen typewriter covers letters, case, spell modifiers, arrows, spaces, and punctuation", () => {
@@ -104,6 +105,8 @@ await suite("The mist conceals newly attached targets through danger and dim cha
 });
 
 await suite("Touch prompts only name the Continue key when that label is visible", () => {
+  const bell = touchInstructions("The bell tolls. Watch the blue rhythm ring below. Start a word as it opens, then finish its letters freely.", true);
+  assert(bell.includes("When the keys return") && !bell.includes("below"), "the reader explains the next beat before the timing bar appears");
   const prompt = "Path crossed. Press Enter or Space to continue.";
   assertEqual(touchInstructions(prompt, true), "Path crossed.", "one Continue affordance when reading");
   assertEqual(touchInstructions(prompt), "Path crossed. Tap Enter to continue.", "ordinary Enter label when not reading");
@@ -175,4 +178,33 @@ await suite("Switch input: a tap in the last word cannot remove letters from a n
   assert(!standaloneKeyActivation({ ...base, pointerType: "touch" }, 1275), "touch clicks cannot double type");
   assert(!standaloneKeyActivation({ ...base, clientX: 105, clientY: 275 }, 1160), "a zero-detail compatibility click with coordinates cannot double type");
   assert(!standaloneKeyActivation({ ...base, sourceCapabilities: { firesTouchEvents: true } }), "touch provenance wins even if a key was relabeled");
+});
+
+await suite("A touch reading stop makes room for its artwork until play resumes", () => {
+  const afterLine = (view: PlayReadout) => touchLayout({ back: "Pause", ...view }, true, false);
+  for (const reading of ["replay", "continue"] as const) {
+    assertEqual(touchLayout({ reading }, false, false), "story", "the reader owns the controls for either prompt");
+  }
+  assertEqual(afterLine({ words: [] }), "story", "a brief handoff does not flash the typewriter");
+  assertEqual(touchLayout({ presentation: "story" }, false, false), "story", "sibling arrival and embrace stay with the painting");
+  assertEqual(touchLayout({ presentation: "story", automatic: true }, false, false), "story", "the final seal has no active keyboard");
+  assertEqual(touchLayout({ words: [], back: "Pause" }, false, false), "keys", "waiting for an enemy is not a reading cue");
+  for (const view of [
+    { presentation: "story", words: [{ typed: "", remaining: "endure" }] },
+    { words: [{ typed: "", remaining: "Wren" }] }, { status: "1 candle" }, { back: "Release" },
+    { arrows: "menu" }, { movingScrolls: true }, { task: "Type the phrase." },
+    { timing: { ready: false, color: "blue", boundary: true } },
+  ] satisfies PlayReadout[]) {
+    assertEqual(afterLine(view), "keys", "active play, menus and first letters are never hidden");
+  }
+});
+
+await suite("Browse with page controls, reveal the keyboard for shortcuts, and retain a way out", () => {
+  for (const arrows of ["page", "shelf", undefined] as const) {
+    const view = { presentation: "browse", arrows } as const;
+    assertEqual(touchLayout(view, false, false), "browse", "reading does not require typing");
+    assertEqual(touchLayout(view, false, true), "keys", "Show keys opens the full keyboard");
+    assertEqual(touchLayout({ ...view, back: "Release" }, false, false), "keys", "a hardware prefix also reveals Release");
+    assertEqual(touchLayout({ arrows: "menu" }, false, false), "keys", "a pause menu keeps normal navigation");
+  }
 });

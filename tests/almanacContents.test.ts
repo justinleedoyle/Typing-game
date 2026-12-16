@@ -130,6 +130,7 @@ function journey(state: Readonly<SaveState>) {
 await suite("Almanac contents: empty and partial books expose only the original cleared and stamped destinations", async () => {
   const emptyState = emptySave(); emptyState.almanacLore = ["scholar-ettas-last-volume", "unknown-imported-page"];
   const empty = fixture(emptyState), emptyBefore = journey(empty.store.get());
+  assertEqual(empty.book.playReadout().presentation, "browse", "even one spread starts with room to read");
   assertEqual(empty.book.playReadout().pageTurns, { previous: false, next: false }, "a single spread offers no dead page turns");
   assertEqual(empty.book.playReadout().words.map((w: any) => w.remaining), ["contents"], "Close has its own on-screen key");
   empty.type("contents");

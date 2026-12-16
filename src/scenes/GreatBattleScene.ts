@@ -1,7 +1,7 @@
 import { chapterReadout, type PlayReadout } from "../game/ui/playReadout";
 import { beginAssetLoad, assetLoadBlocked } from "../game/assetLoadRecovery";
 import { installChapterMenu } from "../game/ui/pauseMenu";
-import { decorativeTween, reducedFlashes, reducedMotion } from "../game/presentation";
+import { tuckAwayForStory, decorativeTween, reducedFlashes, reducedMotion } from "../game/presentation";
 import { isPuristToggleKey, togglePuristMode } from "../game/purist";
 import Phaser from "phaser";
 import { applySceneActorLighting } from "../game/actorLighting";
@@ -545,6 +545,8 @@ export class GreatBattleScene extends Phaser.Scene {
   // Phase 2
   private quietLordContainer!: Phaser.GameObjects.Container;
   private againText!: Phaser.GameObjects.Text;
+  // Only scripted pauses yield the keyboard. A gap between live targets is still play.
+  private watchingLord = false;
   private closingWord: "Again" | "Again." | null = null;
   private strikeLineGraphic!: Phaser.GameObjects.Graphics;
   private phase2Round1Words: string[] = [];
@@ -581,10 +583,18 @@ export class GreatBattleScene extends Phaser.Scene {
 
   playReadout(): PlayReadout {
     // Echo the painted seal at reading size. It is never another typing target.
-    if (this.closingWord) return { speaker: "The Quiet Lord", caption: this.closingWord, large: true, automatic: true };
+    if (this.closingWord) return { presentation: "story", speaker: "The Quiet Lord", caption: this.closingWord, large: true, automatic: true };
     const display = chapterReadout(this.typingInput, this.narration, undefined, this.band);
-    if (this.runOver) display.automatic = true;
-    if (this.candleGroup?.visible) display.status = `${this.candles} candles`;
+    if (this.runOver) {
+      // The objective explains how to try again. It stays for the return.
+      display.automatic = true;
+      display.presentation = "story";
+    } else if (this.watchingLord) {
+      display.presentation = "story";
+      display.task = "";
+    } else if (this.candleGroup) {
+      display.status = this.candles === 1 ? "1 candle" : `${this.candles} candles`;
+    }
     display.large = this.store.get().textScale === "large";
     return display;
   }
@@ -617,6 +627,7 @@ export class GreatBattleScene extends Phaser.Scene {
     this.wrenDefender = undefined;
     this.wrenDefenderSprite = undefined;
     this.runOver = false;
+    this.watchingLord = false;
     this.closingWord = null;
     this.waveCandleLost = false;
     this.phase2Round1Words = [];
@@ -784,6 +795,7 @@ export class GreatBattleScene extends Phaser.Scene {
       .setOrigin(0.5)
       .setDepth(1500);
     this.redrawCandles();
+    tuckAwayForStory(this, candleLabel, this.candleGroup);
     this.stageFinaleMeterObject(candleLabel, 70, { offsetY: 5 });
     this.stageFinaleMeterObject(this.candleGroup, 95, { offsetY: 8 });
     this.band.setObjective("Guard the last wall; keep the candles lit.");
@@ -846,6 +858,7 @@ export class GreatBattleScene extends Phaser.Scene {
   }
 
   private startDirectFinalPhraseDevRoute(): void {
+    this.watchingLord = true;
     this.clearActiveTargets();
     this.dismissWallWard(520);
     this.preparePhase2RelicState();
@@ -2281,6 +2294,7 @@ export class GreatBattleScene extends Phaser.Scene {
 
     // §5.5.11 — Zero allies: Walked Alone tone — no chorus, quiet music
     if (this.waveQueue.length === 0) {
+      this.watchingLord = true;
       this.soundscape?.setMood("finale-alone");
       this.narration.say("finale_phase1_walked_alone");
       this.time.delayedCall(2000, () => this.transitionToPhase2());
@@ -2316,7 +2330,7 @@ export class GreatBattleScene extends Phaser.Scene {
     const satchel = this.store.get().satchel;
 
     if (this.waveQueue.length === 0) {
-      // All waves done
+      this.watchingLord = true;
       this.time.delayedCall(1000, () => {
         this.narration.say("finale_phase1_lord_arrives");
         this.time.delayedCall(1800, () => this.transitionToPhase2());
@@ -3274,6 +3288,7 @@ export class GreatBattleScene extends Phaser.Scene {
   }
 
   private transitionToPhase2(): void {
+    this.watchingLord = true;
     this.clearActiveTargets();
     this.dismissWallWard();
     this.enemies = [];
@@ -3491,6 +3506,7 @@ export class GreatBattleScene extends Phaser.Scene {
   // existing counter rounds (startPhase2a onward) follow.
 
   private startFacetPhase(): void {
+    this.watchingLord = false;
     if (this.runOver) return;
     const state = this.store.get();
     const clearedRealmIds = WAVE_DEFS.map((w) => w.realmId).filter(
@@ -4542,6 +4558,7 @@ export class GreatBattleScene extends Phaser.Scene {
   }
 
   private onSpellWordComplete(): void {
+    this.watchingLord = true;
     this.setNarrator("The Quiet Lord fades, leaving one word behind.");
     this.band.setObjective("");
     this.tweens.add({
@@ -4695,6 +4712,7 @@ export class GreatBattleScene extends Phaser.Scene {
   }
 
   private deliverFinalPhrase(): void {
+    this.watchingLord = false;
     const phrase = selectFinalPhrase(this.store.get().satchel);
     const words = phrase.split(" ");
     this.setNarrator(`One word at a time, including punctuation. Spaces are optional.\n${phrase}`);
@@ -4737,6 +4755,7 @@ export class GreatBattleScene extends Phaser.Scene {
           this.runFinalPhraseWords(words, idx + 1);
           return;
         }
+        this.watchingLord = true;
         this.setNarrator(words.join(" "));
         this.band.setObjective("");
         this.commitFinalVictory();

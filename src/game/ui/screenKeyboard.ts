@@ -1,6 +1,7 @@
 import type Phaser from "phaser";
 import { touchInstructions, chooseScreenKeys, LETTER_ROWS, NUMBER_ROWS, screenKeysChosen, sendStroke, standaloneKeyActivation, suggestScreenKeys, TypewriterKeys } from "../../mobileInput";
-import type { PlayReadout, ReadableScene } from "./playReadout";
+import { touchLayout, type PlayReadout, type ReadableScene, type TouchLayout } from "./playReadout";
+import { reducedMotion } from "../presentation";
 import { WOOD_DIRECTION_PUNCTUATION } from "../wordBank";
 import type { VisibleWord } from "../typingInput";
 import { setKeyText } from "./keyMarks";
@@ -70,13 +71,22 @@ function makeReadout(toggle: HTMLButtonElement) {
   const overflow = new ResizeObserver(() => { refreshOverflow(copy); refreshOverflow(words); });
   overflow.observe(copy); overflow.observe(words);
   let lastWords = "", lastCopy = "", lastFill = "";
-  return { panel, destroy: () => overflow.disconnect(), update(scene: string, display: PlayReadout, keys: TypewriterKeys) {
+  const replay = () => {
+    copy.scrollTop = 0;
+    // A replay repeats identical text. Give it a visible response even in
+    // a short paragraph where there's nothing to scroll back.
+    caption.replaceChildren(...caption.childNodes);
+    if (!document.body.classList.contains("still-page") && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      copy.animate([{ opacity: .65, transform: "translateY(3px)" }, { opacity: 1, transform: "none" }], 220);
+    }
+  };
+  return { panel, replay, destroy: () => overflow.disconnect(), update(scene: string, display: PlayReadout, keys: TypewriterKeys) {
     setKeyText(where, CHAPTERS[scene]);
     setKeyText(status, display.status);
     panel.classList.toggle("large", Boolean(display.large));
     panel.classList.toggle("book", scene === "AlmanacScene");
     panel.classList.toggle("moving-scrolls", !!display.movingScrolls);
-    const copyText = touchInstructions(display.caption ?? "");
+    const copyText = touchInstructions(display.caption ?? "", !!display.reading);
     const turn = caption.textContent !== copyText;
     setKeyText(speaker, display.speaker);
     setKeyText(caption, copyText);
@@ -114,9 +124,7 @@ function makeReadout(toggle: HTMLButtonElement) {
     words.classList.toggle("portal-choices", display.revisits !== undefined);
     words.classList.remove("story-choices");
     words.replaceChildren();
-    if (display.reading) {
-      words.append(el("span", "reading", display.reading === "replay" ? "Continue   ·   R to read again" : "Continue when ready"));
-    } else if (display.words?.length) {
+    if (!display.reading && display.words?.length) {
       const isRevisit = (word: VisibleWord) => display.revisits?.includes(word.typed + word.remaining);
       const revisits = display.words.filter(isRevisit);
       const actions = display.words.filter(w => !w.relic && !isRevisit(w));
@@ -181,13 +189,23 @@ export function installScreenKeyboard(game: Phaser.Game) {
   const state = new TypewriterKeys();
   let enabled = false, current = "", lastLayout = "";
   let data: PlayReadout = {};
+  let mode: TouchLayout = "keys";
+  let showBrowseKeys = false;
+  let readerScene: Phaser.Scene | undefined;
   const reset = () => { state.reset(); if (enabled) renderKeys(); };
   const change = (value: boolean) => {
     (document.activeElement as HTMLElement | null)?.blur?.();
     chooseScreenKeys(value);
   };
   show.onclick = () => change(true);
-  hide.onclick = () => change(false);
+  hide.onclick = () => {
+    if (data.presentation !== "browse") return change(false);
+    // Opening a keyboard for a chapter name is local to this page. Do
+    // not overwrite the player's preference for the rest of the game.
+    hide.blur();
+    showBrowseKeys = mode === "browse";
+    draw();
+  };
   const sections: HTMLDivElement[] = [];
   for (let i = 0; i < 6; i++) {
     const line = el("div", "key-line");
@@ -205,17 +223,30 @@ export function installScreenKeyboard(game: Phaser.Game) {
     return node;
   };
   function renderKeys() {
-    const confirm = !!data.reading || data.arrows === "menu" || (current === "SettingsScene" && !!data.selected);
+    const confirm = data.arrows === "menu" || (current === "SettingsScene" && !!data.selected);
     const turns = data.pageTurns;
-    const layout = [confirm, data.arrows, turns?.previous, turns?.next,
+    const layout = [mode, data.presentation, data.automatic, confirm, data.arrows, turns?.previous, turns?.next,
       state.numbers, state.shift, state.caps, state.alt, data.reading, data.back].join("|");
     if (lastLayout === layout) return;
     lastLayout = layout;
+    const reader = mode !== "keys";
+    strip.setAttribute("aria-label", reader ? "Reading controls" : "On-screen keyboard");
+    hide.hidden = mode === "story" || (data.presentation === "browse" && data.back === "Release");
+    setKeyText(hide, mode === "browse" ? "Show keys" : "Hide keys");
     const nav = data.arrows === "menu" ? ["ArrowLeft", "ArrowUp", "ArrowDown", "ArrowRight"]
       : data.arrows ? ["ArrowLeft", "ArrowRight"] : [];
     strip.classList.toggle("page-turns", !!turns);
     strip.classList.toggle("with-nav", !!nav.length);
-    const rows: readonly (readonly string[])[] = [nav, ...(state.numbers ? NUMBER_ROWS : LETTER_ROWS), ["Escape", "Space", "Enter"]];
+    const controls: string[] = [];
+    if (reader && !data.automatic) {
+      controls.push("Escape");
+      if (mode === "browse") controls.push(...nav);
+      if (data.reading === "replay") controls.push("r");
+      if (data.reading) controls.push("Enter");
+    }
+    const rows: readonly (readonly string[])[] = reader
+      ? [[], [], [], [], [], controls]
+      : [nav, ...(state.numbers ? NUMBER_ROWS : LETTER_ROWS), ["Escape", "Space", "Enter"]];
     rows.forEach((row, i) => {
       const section = sections[i];
       section.hidden = !row.length;
@@ -227,15 +258,18 @@ export function installScreenKeyboard(game: Phaser.Game) {
           key.replaceWith(next);
           key = next;
         }
+        key.tabIndex = reader ? 0 : -1;
         let label = KEY_NAMES[name] ?? state.legend(name);
         const pageKey = turns && (name === "ArrowLeft" || name === "ArrowRight");
         const shelfKey = data.arrows === "shelf" && (name === "ArrowLeft" || name === "ArrowRight");
         key.disabled = pageKey ? !(name === "ArrowLeft" ? turns.previous : turns.next)
           : shelfKey && data.back === "Release";
-        if (pageKey) label = name === "ArrowLeft" ? "← Previous" : "Next →";
+        if (reader && (pageKey || shelfKey)) label = name === "ArrowLeft" ? "Previous" : "Next";
+        else if (pageKey) label = name === "ArrowLeft" ? "← Previous" : "Next →";
+        if (name === "r" && data.reading === "replay") label = "Read again";
         if (name === "Escape" && data.back) label = data.back;
         if (name === "Enter" && data.reading) label = "Continue";
-        key.classList.toggle("lit", (name === "r" && data.reading === "replay") || (name === "Enter" && confirm));
+        key.classList.toggle("lit", name === "Enter" && (!!data.reading || confirm));
         if (name === "Shift" || name === "Caps" || name === "Alt") {
           const held = name === "Shift" ? state.shift : name === "Caps" ? state.caps : state.alt;
           key.setAttribute("aria-pressed", String(held));
@@ -243,7 +277,7 @@ export function installScreenKeyboard(game: Phaser.Game) {
         setKeyText(key, label);
         const accessible = pageKey ? (name === "ArrowLeft" ? "Previous page" : "Next page")
           : shelfKey ? (name === "ArrowLeft" ? "Previous keepsake" : "Next keepsake")
-          : name === "Escape" || name === "Enter" ? label : name.replace("Arrow", "Arrow ");
+          : reader || name === "Escape" || name === "Enter" ? label : name.replace("Arrow", "Arrow ");
         if (key.getAttribute("aria-label") !== accessible) key.setAttribute("aria-label", accessible);
       });
     });
@@ -256,6 +290,16 @@ export function installScreenKeyboard(game: Phaser.Game) {
     renderKeys();
   };
   const keyFrom = (event: Event) => (event.target as HTMLElement).closest<HTMLButtonElement>("[data-key]");
+  // When a reader tabs to a control, the browser should activate that
+  // button once. The game's hardware shortcuts still work everywhere else.
+  const keyboardButton = (event: KeyboardEvent) => {
+    if (event.key !== " " && event.key !== "Enter") return;
+    event.stopPropagation();
+    if (event.repeat) event.preventDefault();
+  };
+  strip.addEventListener("keydown", keyboardButton);
+  hide.addEventListener("keydown", keyboardButton);
+  show.addEventListener("keydown", keyboardButton);
   const pressed = new Map<number, HTMLButtonElement>();
   // Touch compatibility clicks can report detail 0 even after a matched
   // pointerdown. Remember the button through its click, including when a
@@ -302,7 +346,12 @@ export function installScreenKeyboard(game: Phaser.Game) {
     const available = !!active?.playReadout && active.sys.isActive() && !modal();
     const want = available && useKeys;
     show.hidden = !available || want || !(suggested || name === "ChapterPauseMenu");
-    if (current !== name || enabled !== want) {
+    const changed = current !== name || enabled !== want;
+    if (changed) {
+      readerScene?.events.off("almanac-read-again", readout.replay);
+      if (mode === "story") readerScene?.events.emit("almanac-story-view", false);
+      readerScene = want ? active : undefined;
+      readerScene?.events.on("almanac-read-again", readout.replay);
       current = name;
       enabled = want;
       state.reset();
@@ -310,13 +359,36 @@ export function installScreenKeyboard(game: Phaser.Game) {
       readout.panel.hidden = strip.hidden = !enabled;
       document.body.classList.toggle("with-keys", enabled);
     }
-    if (!enabled || !active?.playReadout) return;
+    if (!enabled || !active?.playReadout) {
+      if (changed) {
+        delete document.body.dataset.reader;
+        delete area.dataset.painting;
+        document.body.classList.remove("still-page");
+      }
+      return;
+    }
     const next = active.playReadout();
+    if (changed || next.presentation !== "browse" || data.back === "Release" ||
+        next.status !== data.status || next.speaker !== data.speaker) showBrowseKeys = false;
+    const nextMode = touchLayout(next, !changed && mode === "story", showBrowseKeys);
+    if (changed || nextMode !== mode) {
+      // The last row reuses Enter and Escape. Do not leave focus on a
+      // repurposed reading button that could consume the next typed space.
+      if (strip.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
+      mode = nextMode;
+      active.events.emit("almanac-story-view", mode === "story");
+      state.reset();
+      if (mode === "keys") delete document.body.dataset.reader;
+      else document.body.dataset.reader = mode;
+      area.dataset.painting = name;
+      document.body.classList.toggle("still-page", reducedMotion(active));
+    }
+    if (mode === "story" && next.words?.length) next.words = [];
     // The duel's counters end with capitals. Start the next counter or the
     // final sentence in lowercase, without disturbing Caps inside a word.
     const counterEnded = name === "GreatBattleScene" && data.words?.some(w => w.matchCase)
       && !next.words?.some(w => w.matchCase);
-    if (counterEnded || (next.reading && !data.reading)) state.reset();
+    if (counterEnded) state.reset();
     data = next;
     strip.classList.toggle("hyphen-boundary", Boolean(data.timing?.boundary));
     strip.classList.toggle("hyphen-ready", Boolean(data.timing?.boundary && data.timing.ready));
@@ -338,7 +410,10 @@ export function installScreenKeyboard(game: Phaser.Game) {
     window.removeEventListener("almanac-keyboard", resize);
     window.removeEventListener("blur", reset);
     game.events.off("poststep", draw);
-    document.body.classList.remove("with-keys");
+    readerScene?.events.off("almanac-read-again", readout.replay);
+    delete document.body.dataset.reader;
+    delete area.dataset.painting;
+    document.body.classList.remove("with-keys", "still-page");
     readout.destroy(); readout.panel.remove(); strip.remove(); show.remove();
   });
 }

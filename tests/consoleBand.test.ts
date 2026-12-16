@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import ts from "typescript";
 import { assert, assertEqual, suite } from "./_assert";
+import { tuckAwayForStory } from "../src/game/presentation";
 import { ChapterReading } from "../src/game/ui/chapterReading";
 
 // Exercise the actual readout methods with measured inert text and a fake
@@ -148,6 +149,7 @@ const moduleCode = ts.transpileModule(source.text, {
 const moduleExports: { ConsoleBand?: any } = {};
 new Function("require", "exports", moduleCode)((id: string) => {
   if (id === "phaser") return { default: { Scenes: { Events: { SHUTDOWN: "shutdown", DESTROY: "destroy", PRE_UPDATE: "preupdate" } } } };
+  if (id === "../presentation") return { tuckAwayForStory };
   if (id === "./chapterReading") return { ChapterReading };
   if (id === "../palette") return { SERIF: "serif" };
   if (id === "../relics") return { RELICS: {} };
@@ -198,6 +200,10 @@ await suite("console story mode: actual held cards quiet chrome, retain resource
     band.setObjective("Type each word, including punctuation. No spaces between prompts.");
     assert(band.objectiveContainer.visible, "punctuation and spacing guidance remains visible on a playable story beat");
     reader.show(() => {}, () => {});
+    events.emit("almanac-story-view", true);
+    assert(!band.container.visible, "the touch reader can leave the whole painting clear");
+    events.emit("almanac-story-view", false);
+    assert(band.container.visible, "resuming play or switching to hardware keys restores the same instruments");
     assert(!band.objectiveContainer.visible, "the held card owns the single Continue cue");
     assertEqual((reader as any).hint.fontSize, scale === "large" ? 28 : 22, "the actual reading control honors text scale");
     band.showNotice("A keepsake answers.");
@@ -213,7 +219,7 @@ await suite("console story mode: actual held cards quiet chrome, retain resource
       "mode changes never move resources, charge cards or gameplay boundary");
     events.emit("shutdown");
     assert(!band.container.active && !ChapterReading.activeIn((reader as any).scene), "scene shutdown cannot retain a reading mode or live console");
-    assert(!events.listeners.some(value => value.event === "preupdate" || value.event === ChapterReading.STATE_CHANGED), "shutdown removes mode listeners");
+    assert(!events.listeners.some(value => value.event === "preupdate" || value.event === "almanac-story-view" || value.event === ChapterReading.STATE_CHANGED), "shutdown removes mode listeners");
     reader.destroy();
   }
 });

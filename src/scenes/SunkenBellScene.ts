@@ -755,6 +755,8 @@ export class SunkenBellScene extends Phaser.Scene {
     let idx = 0;
     const advance = (): void => {
       if (idx >= words.length) {
+        this.band.returningToLibrary = true;
+        this.band.setObjective("Returning to the portal library…");
         this.time.delayedCall(800, () => {
           this.cameras.main.fadeOut(700, 8, 24, 32);
           this.cameras.main.once(
@@ -3476,6 +3478,7 @@ export class SunkenBellScene extends Phaser.Scene {
   }
 
   private showAlmanacStamp(onDone: () => void): void {
+    this.band.returningToLibrary = true;
     this.setNarrator("");
     playRealmClearResonance(this, {
       color: PALETTE_HEX.frost,

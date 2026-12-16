@@ -6,6 +6,18 @@ export const PRESENTATION_CHANGED = "chapter-presentation-changed";
 export const NARRATION_LAYOUT_CHANGED = "chapter-narration-layout-changed";
 const STORE_KEY = "chapter-presentation-store";
 
+/** These instruments normally stay on the painting. The touch reader can
+ * temporarily set them aside without altering their values or animation.
+ * Only register objects whose visibility is fixed when they are created. */
+export function tuckAwayForStory(scene: Phaser.Scene, ...objects: Phaser.GameObjects.Components.Visible[]): void {
+  const instruments = objects.filter(object => object.visible);
+  const apply = (reading: boolean) => {
+    for (const instrument of instruments) instrument.setVisible(!reading);
+  };
+  scene.events.on("almanac-story-view", apply);
+  scene.events.once("shutdown", () => scene.events.off("almanac-story-view", apply));
+}
+
 /** Bind the shared player preferences before a scene creates its artwork. */
 export function installPresentation(scene: Phaser.Scene, store: SaveStore): void {
   scene.data.set(STORE_KEY, store);

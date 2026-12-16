@@ -98,7 +98,9 @@ const readingScene = {
 } as unknown as Phaser.Scene;
 const gate = new ChapterReading(readingScene, 316);
 let continued = 0;
-let replayed = 0;
+let replayed = 0, reread = 0;
+const onReread = () => { reread++; };
+readingEvents.on("almanac-read-again", onReread);
 const key = (value: string, repeat = false, ctrlKey = false) => gate.handleKey({
   key: value, repeat, ctrlKey, metaKey: false, altKey: false, preventDefault() {},
 } as KeyboardEvent);
@@ -126,6 +128,7 @@ assert.equal(continued, 0, "the key completing the previous typed beat cannot al
 clock.now = 200;
 assert.equal(key("R"), true);
 assert.equal(replayed, 1, "replay repeats the current caption without continuing");
+assert.equal(reread, 1, "a deliberate replay brings the touch reader back to the top");
 assert.equal(key("Enter", false, true), true);
 assert.equal(continued, 0, "browser shortcuts never advance a paragraph");
 assert.equal(key("x"), true, "ordinary typing stays out of the gameplay controller while reading");
@@ -145,8 +148,10 @@ assert.equal(primaryHint.x, 960, "a lone Continue prompt remains centered");
 clock.now = 800;
 assert.equal(key("R"), true);
 assert.equal(continued, 2, "replay never becomes an accidental credit exit");
+assert.equal(reread, 1, "a disabled replay cannot scroll the final page");
 assert.equal(key("Enter"), true);
 assert.equal(continued, 3, "credits retain a deliberate exit");
+readingEvents.off("almanac-read-again", onReread);
 gate.destroy();
 assert.equal(readingEvents.eventNames().length, 0, "destroy removes presentation and shutdown listeners");
 assert(displays.every((value) => value.destroyed && !value.visible), "shutdown removes the reading UI");

@@ -1,7 +1,9 @@
+import { EventEmitter } from "node:events";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
 import { COMPANION_IDS, selectFinalPhrase } from "../src/game/relicAlignment";
 import { getActiveRelicEffects } from "../src/game/relicEffects";
+import { chapterReadout, touchLayout } from "../src/game/ui/playReadout";
 import { homecomingLines } from "../src/game/homecoming";
 import { emptySave, SaveStore, CloudSaveError, type SaveState } from "../src/game/saveState";
 import { titleHomecoming } from "../src/game/titleResume";
@@ -39,7 +41,7 @@ const battleSource = ts.createSourceFile("GreatBattleScene.ts", readFileSync(new
 const battleOwner = battleSource.statements.find(ts.isClassDeclaration)!;
 const battleCreate = battleOwner.members.find(member => member.name?.getText(battleSource) === "create") as ts.MethodDeclaration;
 const audioBoot = battleCreate.body!.statements.find(statement => statement.getText(battleSource).includes("this.soundscape = installSoundscape"))!;
-const methods = ["playReadout", "runDepthWords", "onSpellWordComplete", "startPhase1", "startPhase2", "preparePhase2RelicState", "startPhase3", "deliverFinalPhrase", "runLossEnding", "onFinalPhraseComplete", "commitFinalVictory", "runPeriodSeal", "onShutdown"];
+const methods = ["playReadout", "runNextWave", "transitionToPhase2", "startFacetPhase", "runDepthWords", "onSpellWordComplete", "startPhase1", "startPhase2", "preparePhase2RelicState", "startPhase3", "deliverFinalPhrase", "runLossEnding", "onFinalPhraseComplete", "commitFinalVictory", "runPeriodSeal", "onShutdown"];
 const constants = battleSource.statements.filter(ts.isVariableStatement).map(statement => statement.getText(battleSource)).join("\n");
 const script = ts.transpileModule(`${constants}\nclass Battle { bootAudio() { ${audioBoot.getText(battleSource)} } ${methods.map(name => battleOwner.members.find(member => member.name?.getText(battleSource) === name)!.getText(battleSource)).join("\n")} }`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
 function battleFixture(satchel: string[] = [], clearedRealms: string[] = []) {
@@ -47,7 +49,7 @@ function battleFixture(satchel: string[] = [], clearedRealms: string[] = []) {
   for (const realm of clearedRealms) state.realms[realm] = { cleared: true, choices: {} };
   const saved = storeFor(state), audio = audioEvidence(), timers: Array<{ delay: number; next: () => void }> = [], phraseWords: string[][] = [];
   let snaps = 0;
-  const bindings = { WINTER_WORD_BANK: [], SUNKEN_BELL_WORD_BANK: [], FORGE_WORD_BANK: [], SKY_ISLAND_WORD_BANK: [], HAUNTED_WOOD_WORD_BANK: [],
+  const bindings = { chapterReadout, resolveFacets: () => [{}], WINTER_WORD_BANK: [], SUNKEN_BELL_WORD_BANK: [], FORGE_WORD_BANK: [], SKY_ISLAND_WORD_BANK: [], HAUNTED_WOOD_WORD_BANK: [],
     COMPANION_IDS, selectFinalPhrase, getActiveRelicEffects, UI_HEX: { ember: 0, brass: 0 }, playSceneEventPulse: noop, playBodyImpact: noop, reducedMotion: () => true,
     flashQuietLordFragment: noop, SERIF: "serif", playPeriodSnapSting: () => { snaps++; },
     Phaser: { Cameras: { Scene2D: { Events: { FADE_OUT_COMPLETE: "fade" } } } },
@@ -57,7 +59,8 @@ function battleFixture(satchel: string[] = [], clearedRealms: string[] = []) {
   const scene = new Battle();
   Object.assign(scene, {
     store: saved.store, soundscape: undefined, runOver: false, enemies: [], candles: 3, scale: { width: 1920, height: 1080 },
-    narration: { say: noop, clear: noop }, band: { setObjective: noop }, setNarrator: noop,
+    narration: { say: noop, clear: noop, currentText: () => "He is here.", speaker: () => "Runa" },
+    band: { setObjective: noop, currentTask: () => "Defend the wall." }, setNarrator: noop,
     quietLordContainer: node(960, 660), againText: node(0, 0), strikeLineGraphic: node(),
     clearActiveTargets: noop, playWallWardPulse: noop, playUntetheredWindCue: noop, showRelicNotice: noop,
     playFireflyLanternCue: noop, drawQuietLord: noop, showQuietLordDescription: noop,
@@ -65,7 +68,7 @@ function battleFixture(satchel: string[] = [], clearedRealms: string[] = []) {
     add: { graphics: () => node(), text: (x: number, y: number) => node(x, y) },
     tweens: { add: noop }, cameras: { main: { shake: noop, fadeOut: noop, once: noop } },
     time: { delayedCall(delay: number, next: () => void) { timers.push({ delay, next }); }, removeAllEvents() { timers.length = 0; } },
-    input: { keyboard: { off: noop } }, run: { end: noop }, typingInput: { reset: noop },
+    input: { keyboard: { off: noop } }, run: { end: noop }, typingInput: { reset: noop, hasPendingInput: () => false, visibleWords: () => [] },
     clearTargetAnchors: noop, dismissWrenDefender: noop, clearFacetSigil: noop, dismissWallWard: noop,
     runFinalPhraseWords: (words: string[]) => phraseWords.push(words), runWinFlash: () => audio.events.push("win-flash"),
   });
@@ -73,6 +76,29 @@ function battleFixture(satchel: string[] = [], clearedRealms: string[] = []) {
     tick(delay: number) { const index = timers.findIndex(timer => timer.delay === delay); assert(index >= 0, "the original presentation timer is scheduled"); timers.splice(index, 1)[0]!.next(); },
   };
 }
+
+await suite("The painted courtyard has room for the Quiet Lord between the wall and the duel", () => {
+  const f = battleFixture([], ["winter-mountain"]);
+  f.scene.candleGroup = { visible: true };
+  const layout = () => touchLayout(f.scene.playReadout(), false, false);
+  f.scene.waveQueue = [];
+  assertEqual(layout(), "keys", "a temporary lull in wall play retains the keyboard");
+  f.scene.runNextWave();
+  assertEqual([layout(), f.scene.playReadout().task, f.scene.playReadout().status], ["story", "", undefined],
+    "the arrival clears both the old wall goal and candles");
+  f.tick(1000); f.tick(1800); f.tick(600);
+  assertEqual(layout(), "story", "the entrance stays in view");
+  f.scene.candleGroup.visible = false;
+  f.scene.startFacetPhase();
+  assertEqual([layout(), f.scene.playReadout().status], ["keys", "3 candles"],
+    "restore combat controls and candles before the first defense");
+  f.scene.candles = 1;
+  assertEqual(f.scene.playReadout().status, "1 candle", "the last candle reads in the singular");
+  f.scene.onSpellWordComplete();
+  assertEqual(layout(), "story", "the last counter gives way to the courtyard");
+  f.scene.deliverFinalPhrase();
+  assertEqual(layout(), "keys", "the keyboard returns on the first word of the final phrase");
+});
 
 await suite("Finale audio: original wall and duel phases select their mixes without changing combat state", () => {
   for (const cleared of [[], ["winter-mountain", "haunted-wood"]]) {
@@ -104,7 +130,13 @@ await suite("Finale audio: final-phrase variants preserve original text and no-c
 await suite("Finale audio: loss drops the score, cancels the old flow and preserves all earned journey state", () => {
   const f = battleFixture(["lantern-moth"], ["sky-island"]), before = JSON.stringify(f.store.get());
   f.scene.bootAudio(); f.timers.push({ delay: 1, next: () => { throw new Error("A lost run cannot continue an old wave"); } });
+  let task = "";
+  f.scene.band.setObjective = (line: string) => { task = line; };
+  f.scene.band.currentTask = () => task;
   f.scene.runLossEnding();
+  const loss = f.scene.playReadout();
+  assertEqual([touchLayout(loss, false, false), loss.automatic, loss.task.includes("try again")], ["story", true, true],
+    "the retreat keeps the next step visible without offering inactive keys");
   assertEqual(f.moods.at(-1), "finale-loss", "the original loss replaces combat music with low open air");
   assertEqual(f.timers.map(t => t.delay), [700, 2600, 7000], "loss keeps only its existing fragment, closing line and return timers");
   assertEqual(JSON.stringify(f.store.get()), before, "a loss cannot mark the finale cleared or change any realm/satchel history");
@@ -134,7 +166,7 @@ await suite("Finale: the last counter gives way to a readable seal on the origin
   f.scene.startPhase3(); f.tick(800);
   f.scene.onFinalPhraseComplete();
   assertEqual([caption, task], ["", ""], "the final typing prompt clears before the mark");
-  assertEqual(f.scene.playReadout(), { speaker: "The Quiet Lord", caption: "Again", large: true, automatic: true },
+  assertEqual(f.scene.playReadout(), { presentation: "story", speaker: "The Quiet Lord", caption: "Again", large: true, automatic: true },
     "the phone shows the same unpunctuated word without asking the player to type it");
   f.tick(800);
   assertEqual([f.scene.playReadout().caption, f.snaps()], ["Again.", 1], "both the period and original snap land on the same beat");
@@ -158,7 +190,7 @@ const artwork = Object.fromEntries(homeSource.statements.filter(ts.isImportDecla
 function homeFixture(gender: "boy" | "girl" | null) {
   const state = emptySave(); state.typewriterAwakened = true; state.wrenGender = gender;
   state.realms["great-battle"] = { cleared: true, choices: { homecomingStarted: "yes" } };
-  const saved = storeFor(state), audio = audioEvidence(), captions: string[] = [], shutdown: Array<() => void> = [], starts: string[] = [];
+  const saved = storeFor(state), audio = audioEvidence(), captions: string[] = [], starts: string[] = [];
   const bindings = { ...artwork, beginAssetLoad: noop, assetLoadBlocked: () => false, preloadWren: noop, installChapterMenu: () => ({ handleKey: () => false, destroy: noop }),
     installSoundscape: (_scene: unknown, mood: string) => { audio.handle.setMood(mood); return audio.handle; },
     addIdleBreath: noop, addLocalGroundShadow: () => node(), applySceneActorLighting: noop, makeWrenSprite: () => node(), makeSiblingDrawing: () => node(),
@@ -171,13 +203,13 @@ function homeFixture(gender: "boy" | "girl" | null) {
   Object.assign(scene, { scale: { width: 1920, height: 1080 },
     add: { image: (x: number, y: number) => node(x, y), container: node, graphics: () => node(), rectangle: node, text: (x: number, y: number) => node(x, y) },
     tweens: { add: noop, killTweensOf: noop }, cameras: { main: { fadeIn: noop } },
-    input: { keyboard: { on: noop, off: noop } }, events: { once: (_event: string, next: () => void) => shutdown.push(next) },
+    input: { keyboard: { on: noop, off: noop } }, events: new EventEmitter(),
     scene: { start: (name: string) => starts.push(name) },
   });
   scene.init({ store: saved.store }); const before = JSON.stringify(saved.store.get()); scene.create();
   return { ...saved, ...audio, scene, before, captions, starts,
     next() { const next = scene.reading.next; assert(next, "the actual reunion/credits still offer deliberate Continue"); scene.reading.next = null; next(); },
-    shutdown() { shutdown.forEach(next => next()); },
+    shutdown() { scene.events.emit("shutdown"); },
   };
 }
 
@@ -188,7 +220,11 @@ await suite("Homecoming audio: every sibling/neutral return and credits keep one
     f.next(); f.next();
     assertEqual(f.captions, homecomingLines(gender).map(line => line.text), "audio retains each original sibling promise and Runa's closing line");
     assertEqual(f.moods, ["homecoming"], "neither embrace, returned drawing nor repeated reading restarts music");
+    f.scene.events.emit("almanac-screen-keys", true);
     f.next(); assertEqual(f.moods, ["homecoming", "credits"], "only the actual credits card lowers the same continuing resolution mix");
+    assert(!f.scene.creditsPanel.visible && f.scene.creditsText, "touch credits leave the reunion visible");
+    f.scene.events.emit("almanac-screen-keys", false);
+    assert(f.scene.creditsPanel.visible, "the same credits are available without the touch reader");
     assertEqual(JSON.stringify(f.store.get()), f.before, "music and credits do not automatically finish the saved reunion");
     f.shutdown(); assert(f.stopped(), "the actual shutdown disposes the home/credits owner");
   }

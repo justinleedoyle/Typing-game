@@ -32,6 +32,8 @@ export function standaloneKeyActivation(event: {
 export function touchInstructions(text: string, reading = false): string {
   return text
     .replace(/\bBackspace\b/g, "⌫")
+    .replace("Watch the blue rhythm ring below. Start a word as it opens, then finish its letters freely.",
+      "When the keys return, start a word on blue. Finish its letters at your own pace.")
     .replace(/ Press Enter or Space to continue\.$/, reading ? "" : " Tap Enter to continue.")
     .replace(/Press Enter or Space to continue\b/g, reading ? "Tap Continue" : "Tap Enter to continue")
     .replace("Help the huntress · Type the visible phrase; Enter / Space continues each response.", "Type the phrase to help the huntress.")

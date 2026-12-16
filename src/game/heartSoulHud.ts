@@ -9,6 +9,7 @@
 // the feedback reads as coming from the console surface as well as the actor.
 
 import Phaser from "phaser";
+import { tuckAwayForStory } from "./presentation";
 import { PALETTE, PALETTE_HEX, SERIF } from "./palette";
 import { cornerTicks, UI_HEX } from "./ui/uiTheme";
 
@@ -102,6 +103,8 @@ export class HeartSoulHud {
       .setScrollFactor(0)
       .setDepth(2000)
       .setAlpha(0);
+
+    tuckAwayForStory(scene, this.container);
 
     // Ink-tinted plate so the HUD reads against warm backdrops (Forge, Sky-Island).
     // Plate spans from the left edge of the labels to slightly past the right edge

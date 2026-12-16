@@ -26,7 +26,7 @@ import { WinterReturnStage } from "../game/winterReturnStage";
 import { ChapterReading } from "../game/ui/chapterReading";
 import { installChapterMenu } from "../game/ui/pauseMenu";
 import { realmExitHint } from "../game/ui/navigationPolicy";
-import { decorativeTween, reducedMotion, reducedFlashes } from "../game/presentation";
+import { decorativeTween, tuckAwayForStory, reducedMotion, reducedFlashes } from "../game/presentation";
 import { showAlmanacStampCard } from "../game/ui/almanacStamp";
 import { ConsoleBand } from "../game/ui/consoleBand";
 import { preloadSatchelIcons, satchelIconFor } from "../game/ui/satchelIcons";
@@ -629,6 +629,7 @@ export class WinterMountainScene extends Phaser.Scene {
       .setDepth(1500)
       .setVisible(showCombatMeters);
     if (showCombatMeters) {
+      tuckAwayForStory(this, candleLabel, this.candleGroup, thunderLabel, this.chargeGroup);
       this.stageWinterMeterObject(candleLabel, 70, { offsetY: 5 });
       this.stageWinterMeterObject(this.candleGroup, 95, { offsetY: 8 });
       this.stageWinterMeterObject(thunderLabel, 115, { offsetY: 5 });
@@ -842,6 +843,8 @@ export class WinterMountainScene extends Phaser.Scene {
     let idx = 0;
     const advance = (): void => {
       if (idx >= words.length) {
+        this.band.returningToLibrary = true;
+        this.band.setObjective("Returning to the portal library…");
         this.time.delayedCall(800, () => {
           this.cameras.main.fadeOut(700, 11, 10, 15);
           this.cameras.main.once(
@@ -3708,6 +3711,7 @@ export class WinterMountainScene extends Phaser.Scene {
   }
 
   private showAlmanacStamp(onDone: () => void): void {
+    this.band.returningToLibrary = true;
     playRealmClearResonance(this, {
       color: PALETTE_HEX.frost,
       y: this.scale.height / 2 - 70,

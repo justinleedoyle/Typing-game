@@ -792,6 +792,8 @@ export class ClockworkForgeScene extends Phaser.Scene {
     let idx = 0;
     const advance = (): void => {
       if (idx >= words.length) {
+        this.band.returningToLibrary = true;
+        this.band.setObjective("Returning to the portal library…");
         this.time.delayedCall(800, () => {
           this.cameras.main.fadeOut(700, 26, 16, 8);
           this.cameras.main.once(
@@ -2536,6 +2538,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
   }
 
   private showAlmanacStamp(onDone: () => void): void {
+    this.band.returningToLibrary = true;
     this.band.setObjective("Clockwork Forge recorded. Returning to Holdfast…");
     playRealmClearResonance(this, {
       color: PALETTE_HEX.brass,

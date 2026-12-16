@@ -282,7 +282,7 @@ export class PortalChamberScene extends Phaser.Scene {
     }
     if (this.restartingNewGame) return { caption: "Saving your new journey…", automatic: true, large: this.store.get().textScale === "large" };
     if (this.zoneActionPending && !this.confirmingNewGame) {
-      return { task: this.travellingTo, automatic: true, large: this.store.get().textScale === "large" };
+      return { task: this.travellingTo, presentation: this.travellingTo ? "story" : undefined, automatic: true, large: this.store.get().textScale === "large" };
     }
     const display = chapterReadout(this.typingInput, this.narration);
     if (!this.typingInput.hasPendingInput() && this.activeZone !== "portals") {
@@ -290,15 +290,20 @@ export class PortalChamberScene extends Phaser.Scene {
     }
     if (this.newGamePrepared) display.back = this.typingInput.hasPendingInput() ? "Release" : "Pause";
     if (this.activeZone === "shelf") {
+      display.presentation = "browse";
       const items = this.shelfItems();
       const note = keepsakeNotes(items[this.shelfIndex]);
       display.speaker = note ? note.name + "  ·  " + (this.shelfIndex + 1) + " of " + items.length : "Your shelf";
       display.caption = note ? note.flavor + " " + note.use : "Find keepsakes beyond the portals.";
-      display.task = this.typingInput.hasPendingInput() ? "Finish the word or tap Release."
-        : items.length > 1 ? "Use the arrows to browse keepsakes." : "Type almanac to read your journey.";
+      // The printed almanac command already provides the shortcut, even
+      // on an empty shelf or alongside a single keepsake.
+      display.task = this.typingInput.hasPendingInput() ? "Finish the word or tap Release." : "";
       if (items.length > 1) display.arrows = "shelf";
     }
-    if (this.activeZone === "desk") display.task = panelText(this.deskDisplayObjects);
+    if (this.activeZone === "desk") {
+      display.presentation = "browse";
+      display.task = panelText(this.deskDisplayObjects);
+    }
     if (this.activeZone === "account") display.task = panelText(this.accountDisplayObjects);
     if (this.activeZone !== "portals" && !this.typingInput.hasPendingInput()) {
       // Portals is already a key. Keep the printed command available as

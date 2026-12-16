@@ -106,7 +106,10 @@ export class ChapterReading {
     if (event.ctrlKey || event.metaKey || event.altKey) return true;
     event.preventDefault();
     if (this.scene.time.now - this.openedAt < 180) return true;
-    if (action === "replay") this.replay?.();
+    if (action === "replay" && this.replay) {
+      this.replay();
+      this.scene.events.emit("almanac-read-again");
+    }
     if (action === "continue") {
       const next = this.next;
       this.clear();

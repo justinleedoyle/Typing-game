@@ -958,6 +958,7 @@ await suite("Holdfast accepts a sentence at full speed with or without spaces be
     for (const key of input) Keys.prototype.onKeyDown.call(scene, { key, preventDefault() {} });
     assertEqual(registered, words, "one registration for each word");
     assertEqual(settled, words.join(" "), "only the completed sentence remains while the final word fades");
+    assert(scene.watchingLord, "the touch keyboard retreats at the final punctuation before the seal");
     assertEqual([misses, matches, won], [0, words.join("").length, 1], "no dropped first letters, false misses or duplicated victory");
     assert(!controller.hasLiveTarget(), "the final comma is still required to complete the sentence");
   }

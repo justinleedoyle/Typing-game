@@ -137,15 +137,21 @@ export class AlmanacScene extends Phaser.Scene {
   playReadout(): PlayReadout {
     const overview = !this.contentsOpen && this.currentPage === 0;
     const typing = this.typingInput.hasPendingInput();
-    // The keyboard already has Previous, Next and Close. Save the reading
+    // The page controls already have Previous, Next and Close. Save the reading
     // area for titles, but show the real candidates for any typed command.
     const words = typing ? this.typingInput.visibleWords()
       : [...this.directTargets, this.contentsTarget].flatMap(target => {
         const word = target?.visibleWord?.();
         return word ? [{ ...word, choice: true }] : [];
       });
+    // Separate the chapter or discovery title from its prose without
+    // maintaining another copy of any saved choices or story text.
+    const lines = overview ? this.overviewText().split("\n") : this.readingLines;
+    const lore = !this.contentsOpen && this.pageStack[this.currentPage]?.kind === "lore";
     const display: PlayReadout = {
-      caption: overview ? this.overviewText() : this.readingLines.join("\n"),
+      presentation: "browse",
+      speaker: this.contentsOpen ? "" : lines[lore ? 1 : 0],
+      caption: this.contentsOpen ? lines.join("\n") : lines.slice(lore ? 2 : 1).join("\n"),
       words,
       status: this.contentsOpen ? "Contents" : `Page ${this.currentPage + 1} of ${this.pageStack.length}`,
       arrows: "page", back: typing ? "Release" : "Close",
@@ -166,7 +172,7 @@ export class AlmanacScene extends Phaser.Scene {
     const waiting = this.pendingDiscoveries();
     const lines = [
       state.profileName + "’s Almanac · " + names.length + " of " + REALM_ORDER.length + " realms",
-      names.length ? "Type a realm name to open its chapter." : "Finish a realm to open its chapter.",
+      names.length ? "Turn the page or type a realm name to jump to its chapter." : "Finish a realm to open its chapter.",
       pages + (pages === 1 ? " discovery" : " discoveries") + " · " + state.satchel.length + (state.satchel.length === 1 ? " keepsake" : " keepsakes"),
     ];
     if (waiting) lines.push(waiting + (waiting === 1 ? " discovery awaits its realm’s seal." : " discoveries await their realms’ seals."));
@@ -546,7 +552,7 @@ export class AlmanacScene extends Phaser.Scene {
     const large = this.store.get().textScale === "large";
     const chapters = this.pageStack.flatMap((entry, index) => entry.kind === "realm" && this.canReadPage(index)
       ? [{ realmId: entry.realmId, index }] : []);
-    const lines = chapters.length ? ["Type a realm, then a title to read a discovery."]
+    const lines = chapters.length ? ["Type a realm name, then a title."]
       : ["Finish a realm to open its chapter. Type overview to return to the first page."];
     this.addPageText(LEFT_PAGE_X, TOP_TEXT_Y, "Contents", { fontSize: large ? "50px" : "46px", color: PAGE_INK });
     this.addPageText(LEFT_PAGE_X, TOP_TEXT_Y + 76, "Type an underlined realm to open its recorded path.", {

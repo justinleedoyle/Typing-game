@@ -42,7 +42,9 @@ export class HomecomingScene extends Phaser.Scene {
 
   playReadout(): PlayReadout {
     const display = chapterReadout(null, this.narration, this.reading);
-    if (this.returnStatus?.visible) display.task = this.returnStatus.text;
+    display.presentation = "story";
+    display.automatic = this.leaving;
+    if (this.returnStatus?.text) display.task = this.returnStatus.text;
     if (this.creditsText) display.caption = this.creditsText;
     display.large = this.store.get().textScale === "large";
     return display;
@@ -55,6 +57,8 @@ export class HomecomingScene extends Phaser.Scene {
     this.returnStatus?.destroy(); this.returnStatus = null;
     this.store = data.store;
     this.creditsText = "";
+    this.creditsPanel = undefined;
+    this.touchReader = false;
     this.leaving = false;
     this.wrenActor = null;
     this.siblingActor = null;
@@ -104,6 +108,12 @@ export class HomecomingScene extends Phaser.Scene {
       backgroundColor: "#111724", padding: { x: 18, y: 12 },
       align: "center", wordWrap: { width: 1000 },
     }).setOrigin(.5).setDepth(1960).setVisible(false);
+    const moveCredits = (enabled: boolean) => {
+      this.touchReader = enabled;
+      this.creditsPanel?.setVisible(!enabled);
+      this.returnStatus?.setVisible(!enabled && !!this.returnStatus.text);
+    };
+    this.events.on("almanac-screen-keys", moveCredits);
     const lines = homecomingLines(gender);
     const show = (index: number): void => {
       if (this.leaving) return;
@@ -136,6 +146,7 @@ export class HomecomingScene extends Phaser.Scene {
     };
     this.input.keyboard?.on("keydown", onKey);
     this.events.once("shutdown", () => {
+      this.events.off("almanac-screen-keys", moveCredits);
       this.soundscape?.stop();
       this.returnGeneration++;
       this.leaving = true;
@@ -254,11 +265,15 @@ export class HomecomingScene extends Phaser.Scene {
     this.tweens.add({ targets: sibling, x: 1255, duration: 420, ease: "Sine.easeInOut", onComplete: settle });
   }
   private creditsText = "";
+  private creditsPanel?: Phaser.GameObjects.Container;
+  private touchReader = false;
 
   private showCredits(): void {
     this.soundscape?.setMood("credits");
     this.narration.clear();
     const panel = this.add.container(960, 365).setDepth(25);
+    this.creditsPanel = panel;
+    panel.setVisible(!this.touchReader);
     const bg = this.add.graphics();
     bg.fillStyle(UI_HEX.panel, .97).fillRoundedRect(-500, -180, 1000, 360, 14);
     bg.lineStyle(2, UI_HEX.brass, .8).strokeRoundedRect(-500, -180, 1000, 360, 14);
@@ -281,7 +296,7 @@ export class HomecomingScene extends Phaser.Scene {
     this.leaving = true;
     const generation = this.returnGeneration;
     const store = this.store;
-    this.returnStatus?.setText("Keeping your victory before returning to the library…").setVisible(true);
+    this.returnStatus?.setText("Keeping your victory before returning to the library…").setVisible(!this.touchReader);
     store.update((s) => {
       const battle = s.realms["great-battle"];
       if (battle?.cleared && battle.choices.homecomingStarted === "yes") {
@@ -294,7 +309,7 @@ export class HomecomingScene extends Phaser.Scene {
       if (error instanceof CloudSaveError) rememberLocalSaveNotice(this);
       else {
         this.leaving = false;
-        this.returnStatus?.setText("Saving could not finish. Your victory is still here.\nContinue to try again, or press Esc to keep this screen open.").setVisible(true);
+        this.returnStatus?.setText("Saving could not finish. Your victory is still here.\nContinue to try again.").setVisible(!this.touchReader);
         this.reading.show(() => { void this.returnToLibrary(); }, null);
         return;
       }

@@ -29,6 +29,7 @@ function display(kind: string, x = 0, y = 0): any {
     setVisible(visible: boolean) { this.visible = visible; this.mutations++; return this; },
     setAlpha(alpha: number) { this.alpha = alpha; this.mutations++; return this; },
     setScale(x: number, y = x) { this.scaleX = x; this.scaleY = y; this.mutations++; return this; },
+    setAngle(angle: number) { this.angle = angle; return this; },
     setDepth(depth: number) { this.depth = depth; this.mutations++; return this; },
     setOrigin(x: number, y = x) { this.originX = x; this.originY = y; this.mutations++; return this; },
     setTint(...colors: number[]) { this.colors = colors; this.mutations++; return this; },
@@ -148,6 +149,19 @@ await suite("Winter fox stage: restored and reduced presentations are immediate 
       f.stage.destroy();
       assertEqual([f.wren.x, f.wren.y, f.wren.visible, f.sprite.pose], [960, 842, originallyVisible, "front"], "cleanup respects an initially hidden original actor rather than forcing a duplicate visible");
     }
+  }
+});
+
+await suite("Winter fox stage: listening keeps her footing and respects the chosen distance", () => {
+  for (const approach of ["light", "space"]) {
+    const f = fixture(); f.stage.present(approach, true, () => {});
+    const { x, y } = f.fox;
+    f.stage.listen(0.5);
+    assertEqual([f.fox.x, f.fox.y, f.fox.angle, f.stage.warmth.visible], [x, y, -2, approach === "light"], "she inclines toward the voice on her own spot");
+    f.stage.listen(0);
+    assertEqual([f.fox.angle, f.stage.warmth.scaleX], [0, 1], "editing the reply restores the original pose");
+    f.stage.listen(1); f.stage.destroy(); f.stage.listen(1);
+    assertEqual(f.fox.angle, 0, "a departed conversation cannot reclaim the fox");
   }
 });
 

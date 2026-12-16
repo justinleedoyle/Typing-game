@@ -2,6 +2,7 @@ import { attachWrenHeldPropFixture } from "./_wrenHeldProp";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
 import { checkpointIndex, committedWinterChoices } from "../src/game/chapterFlow";
+import { WinterPassages } from "../src/game/winterPassages";
 import { winterReturnPending } from "../src/game/winterReturnRoute";
 import { emptySave, SaveStore, type SaveState } from "../src/game/saveState";
 import { SessionStats } from "../src/game/sessionStats";
@@ -47,7 +48,7 @@ const dimensions = Object.fromEntries([
 }));
 function display(x = 0, y = 0, key = ""): any {
   const destroyHooks: Array<() => void> = [];
-  const item: any = { x, y, key, scene: true, name: "", parentContainer: null, children: [], ...dimensions?.[key],
+  const item: any = { x, y, key, active: true, scene: true, name: "", parentContainer: null, children: [], ...dimensions?.[key],
     setName(value: string) { this.name = value; return this; }, setDepth(value: number) { this.depth = value; return this; },
     setOrigin(...value: number[]) { this.origin = value; return this; }, setScale(value: number) { this.scale = value; return this; },
     setPosition(x: number, y: number) { this.x = x; this.y = y; return this; }, setAlpha(value: number) { this.alpha = value; return this; },
@@ -59,7 +60,7 @@ function display(x = 0, y = 0, key = ""): any {
     once(_event: string, next: () => void) { destroyHooks.push(next); return this; },
     fillStyle() { return this; }, fillEllipse() { return this; }, fillCircle() { return this; },
     lineStyle() { return this; }, strokeEllipse() { return this; },
-    destroy() { this.scene = false; for (const next of destroyHooks.splice(0)) next(); for (const child of this.children) child.destroy(); this.children = []; },
+    destroy() { this.active = false; this.scene = false; for (const next of destroyHooks.splice(0)) next(); for (const child of this.children) child.destroy(); this.children = []; },
   };
   return item;
 }
@@ -73,7 +74,7 @@ function fixture(initial: SaveState = emptySave()) {
   const stats = new SessionStats();
   let gate: (() => void) | null = null, target: any = null;
   Object.assign(scene, {
-    store, typingInput: { getStats: () => stats }, resumeCheckpoint: initial.checkpoint,
+    store, data: { get: () => store }, passageEffects: new WinterPassages(scene), typingInput: { getStats: () => stats }, resumeCheckpoint: initial.checkpoint,
     candles: 3, foxDecided: true, foxSpared: true, fork1Choice: null, fork2Choice: null,
     fireflyCue: null, fireflyLanternSprite: null, scale: { width: 1920, height: 1080 },
     forkChoiceWordAnchors: [], anchors: [], pulses: [], claimLines: [],
@@ -111,6 +112,11 @@ await suite("Winter fireflies: the first earned response reveals a grounded holl
   assertEqual(f.target().word, "follow the lights", "the original first phrase stays exact");
   assertEqual([f.target().x, f.target().y], [1330, 650], "the original follow phrase stays over the actual loose fireflies, clear of Wren");
   const looseLights = f.scene.fireflyCue;
+  const motes = looseLights.children.at(-1);
+  f.target().onProgress(5, 17);
+  assert(motes.x < 0 && motes.y > 0, "the lights descend toward the tree with the typed phrase");
+  f.target().onProgress(0, 17);
+  assert(motes.x === 0 && motes.y === 0 && motes.alpha === 1, "erasing the prefix restores the loose lights");
   f.target().onComplete();
   assert(!looseLights.scene, "loose floating fireflies retire when they enter the paper lantern");
   const tree = f.scene.fireflyCue.getByName("winter-firefly-tree"), lantern = f.scene.fireflyLanternSprite;
@@ -129,9 +135,16 @@ await suite("Winter fireflies: the first earned response reveals a grounded holl
   assertEqual([restored.target().x, restored.target().y], [1250, 544], "the restored take phrase follows the hollow and clears the approach");
   const anchor = restored.scene.anchors.at(-1);
   assertEqual([anchor.body, anchor.sourceOffsetX, anchor.sourceOffsetY], [restored.scene.fireflyCue, -80, -4], "the actual word tether meets the lantern in its hollow");
+  const lamp = restored.scene.fireflyLanternSprite;
+  const spill = restored.scene.fireflyCue.getByName("winter-firefly-spill");
   restored.target().onClaim({ spell: false, alt: false }); restored.target().onAdvance(1, 16);
-  assertEqual(restored.scene.claimLines.at(-1).slice(2, 4), [1250, 786], "the native claim connection terminates at the real hollow instead of empty tree center");
-  assertEqual([restored.scene.pulses.at(-1).offsetX, restored.scene.pulses.at(-1).offsetY], [-80, -4], "typing feedback shares the same physical hollow anchor");
+  restored.target().onProgress(8, 16);
+  assertEqual([lamp.x, lamp.y, spill.x, spill.y], [-86, -7, -86, -7], "the light follows the lantern to the hand");
+  assertEqual([restored.scene.pulses.length, restored.scene.claimLines.length], [0, 0],
+    "no extra rings or beams distract from the physical response");
+  restored.target().onProgress(0, 16);
+  assertEqual([lamp.x, lamp.y, spill.scale], [-80, -4, 1], "release returns the lamp to the hollow");
+  assertEqual(restored.store.get().satchel, [], "no preview grants a relic");
 });
 
 await suite("Winter firefly passages: large dialogue preserves subject alignment and its narration clearance", () => {

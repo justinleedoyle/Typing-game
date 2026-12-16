@@ -74,9 +74,8 @@ export interface MovingWordEnemyConfig {
   entranceDelayMs?: number;
   /** Body alpha at rest. Default 1 (the Bell/Wood ghosts rest semi-transparent). */
   restAlpha?: number;
-  /** When true the entrance does NOT attach a word — the body advances mute until
-   *  the realm calls attachWord() (the Winter boss's ward, released when the pack
-   *  falls). A knock-back still re-attaches, matching the inline behaviour. */
+  /** Wait at the entrance until the realm makes the word available.
+   *  The Old One cannot take a candle while his name is still hidden. */
   manualAttach?: boolean;
   /** Knock-back retreat duration. Default 600 (Wood uses 700). */
   knockbackMs?: number;
@@ -147,6 +146,9 @@ export interface MovingWordEnemyConfig {
   isWaveActive?: () => boolean;
 
   // ── hooks ──────────────────────────────────────────────────────────────────
+  /** A scene may render the exact prefix on the moving body instead of a
+   * per-letter pulse. It also receives corrections and abandoned claims. */
+  onProgress?: (cursor: number, length: number) => void;
   /** Fired when the word is claimed (Shift/Alt captured). Realms use it for a
    *  character reaction (Wren leaning in). */
   onClaim?: (mods: ClaimMods) => void;
@@ -298,12 +300,17 @@ export class MovingWordEnemy {
     return Math.min(1, Math.max(0, 1 - remaining / total));
   }
 
-  /** Attach the word to a `manualAttach` enemy (the Winter boss's ward release).
-   *  No-op if already attached or defeated, so it composes with the knock-back
-   *  re-attach that can beat the ward. */
-  attachWord(): void {
+  /** Start the approach from the actual reveal. A slow snow transition
+   * must neither consume typing time nor miss a separate start timer. */
+  attachWord(leadInMs = 0): void {
     if (this.defeated || this.wordTarget) return;
     this.attachTarget();
+    if (!this.cfg.manualAttach) return;
+    this.clearArrivalTimer();
+    this.arrivalTimer = this.cfg.scene.time.delayedCall(leadInMs, () => {
+      this.arrivalTimer = null;
+      this.startAdvance();
+    });
   }
 
   /** Shove the body back to its rest point and re-advance after a pause, KEEPING
@@ -442,7 +449,7 @@ export class MovingWordEnemy {
       word: this.cfg.word,
       x: this.cfg.wordAnchorX ?? this.cfg.container.x,
       y: this.cfg.wordAnchorY ?? this.cfg.restY + this.anchorOffsetY,
-      // The body advances through Wren's silhouette. Keep its answer above
+      // Keep the word clear of the approaching body. It sits above
       // world actors/tethers, while the console and pause UI retain their layers.
       depth: 70,
       fontSize: this.cfg.fontSize ?? 32,
@@ -455,7 +462,8 @@ export class MovingWordEnemy {
         this.playClaimLine();
       },
       onRelease: () => this.cfg.onRelease?.(),
-      onAdvance: () => this.playTypedBodyPulse(),
+      onProgress: this.cfg.onProgress,
+      onAdvance: this.cfg.onProgress ? undefined : () => this.playTypedBodyPulse(),
       // All three variants route to one handler so the realm's onComplete always
       // learns whether Shift/Alt were held. Identical to omitting the variants
       // when the realm ignores mods (TextWordTarget falls back to onComplete),
@@ -558,7 +566,6 @@ export class MovingWordEnemy {
 
   private beginLiveAdvance(): void {
     if (this.defeated || this.frozen || !this.waveActive()) return;
-    // A ward-gated enemy (the Winter boss) advances mute until attachWord().
     if (!this.cfg.manualAttach) this.attachTarget();
     this.idleBob();
     this.startAdvance();
@@ -614,6 +621,7 @@ export class MovingWordEnemy {
     // Frozen enemies hold position — every re-advance path (entrance/knock-back/
     // reach-Wren resume, and thaw) funnels through here, so one guard covers them.
     if (this.defeated || this.frozen || !this.waveActive()) return;
+    if (this.cfg.manualAttach && !this.wordTarget) return;
     const { container, wrenX } = this.cfg;
     const wrenY = this.cfg.wrenY;
     // A diagonal close (Wood) scales duration by Euclidean distance; a straight or

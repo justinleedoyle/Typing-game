@@ -163,24 +163,16 @@ await suite("winterMechanics.candleAfterCleanWave: skill refills, capped at max"
   assertEqual(CANDLE_RESET_FLOOR, 1, "documented reset floor is 1");
 });
 
-await suite("winterMechanics.circlerY: sine weave around the rest line", () => {
-  const rest = 200;
-  // progress 0 → on the rest line (sin 0).
-  assertClose(circlerY(rest, 0), rest, 1e-9, "progress 0 → rest line");
-  // A full period returns to the rest line: progress where cycles*2π*p = 2π.
-  const oneFullPeriod = 1 / CIRCLER_CYCLES; // sin(2π) = 0
-  assertClose(circlerY(rest, oneFullPeriod), rest, 1e-9, "one full sine period → back on rest line");
-  // Quarter period of the first cycle → +amplitude peak.
-  const quarter = 1 / (CIRCLER_CYCLES * 4); // sin(π/2) = 1
-  assertClose(circlerY(rest, quarter), rest + CIRCLER_AMPLITUDE, 1e-9, "quarter period → +amplitude peak");
-  // Stays within ±amplitude across the whole scroll.
-  for (let p = 0; p <= 1; p += 0.05) {
+await suite("winterMechanics.circlerY: the flanking wolf never crosses into the console", () => {
+  const rest = 850;
+  const period = 1 / CIRCLER_CYCLES;
+  assertClose(circlerY(rest, 0), rest, 1e-9, "starts in the spawn lane");
+  assertClose(circlerY(rest, period / 2), rest - CIRCLER_AMPLITUDE, 1e-9, "the wolf climbs the full bank");
+  assertClose(circlerY(rest, period), rest, 1e-9, "one excursion returns to the path");
+  assertClose(circlerY(rest, 1), rest, 1e-9, "the muzzle arrives at Wren's height");
+  for (let p = 0; p <= 1; p += 0.01) {
     const y = circlerY(rest, p);
-    assert(
-      y >= rest - CIRCLER_AMPLITUDE - 1e-9 && y <= rest + CIRCLER_AMPLITUDE + 1e-9,
-      `circlerY(${p}) = ${y} escaped ±amplitude band`,
-    );
+    assert(y >= rest - CIRCLER_AMPLITUDE && y <= rest, "paws stay on snow");
   }
-  // Custom amplitude/cycles honored.
-  assertClose(circlerY(0, 0.25, 10, 1), 10, 1e-9, "custom amp/cycles: quarter of 1 cycle → +amp");
+  assertClose(circlerY(0, 0.5, 10, 1), -10, 1e-9, "custom rise and frequency");
 });

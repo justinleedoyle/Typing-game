@@ -315,17 +315,44 @@ await suite("Songbird helps only the intended word without inventing practice or
   assertEqual([other.completions, rewards, keys.length], [1, 4, 4], "player finishes the remaining letter");
 });
 
+await suite("A painted reaction follows real prefix changes, never a rejected key or a duplicate release", () => {
+  const { store } = recordingStore();
+  const input = new TypingInputController(store);
+  const changes: number[] = [], hits: number[] = [];
+  const target: TextWordTarget = Object.assign(Object.create(TextWordTarget.prototype), {
+    word: "lift", caseWord: "lift", cursor: 0, complete: false, container: { x: 0, setScale() {} },
+    typedText: { setColor() {} }, remainingText: { setColor() {} },
+    opts: {
+      scene: { tweens: { add() {} } },
+      onProgress(n: number, length: number) { changes.push(n / length); },
+      onAdvance(n: number) { hits.push(n); },
+    },
+    relayout() {}, onClaim() {}, onComplete() {}, setCandidate() {}, setDimmed() {},
+  });
+  input.register(target);
+  type(input, "lix"); // forgiving leaves the prefix intact
+  input.handleChar("Backspace");
+  input.handleChar("Escape");
+  target.onRelease();
+  type(input, "lift");
+  target.onRelease();
+  assertEqual(changes, [0.25, 0.5, 0.25, 0, 0.25, 0.5, 0.75, 1], "undo, release and replay from scratch");
+  assertEqual(hits, [1, 2, 1, 2, 3, 4], "edits never replay the body's strike");
+});
+
 await suite("A scroll pardon survives the real Purist release rule for precisely one miss", () => {
   const { store, keys } = recordingStore("purist"), input = new TypingInputController(store);
+  const changes: number[] = [];
   const target: TextWordTarget = Object.assign(Object.create(TextWordTarget.prototype), {
     word: "ever", caseWord: "ever", cursor: 0, complete: false, container: { x: 0 },
-    opts: { resetOnMiss: true, scene: { tweens: { add() {} } } },
+    opts: { resetOnMiss: true, onProgress: (n: number) => changes.push(n), scene: { tweens: { add() {} } } },
     relayout() {}, onClaim() {}, onRelease() {}, setCandidate() {}, setDimmed() {},
   });
   target.setForgiveResets(1);
   input.register(target); type(input, "evx");
   assertEqual([target.remaining(), input.hasClaim(), keys.at(-1)], ["er", true, { key: "e", hit: false }], "one miss is recorded but progress stays");
   type(input, "x");
+  assertEqual(changes, [1, 2, 0], "pardon keeps the painting in place, true reset rewinds once");
   assertEqual([target.remaining(), input.hasClaim()], ["ever", false], "second miss resets and releases normally");
 });
 

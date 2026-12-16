@@ -54,7 +54,7 @@ const wordUrl = new URL("../src/game/wordTarget.ts", import.meta.url);
 const wordSource = ts.createSourceFile(wordUrl.pathname, readFileSync(wordUrl, "utf8"), ts.ScriptTarget.Latest, true);
 const wordOwner = wordSource.statements.find(node => ts.isClassDeclaration(node) && node.name?.text === "TextWordTarget") as ts.ClassDeclaration;
 const wordCode = ts.transpileModule(`class NativeWord {
-  ${["remaining", "rawRemaining", "caseSensitive", "isComplete", "advance", "onComplete"].map(name =>
+  ${["remaining", "rawRemaining", "caseSensitive", "isComplete", "moveCursor", "advance", "onComplete"].map(name =>
     wordOwner.members.find(member => member.name?.getText(wordSource) === name)!.getText(wordSource)).join("\n")}
 }`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
 const NativeWord = new Function("playWordCompleteBurst", "PALETTE_HEX", `${wordCode}; return NativeWord;`)(noop, { brass: 1 });

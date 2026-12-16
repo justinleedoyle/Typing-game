@@ -15,6 +15,7 @@ import { PALETTE_HEX } from "../game/palette";
 import type { SaveStore } from "../game/saveState";
 import { TypingGuide } from "../game/ui/typingGuide";
 import { TypingInputController } from "../game/typingInput";
+import { StudyResponse, type StudyWord } from "../game/studyResponse";
 import { TextWordTarget } from "../game/wordTarget";
 import {
   addAmbientDrift,
@@ -23,12 +24,8 @@ import {
   addIdleBreath,
   addLocalGroundShadow,
   addLivingLight,
-  attachWordBodyAnchor,
   playActorAttention,
-  playClaimLine,
-  type WordBodyAnchorHandle,
 } from "../game/livingScene";
-import { cornerTicks, UI_HEX } from "../game/ui/uiTheme";
 import openingBackdrop from "../../art/references/opening-typewriter-study-clean.png";
 import { makeQuietLordSprite, preloadQuietLord } from "../game/quietLord";
 import { makeWrenSprite, preloadWren, setWrenPose } from "../game/wren";
@@ -41,23 +38,17 @@ interface OpeningSceneData {
   store: SaveStore;
 }
 
-const IDENTITY_CHOICE_TARGET = { x: 980, y: 650 };
-const IDENTITY_CARD_W = 230;
-const IDENTITY_CARD_H = 124;
-const IDENTITY_CARD_OFFSET_X = 150;
-const NAME_TARGET = { x: 910, y: 640 };
-// Keep the name above the machine's visible right edge, clear of Runa.
-const TYPEWRITER_TARGET = { x: 650, y: 525 };
-// The painted keyboard is lower than its label; light and feedback belong here.
-const TYPEWRITER_SOURCE = { x: 600, y: 638 };
+// Stand the two folded leaves on the bottom shelf, clear of the chair.
+// Its right end is a few pixels lower in the painted perspective.
+const IDENTITY_CHOICE_TARGET = { x: 985, y: 528 };
+const IDENTITY_CARD_W = 203;
+const IDENTITY_CARD_H = 116;
+const IDENTITY_CARD_OFFSET_X = 122;
+// Both words are typed on the same sheet, above the flying scraps.
+const NAME_TARGET = { x: 502, y: 414 };
+const TYPEWRITER_SOURCE = { x: 552, y: 625 };
 const PORTAL_TARGET = { x: 1510, y: 610 };
-const STUDY_RESPONSE = {
-  identity: { ...IDENTITY_CHOICE_TARGET, color: PALETTE_HEX.cream },
-  name: { ...NAME_TARGET, color: PALETTE_HEX.cream },
-  typewriter: { ...TYPEWRITER_SOURCE, color: PALETTE_HEX.brass },
-  portal: { ...PORTAL_TARGET, color: PALETTE_HEX.frost },
-} as const;
-type StudyResponsePoint = (typeof STUDY_RESPONSE)[keyof typeof STUDY_RESPONSE];
+const TREE_RUNE = { x: 1441, y: 528 };
 interface PortalFleckPoint {
   x: number;
   y: number;
@@ -65,12 +56,11 @@ interface PortalFleckPoint {
 }
 
 interface StudyTargetOptions {
-  word: string;
+  word: StudyWord;
   choice?: boolean;
   x: number;
   y: number;
   fontSize: number;
-  response: StudyResponsePoint;
   frame?: "banner" | "inscription" | "paper";
   onSettled: () => void;
   onComplete: () => void;
@@ -94,8 +84,7 @@ export class OpeningScene extends Phaser.Scene {
   private openingDepartureStarted = false;
   private siblingKeepsake: Phaser.GameObjects.Graphics | null = null;
   private carriedKeepsake: Phaser.GameObjects.Graphics | null = null;
-  private studyTypingPulseTimes = new WeakMap<StudyResponsePoint, number>();
-  private studyWordAnchorReleases: Array<() => void> = [];
+  private study?: StudyResponse;
   private identityChoiceCards: Phaser.GameObjects.Container[] = [];
 
   // §5.5.2 — Wren is gender-selectable. Cached from saveState in init(); set
@@ -134,8 +123,7 @@ export class OpeningScene extends Phaser.Scene {
     this.openingDepartureStarted = false;
     this.awaitingSibling = false;
     this.siblingKeepsake = null;
-    this.studyTypingPulseTimes = new WeakMap();
-    this.studyWordAnchorReleases = [];
+    this.study = undefined;
     this.identityChoiceCards = [];
     // Honor an existing gender choice on revisit / New Game+; null on a
     // truly fresh save so Beat 2.5 will prompt.
@@ -168,12 +156,11 @@ export class OpeningScene extends Phaser.Scene {
     const { width } = this.scale;
 
     // ── Painted study backdrop ───────────────────────────────────────────────
-    const backdrop = this.add
-      .image(0, 0, "opening-backdrop")
-      .setOrigin(0)
-      .setDisplaySize(width, this.scale.height)
-      .setDepth(-100);
-    addBackdropDrift(this, backdrop, { durationMs: 15000, driftX: -4, driftY: -3 });
+    const backdrop = this.add.image(0, 0, "opening-backdrop").setOrigin(0);
+    const painting = this.add.container(0, 0, [backdrop]).setSize(backdrop.width, backdrop.height)
+      .setDisplaySize(width, this.scale.height).setDepth(-100);
+    this.study = new StudyResponse(this, painting);
+    addBackdropDrift(this, painting, { durationMs: 15000, driftX: -4, driftY: -3 });
     addAmbientDrift(this, {
       kind: "mote",
       count: 26,
@@ -197,10 +184,9 @@ export class OpeningScene extends Phaser.Scene {
       durationMs: 2200,
     });
     addLivingLight(this, {
-      x: 1510,
-      y: 610,
-      width: 300,
-      height: 380,
+      ...TREE_RUNE,
+      width: 145,
+      height: 215,
       color: 0x9fd7ff,
       alpha: 0.065,
       durationMs: 3200,
@@ -248,11 +234,11 @@ export class OpeningScene extends Phaser.Scene {
 
     this.input.keyboard?.on("keydown", this.onKeyDown, this);
     this.events.on(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.study = undefined;
       this.reading.destroy();
       this.chapterMenu?.destroy();
       this.typingInput.reset();
       this.input.keyboard?.off("keydown", this.onKeyDown, this);
-      this.clearStudyWordAnchors();
       this.clearIdentityChoiceCards();
       this.clearCarriedKeepsake();
       this.siblingKeepsake = null;
@@ -277,6 +263,7 @@ export class OpeningScene extends Phaser.Scene {
   private resumeOpening(): void {
     const saved = this.store.get().checkpoint;
     const step = openingStep(saved?.scene === "OpeningScene" ? saved.step : undefined);
+    this.study?.restore(step);
     const index = OPENING_STEPS.indexOf(step);
     if (index > 1) this.drawRuna();
     if (index > 3) this.drawSibling();
@@ -307,7 +294,7 @@ export class OpeningScene extends Phaser.Scene {
       durationMs: 980,
     });
 
-    const portal = this.add.container(PORTAL_TARGET.x, PORTAL_TARGET.y);
+    const portal = this.add.container(TREE_RUNE.x, TREE_RUNE.y);
     addContainerWake(this, portal, {
       kind: "mote",
       intervalMs: 640,
@@ -329,32 +316,7 @@ export class OpeningScene extends Phaser.Scene {
   private beat1(): void {
     this.checkpoint("arrival");
     this.narration.say("opening_beat1_intro");
-    this.playStudyPrelude();
     this.readThen(() => this.beat2());
-  }
-
-  private playStudyPrelude(): void {
-    const beats: Array<{
-      delay: number;
-      point: StudyResponsePoint;
-      scale: number;
-      alpha: number;
-      flecks: number;
-    }> = [
-      { delay: 520, point: STUDY_RESPONSE.name, scale: 1.35, alpha: 0.28, flecks: 4 },
-      { delay: 1320, point: STUDY_RESPONSE.typewriter, scale: 1.45, alpha: 0.32, flecks: 5 },
-      { delay: 2140, point: STUDY_RESPONSE.portal, scale: 1.28, alpha: 0.24, flecks: 4 },
-    ];
-    for (const beat of beats) {
-      this.time.delayedCall(beat.delay, () => {
-        this.playStudyPulse(beat.point, {
-          scale: beat.scale,
-          alpha: beat.alpha,
-          flecks: beat.flecks,
-          durationMs: 640,
-        });
-      });
-    }
   }
 
   /** Beat 2 — Runa descends, then waits for the reader. If Wren's
@@ -391,7 +353,6 @@ export class OpeningScene extends Phaser.Scene {
         if (!t.isComplete()) t.destroy();
       }
       this.beat2_5Targets = [];
-      this.clearStudyWordAnchors();
       this.clearIdentityChoiceCards(true);
       this.narration.clear();
       this.awaitingSibling = true;
@@ -403,37 +364,34 @@ export class OpeningScene extends Phaser.Scene {
     };
     const revealSibling = () => {
       playChime();
-      this.playStudyPulse(STUDY_RESPONSE.identity);
       this.time.delayedCall(700, () => this.beat3());
     };
     const boyX = IDENTITY_CHOICE_TARGET.x - IDENTITY_CARD_OFFSET_X;
     const girlX = IDENTITY_CHOICE_TARGET.x + IDENTITY_CARD_OFFSET_X;
-    const choiceY = IDENTITY_CHOICE_TARGET.y + 4;
+    const choiceY = IDENTITY_CHOICE_TARGET.y;
 
     const boy = this.makeStudyTarget({
       word: "boy", choice: true,
       x: boyX,
-      y: choiceY,
+      y: choiceY - 2,
       fontSize: 50,
       frame: "paper",
-      response: { x: boyX, y: IDENTITY_CHOICE_TARGET.y - 34, color: PALETTE_HEX.cream },
       onSettled: () => pick("boy"),
       onComplete: revealSibling,
     });
     const girl = this.makeStudyTarget({
       word: "girl", choice: true,
       x: girlX,
-      y: choiceY,
+      y: choiceY + 2,
       fontSize: 50,
       frame: "paper",
-      response: { x: girlX, y: IDENTITY_CHOICE_TARGET.y - 34, color: PALETTE_HEX.cream },
       onSettled: () => pick("girl"),
       onComplete: revealSibling,
     });
     this.typingInput.register(boy);
     this.typingInput.register(girl);
-    this.stageStudyTarget(boy);
-    this.time.delayedCall(50, () => { if (this.beat2_5Targets.includes(girl)) this.stageStudyTarget(girl); });
+    // The words belong to the paper. Leave both readable and still the
+    // instant a player can choose, including on a resumed identity page.
     this.beat2_5Targets = [boy, girl];
   }
 
@@ -464,7 +422,6 @@ export class OpeningScene extends Phaser.Scene {
       x: NAME_TARGET.x,
       y: NAME_TARGET.y,
       fontSize: 44,
-      response: STUDY_RESPONSE.name,
       onSettled: () => this.checkpoint("typewriter"),
       onComplete: () => this.onBeat4Complete(),
     });
@@ -474,7 +431,6 @@ export class OpeningScene extends Phaser.Scene {
 
   private onBeat4Complete(): void {
     playChime();
-    this.playStudyPulse(STUDY_RESPONSE.name);
     this.time.delayedCall(500, () => this.beat5());
   }
 
@@ -485,10 +441,9 @@ export class OpeningScene extends Phaser.Scene {
 
     const target = this.makeStudyTarget({
       word: "Bjarn",
-      x: TYPEWRITER_TARGET.x,
-      y: TYPEWRITER_TARGET.y,
+      x: NAME_TARGET.x,
+      y: NAME_TARGET.y,
       fontSize: 42,
-      response: STUDY_RESPONSE.typewriter,
       onSettled: () => this.checkpoint("almanac"),
       onComplete: () => this.onBeat5Complete(),
     });
@@ -498,9 +453,6 @@ export class OpeningScene extends Phaser.Scene {
 
   private onBeat5Complete(): void {
     playChime();
-    this.playStudyPulse(STUDY_RESPONSE.typewriter);
-    // Warm gold camera flash.
-    if (!reducedFlashes(this)) this.cameras.main.flash(320, 201, 161, 74); // PALETTE_HEX.brass split to r/g/b
     this.time.delayedCall(400, () => this.beat6());
   }
 
@@ -546,13 +498,11 @@ export class OpeningScene extends Phaser.Scene {
     });
   }
 
-  /** Beat 7 — First portal wakes. The doorway already paints a glowing
-   *  portal, so the narrator beat sells the awakening on its own — no
-   *  extra overlay circles. */
+  /** Start at the painted rune. Typing lights the arch and the stair treads. */
   private beat7(): void {
     this.checkpoint("portal-wakes");
+    this.study?.wake(0);
     this.narration.say("opening_beat7_portal_wakes");
-    this.playStudyPulse(STUDY_RESPONSE.portal, { scale: 1.3, durationMs: 980 });
     this.readThen(() => this.beat8());
   }
 
@@ -566,7 +516,6 @@ export class OpeningScene extends Phaser.Scene {
       x: PORTAL_TARGET.x,
       y: PORTAL_TARGET.y,
       fontSize: 38,
-      response: STUDY_RESPONSE.portal,
       onSettled: () => this.checkpoint("farewell"),
       onComplete: () => this.onBeat8Complete(),
     });
@@ -576,7 +525,6 @@ export class OpeningScene extends Phaser.Scene {
 
   private onBeat8Complete(): void {
     playChime();
-    this.playStudyPulse(STUDY_RESPONSE.portal, { scale: 1.45, durationMs: 900 });
     this.beat9();
   }
 
@@ -623,57 +571,15 @@ export class OpeningScene extends Phaser.Scene {
   }
 
   private playOpeningPortalTravel(): void {
-    const portal = STUDY_RESPONSE.portal;
+    const portal = { ...TREE_RUNE, color: PALETTE_HEX.frost };
     const wren = this.stageOpeningWrenDeparture();
-    this.playStudyPulse(portal, {
-      scale: 1.62,
-      durationMs: 700,
-      alpha: 0.5,
-      flecks: 7,
-    });
+    this.study?.departure();
     playActorAttention(this, this.runaActor, { scale: 1.018, durationMs: 260 });
     playActorAttention(this, this.siblingActor, { scale: 1.035, durationMs: 300 });
     this.pulseSiblingKeepsake();
 
-    const wash = this.add.graphics().setDepth(-0.5).setAlpha(0);
-    wash.fillStyle(0x0b0a0f, 0.18);
-    wash.fillRect(0, 0, this.scale.width, this.scale.height);
-    this.tweens.add({
-      targets: wash,
-      alpha: 0.16,
-      duration: 110,
-      hold: 160,
-      yoyo: true,
-      ease: "Sine.easeInOut",
-      onComplete: () => wash.destroy(),
-    });
-
-    for (let i = 0; i < 3; i++) {
-      const ring = this.add
-        .graphics()
-        .setPosition(portal.x, portal.y)
-        .setDepth(0)
-        .setAlpha(0.64 - i * 0.11);
-      ring.lineStyle(2, i === 1 ? PALETTE_HEX.brass : portal.color, 0.62 - i * 0.08);
-      ring.strokeEllipse(0, 0, 150 + i * 52, 230 + i * 72);
-      ring.fillStyle(portal.color, 0.026);
-      ring.fillEllipse(0, 0, 170 + i * 50, 250 + i * 72);
-      ring.setScale(0.74 + i * 0.08);
-
-      this.tweens.add({
-        targets: ring,
-        alpha: 0,
-        scaleX: 1.22 + i * 0.08,
-        scaleY: 1.14 + i * 0.06,
-        duration: 520,
-        delay: i * 56,
-        ease: "Sine.easeOut",
-        onComplete: () => ring.destroy(),
-      });
-    }
-
-    this.playOpeningPortalFlecks(STUDY_RESPONSE.name, portal, 5, 0);
-    this.playOpeningPortalFlecks(STUDY_RESPONSE.typewriter, portal, 7, 90);
+    if (reducedMotion(this) || reducedFlashes(this)) return;
+    this.playOpeningPortalFlecks({ ...TYPEWRITER_SOURCE, color: PALETTE_HEX.brass }, portal, 7, 90);
     if (wren?.active) {
       this.playOpeningPortalFlecks(
         { x: wren.x, y: wren.y - 112, color: PALETTE_HEX.cream },
@@ -857,9 +763,7 @@ export class OpeningScene extends Phaser.Scene {
   }
 
   private makeStudyTarget(opts: StudyTargetOptions): TextWordTarget {
-    let target!: TextWordTarget;
-    let releaseAnchor = (): void => {};
-    target = new TextWordTarget({
+    return new TextWordTarget({
       scene: this,
       word: opts.word,
       choice: opts.choice,
@@ -869,19 +773,11 @@ export class OpeningScene extends Phaser.Scene {
       outline: opts.frame !== "paper",
       paper: opts.frame === "paper",
       frame: opts.frame === "paper" ? undefined : opts.frame ?? "inscription",
-      onClaim: () => {
-        this.playStudyClaimLine(opts.response, target);
-        this.playStudyClaimPulse(opts.response);
-      },
-      onAdvance: () => this.playStudyTypingPulse(opts.response),
+      burstColor: null,
+      onProgress: cursor => this.study?.progress(opts.word, cursor),
       onSettled: opts.onSettled,
-      onComplete: () => {
-        releaseAnchor();
-        opts.onComplete();
-      },
+      onComplete: opts.onComplete,
     });
-    releaseAnchor = this.attachStudyWordAnchor(target, opts.response);
-    return target;
   }
 
   private stageStudyTarget(target: TextWordTarget): void {
@@ -901,83 +797,45 @@ export class OpeningScene extends Phaser.Scene {
 
   private drawIdentityChoiceCards(): void {
     this.clearIdentityChoiceCards();
-    this.identityChoiceCards = [
-      this.drawIdentityChoiceCard(
-        IDENTITY_CHOICE_TARGET.x - IDENTITY_CARD_OFFSET_X,
-        IDENTITY_CHOICE_TARGET.y,
-        PALETTE_HEX.brass,
-        0,
-      ),
-      this.drawIdentityChoiceCard(
-        IDENTITY_CHOICE_TARGET.x + IDENTITY_CARD_OFFSET_X,
-        IDENTITY_CHOICE_TARGET.y,
-        PALETTE_HEX.frost,
-        60,
-      ),
-    ];
+    this.identityChoiceCards = [this.drawIdentityChoiceCard("boy"), this.drawIdentityChoiceCard("girl")];
   }
 
-  private drawIdentityChoiceCard(
-    x: number,
-    y: number,
-    accent: number,
-    delayMs: number,
-  ): Phaser.GameObjects.Container {
-    const card = this.add.container(x, y + 14).setDepth(-0.35).setAlpha(0);
-    const shadow = this.add.graphics();
-    shadow.fillStyle(0x07050a, 0.26);
-    shadow.fillEllipse(0, IDENTITY_CARD_H / 2 - 4, IDENTITY_CARD_W * 0.86, 20);
-
-    const paper = this.add.graphics();
-    paper.fillStyle(UI_HEX.parchment, 0.92);
-    paper.fillRoundedRect(
-      -IDENTITY_CARD_W / 2,
-      -IDENTITY_CARD_H / 2,
-      IDENTITY_CARD_W,
-      IDENTITY_CARD_H,
-      9,
-    );
-    paper.lineStyle(2, UI_HEX.frame, 0.72);
-    paper.strokeRoundedRect(
-      -IDENTITY_CARD_W / 2,
-      -IDENTITY_CARD_H / 2,
-      IDENTITY_CARD_W,
-      IDENTITY_CARD_H,
-      9,
-    );
-    paper.lineStyle(1, UI_HEX.brass, 0.28);
-    paper.lineBetween(-IDENTITY_CARD_W / 2 + 28, -18, IDENTITY_CARD_W / 2 - 28, -18);
-    paper.lineBetween(-IDENTITY_CARD_W / 2 + 34, 30, IDENTITY_CARD_W / 2 - 34, 30);
-
-    const ticks = cornerTicks(this, IDENTITY_CARD_W, IDENTITY_CARD_H, {
-      inset: 8,
-      size: 13,
-      width: 2,
-    });
-    const seal = this.add.graphics().setPosition(-IDENTITY_CARD_W / 2 + 34, -IDENTITY_CARD_H / 2 + 32);
-    seal.fillStyle(accent, 0.22);
-    seal.fillCircle(0, 0, 17);
-    seal.lineStyle(2, accent, 0.58);
-    seal.strokeCircle(0, 0, 17);
-    seal.lineStyle(1, UI_HEX.frame, 0.34);
-    seal.lineBetween(-7, -2, 7, -2);
-    seal.lineBetween(-4, 5, 4, 5);
-
-    card.add([shadow, paper, ticks, seal]);
+  private drawIdentityChoiceCard(word: "boy" | "girl"): Phaser.GameObjects.Container {
+    const side = word === "boy" ? -1 : 1;
+    const x = IDENTITY_CHOICE_TARGET.x + IDENTITY_CARD_OFFSET_X * side;
+    const y = IDENTITY_CHOICE_TARGET.y + 2 * side;
+    const card = this.add.container(x, y).setDepth(-0.35);
+    const g = this.add.graphics();
+    // A folded scrap held by a brass tack. The narrow spine follows the
+    // book's shadow, and the near, lit edge meets the shelf under the word.
+    const paper = [{ x: -93, y: -54 }, { x: -36, y: -52 }, { x: 66, y: -56 },
+      { x: 92, y: -44 }, { x: 99, y: 54 }, { x: 24, y: 53 },
+      { x: 18, y: 51 }, { x: 14, y: 54 }, { x: -98, y: 52 }];
+    g.fillStyle(0x0d0907, 0.84).fillEllipse(7, 57, 215, 14);
+    g.fillStyle(0x1f130d).fillPoints(paper.map(p => ({x: p.x + 5, y: p.y - 2})), true);
+    g.fillStyle(0x714124).fillPoints(paper.map(p => ({x: p.x, y: p.y + 4})), true);
+    g.fillStyle(side < 0 ? 0xd9ab75 : 0xd3a578).fillPoints(paper, true);
+    g.fillStyle(0xffe8ad, 0.29).fillTriangle(-93, -53, 66, -55, -98, 51);
+    g.fillStyle(0xffdc9e, 0.16).fillTriangle(-98, 51, 65, -55, 95, 51);
+    g.fillStyle(0x7e4020, 0.16).fillTriangle(-95, 49, 85, 37, 99, 53);
+    g.fillStyle(0x683a24, 0.3).fillTriangle(92, -44, 99, 54, 89, 52);
+    g.fillStyle(0x6e381d, 0.27).fillTriangle(65, -55, 65, -25, 93, -43);
+    g.fillStyle(0xffdfa2).fillTriangle(65, -55, 70, -34, 92, -44);
+    g.lineStyle(2, 0xffd899, 0.77).lineBetween(-92, -53, -97, 50);
+    g.lineStyle(2, 0x532411, 0.55).lineBetween(92, -42, 98, 52);
+    g.lineStyle(1, 0x6e401e, 0.46).lineBetween(-75, 30, 75, 30);
+    for (let i = 0; i < 90; i++) {
+      g.fillStyle(i % 3 ? 0x95512c : 0xffefba, 0.13)
+        .fillEllipse((i * 71) % 162 - 81, (i * 23) % 85 - 39, 1 + (i % 5), 1.1);
+    }
+    g.fillStyle(0x3b1d11, 0.7).fillEllipse(1, -34, 15, 9);
+    g.fillStyle(0x9f6026).fillCircle(0, -38, 6);
+    g.fillStyle(0xffdc90).fillEllipse(-1, -40, 7, 4);
+    card.add(g);
+    this.study?.bindCard(word, card);
     // A picture can teach the spelling, but only typing makes the choice.
     card.setSize(IDENTITY_CARD_W, IDENTITY_CARD_H).setInteractive({ useHandCursor: true })
-      .on("pointerdown", () => this.guide?.explain(x < IDENTITY_CHOICE_TARGET.x ? "boy" : "girl"));
-    card.setScale(0.98);
-    this.tweens.add({
-      targets: card,
-      alpha: 1,
-      y,
-      scaleX: 1,
-      scaleY: 1,
-      delay: delayMs,
-      duration: 260,
-      ease: "Sine.easeOut",
-    });
+      .on("pointerdown", () => this.guide?.explain(word));
     return card;
   }
 
@@ -994,169 +852,18 @@ export class OpeningScene extends Phaser.Scene {
       this.tweens.add({
         targets: card,
         alpha: 0,
-        y: card.y + 12,
-        scaleX: 0.97,
-        scaleY: 0.97,
-        duration: 220,
+        duration: 285,
         ease: "Sine.easeIn",
         onComplete: () => card.destroy(),
       });
     }
   }
 
-  private attachStudyWordAnchor(
-    target: TextWordTarget,
-    point: StudyResponsePoint,
-  ): () => void {
-    const body = this.add.zone(point.x, point.y, 1, 1);
-    const handle: WordBodyAnchorHandle = attachWordBodyAnchor(
-      this,
-      body,
-      () => ({ x: target.getAnchorX(), y: target.getAnchorY() }),
-      {
-        color: point.color,
-        alpha: 0.13,
-        depth: -2,
-        sourceOffsetY: point === STUDY_RESPONSE.typewriter ? 0 : -36,
-        targetOffsetY: 24,
-      },
-    );
-
-    let released = false;
-    const release = (): void => {
-      if (released) return;
-      released = true;
-      handle.destroy();
-      body.destroy();
-      const idx = this.studyWordAnchorReleases.indexOf(release);
-      if (idx >= 0) this.studyWordAnchorReleases.splice(idx, 1);
-    };
-    this.studyWordAnchorReleases.push(release);
-    return release;
-  }
-
-  private clearStudyWordAnchors(): void {
-    for (const release of [...this.studyWordAnchorReleases]) {
-      release();
-    }
-    this.studyWordAnchorReleases = [];
-  }
-
-  private playStudyClaimLine(
-    point: StudyResponsePoint,
-    target: TextWordTarget,
-  ): void {
-    playClaimLine(
-      this,
-      point.x,
-      point.y,
-      target.getAnchorX(),
-      target.getAnchorY(),
-      {
-        color: point.color,
-        depth: -1,
-        durationMs: 300,
-      },
-    );
-  }
-
-  private playStudyClaimPulse(point: StudyResponsePoint): void {
-    this.studyTypingPulseTimes.set(point, this.time.now);
-    this.playStudyPulse(point, {
-      scale: 1.45,
-      durationMs: 420,
-      alpha: 0.42,
-      flecks: 4,
-    });
-  }
-
-  private playStudyTypingPulse(point: StudyResponsePoint): void {
-    const now = this.time.now;
-    const last = this.studyTypingPulseTimes.get(point) ?? -Infinity;
-    if (now - last < 95) return;
-    this.studyTypingPulseTimes.set(point, now);
-
-    const pulse = this.add
-      .graphics()
-      .setPosition(point.x, point.y)
-      .setDepth(-2)
-      .setAlpha(0.32);
-    pulse.lineStyle(1, point.color, 0.34);
-    pulse.strokeCircle(0, 0, 28);
-    pulse.lineStyle(1, point.color, 0.2);
-    pulse.strokeCircle(0, 0, 44);
-
-    this.tweens.add({
-      targets: pulse,
-      alpha: 0,
-      scaleX: 1.35,
-      scaleY: 1.35,
-      duration: 210,
-      ease: "Sine.easeOut",
-      onComplete: () => pulse.destroy(),
-    });
-  }
-
-  private playStudyPulse(
-    point: StudyResponsePoint,
-    opts: {
-      scale?: number;
-      durationMs?: number;
-      alpha?: number;
-      flecks?: number;
-    } = {},
-  ): void {
-    const duration = opts.durationMs ?? 620;
-    const alpha = opts.alpha ?? 0.7;
-    const pulse = this.add
-      .graphics()
-      .setPosition(point.x, point.y)
-      .setDepth(-3)
-      .setAlpha(alpha);
-    pulse.lineStyle(3, point.color, alpha);
-    pulse.strokeCircle(0, 0, 44);
-    pulse.lineStyle(1, point.color, alpha * 0.58);
-    pulse.strokeCircle(0, 0, 70);
-    this.tweens.add({
-      targets: pulse,
-      alpha: 0,
-      scaleX: opts.scale ?? 2.2,
-      scaleY: opts.scale ?? 2.2,
-      duration,
-      ease: "Sine.easeOut",
-      onComplete: () => pulse.destroy(),
-    });
-
-    const fleckCount = opts.flecks ?? 10;
-    for (let i = 0; i < fleckCount; i++) {
-      const angle =
-        (i / fleckCount) * Math.PI * 2 + Phaser.Math.FloatBetween(-0.25, 0.25);
-      const fleck = this.add
-        .graphics()
-        .setPosition(point.x, point.y)
-        .setDepth(-2)
-        .setAlpha(alpha + 0.06);
-      fleck.fillStyle(point.color, Math.min(0.84, alpha + 0.08));
-      fleck.fillCircle(0, 0, Phaser.Math.FloatBetween(2, 4));
-      this.tweens.add({
-        targets: fleck,
-        x: point.x + Math.cos(angle) * Phaser.Math.Between(80, 180),
-        y: point.y + Math.sin(angle) * Phaser.Math.Between(40, 110),
-        alpha: 0,
-        duration: duration + Phaser.Math.Between(-80, 120),
-        ease: "Sine.easeOut",
-        onComplete: () => fleck.destroy(),
-      });
-    }
-  }
-
   // ── Drawing ────────────────────────────────────────────────────────────────
 
-  /** Runa — the painted royal cartographer, steps down into the lamplight in
-   *  front of the desk on the left. Positioned left of the painted chair
-   *  (which sits at ≈x=900) so she doesn't appear to stand on it. */
+  /** Leave a clear sightline to Bjarn between Runa and the chair. */
   private drawRuna(): void {
-    const actor = this.add.container(430, 900).setAlpha(0).setDepth(-1);
+    const actor = this.add.container(244, 900).setAlpha(0).setDepth(-1);
     this.runaActor = actor;
     actor.add(addLocalGroundShadow(this, 180, 28, { y: 7, alpha: 0.32 }));
     addContainerWake(this, actor, {
@@ -1182,7 +889,7 @@ export class OpeningScene extends Phaser.Scene {
     actor.add(img);
     this.tweens.add({
       targets: actor,
-      x: 480,
+      x: 288,
       y: 945,
       alpha: 1,
       duration: 850,

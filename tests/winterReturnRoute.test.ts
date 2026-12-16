@@ -60,7 +60,7 @@ await suite("Winter return route: checkpoint indexes are bounded and only versio
 const url = new URL("../src/scenes/WinterMountainScene.ts", import.meta.url);
 const source = ts.createSourceFile(url.pathname, readFileSync(url, "utf8"), ts.ScriptTarget.Latest, true);
 const owner = source.statements.find(ts.isClassDeclaration)!;
-const names = new Set(["init", "checkpoint", "savedStageData", "resumeWinter", "onKeyDown", "runPassageChain", "startEnding", "choiceCallbacks"]);
+const names = new Set(["init", "checkpoint", "savedStageData", "resumeWinter", "hasSavedPassage", "startTrueNamePassage", "onKeyDown", "runPassageChain", "startEnding", "choiceCallbacks"]);
 const methods = owner.members.filter(member => ts.isMethodDeclaration(member)
   && (names.has(member.name!.getText(source)) || /Return/.test(member.name!.getText(source))));
 const constants = source.statements.filter(ts.isVariableStatement).map(statement => statement.getText(source)).join("\n");
@@ -72,6 +72,7 @@ class ReturnStageBoundary {
   ended = false;
   presentations: any[] = [];
   approaches: string[] = [];
+  previews: Array<[string, number]> = [];
   performances: Array<{ action: string; done: () => void }> = [];
   subjects = new Map<string, any>();
   constructor(scene: any, actors: any) {
@@ -84,6 +85,7 @@ class ReturnStageBoundary {
     return this.subjects.get(action);
   }
   approach(action: string) { this.approaches.push(action); }
+  progress(action: string, amount: number) { this.previews.push([action, amount]); }
   perform(action: string, done: () => void) { this.performances.push({ action, done }); }
   destroy() { this.ended = true; }
 }
@@ -124,7 +126,7 @@ function fixture(initial: SaveState = routeState(), reopened?: SaveStore, persis
     huntressHornTransferToken: 0, trailGeneration: 0,
     clearFireflyLantern: noop, clearHeldPelt: noop, clearWinterForkCues: noop, resetWrenToWinterStage: noop,
     tweens: { killTweensOf: noop },
-    narration: { bottom: () => 300, say: (line: string) => captions.push(line) },
+    narration: { clear: () => captions.push(""), bottom: () => 300, say: (line: string) => captions.push(line) },
     setNarrator: (line: string) => captions.push(line), band: { setObjective: (line: string) => tasks.push(line) },
     makeWord: (options: any) => ({ ...options, getAnchorX: () => options.x, getAnchorY: () => options.y }),
     makeWinterForkWord: (subject: any, options: any) => ({ ...options, subject, getAnchorX: () => options.x, getAnchorY: () => options.y }),
@@ -222,6 +224,29 @@ await suite("Winter return crossing: each final action commits before staging an
   f.settle(); assert(f.gate(), "only the physical settlement releases the response");
 });
 
+await suite("Winter summit: resume the matching response and prompt without a second introduction", async () => {
+  const state = routeState("true-name", "huntress", "bank");
+  const f = fixture(state);
+  f.scene.startTrueNamePassage();
+  assertEqual(f.captions, ["winter_truename_intro"], "new arrivals still hear the introduction");
+  f.continue();
+  f.target("the winter mountain settles").onComplete();
+  const reading = await f.reload();
+  reading.scene.resumeWinter();
+  assertEqual(reading.captions, ["The wind drops by half."], "the settled wind keeps its earned response on reload");
+  assert(!!reading.gate() && !reading.active().length, "only the restored answer waits for Continue");
+  reading.continue();
+  const typing = await reading.reload();
+  typing.scene.resumeWinter();
+  assertEqual(typing.captions, ["The wind drops by half."], "the next prompt preserves the same response");
+  assert(!typing.gate(), "the next line is immediately playable");
+  typing.target("its old breath warms").onComplete();
+  typing.continue();
+  typing.target("the snow rests").onComplete();
+  assertEqual([typing.captions.at(-1), typing.store.get().checkpoint!.step], ["", "return-trail"],
+    "the mountain rests without leaving an earlier line hanging over the way home");
+});
+
 await suite("Winter return: true-name completion saves the later route before delayed exit and preserves old journeys", async () => {
   for (const route of [null, "crossing", "bank"] as const) {
     const state = routeState("true-name", "firefly", route ?? undefined);
@@ -254,7 +279,13 @@ await suite("Winter return: completed final characters restore their held homewa
     const f = fixture(state); f.scene.resumeWinter();
     const actions = winterRouteActions(route, "return");
     for (const [index, action] of actions.entries()) {
-      const target = f.target(action); target.onSettled();
+      const target = f.target(action);
+      const before = JSON.stringify(f.store.get());
+      target.onProgress(1, action.length);
+      target.onProgress(0, action.length);
+      assertEqual(f.stages[0].previews.slice(-2), [[action, 1 / action.length], [action, 0]], "the current route receives edits in order");
+      assertEqual(JSON.stringify(f.store.get()), before, "no preview writes progress");
+      target.onSettled();
       assertEqual([f.store.get().checkpoint!.step, f.store.get().checkpoint!.data.index, f.store.get().checkpoint!.data.reading], ["return-trail", index, true], "each final character is durable before its physical return movement");
       assertEqual(f.store.get().realms["winter-mountain"].choices.returnRouteDone, index === actions.length - 1 ? "1" : undefined, "only the final return action commits the route as done");
       if (index < actions.length - 1) { target.onComplete(); f.settle(); f.continue(); }
@@ -396,6 +427,29 @@ await suite("Winter return stage: actual saved states reconstruct prepared cross
     assertEqual(f.stage.footprints.marks.length > 0, completed > 0, "only an actually walked saved bank reconstructs footprints");
   }
   assertEqual(f.tweens, [], "restoring any saved state starts no replay choreography");
+  f.stage.destroy();
+});
+
+await suite("Winter return stage: the planted pine, stones and snow answer edits without moving Wren", () => {
+  const f = stageFixture();
+  f.stage.present("crossing", "prepare", 0);
+  f.stage.progress("seat", 0.5);
+  assert(f.stage.pine.x > 980 && f.stage.pine.x < 1260, "pine moves toward the left bank without completing early");
+  f.stage.progress("seat", 0);
+  assertEqual(f.stage.pine.x, 1260, "release undoes the slide");
+  f.stage.present("crossing", "prepare", 1);
+  f.stage.progress("brace", 0.6);
+  assertEqual([f.stage.braces.visible, f.stage.braces.alpha], [true, 0.6], "stones begin to emerge from the snow");
+  f.stage.progress("brace", 0);
+  assert(!f.stage.braces.visible, "release hides unsettled braces");
+  for (const action of ["step", "duck", "cross"]) {
+    f.stage.present(action === "cross" ? "crossing" : "bank", "return", action === "duck" ? 1 : 0);
+    const previous = [f.wren.x, structuredClone(f.stage.footprints.marks)];
+    f.stage.progress(action, 1);
+    assert(f.stage.glints.marks.length > 0, "snow catches the light");
+    f.stage.progress(action, 0);
+    assertEqual([f.stage.glints.marks, f.wren.x, f.stage.footprints.marks], [[], ...previous], "snow recedes without false tracks");
+  }
   f.stage.destroy();
 });
 

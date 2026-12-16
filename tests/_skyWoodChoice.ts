@@ -8,7 +8,7 @@ import { assert, assertEqual } from "./_assert";
 // cannot collapse into a single callback in these checkpoint tests.
 const source = ts.createSourceFile("wordTarget.ts", readFileSync(new URL("../src/game/wordTarget.ts", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true);
 const owner = source.statements.find(ts.isClassDeclaration)!;
-const methods = ["remaining", "isComplete", "advance", "onComplete"].map(name =>
+const methods = ["remaining", "isComplete", "moveCursor", "advance", "onComplete"].map(name =>
   owner.members.find(member => member.name?.getText(source) === name)!.getText(source));
 const script = ts.transpileModule(`class Word { ${methods.join("\n")} }`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } });
 const noop = () => {};

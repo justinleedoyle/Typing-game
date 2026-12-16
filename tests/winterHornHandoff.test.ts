@@ -22,7 +22,7 @@ const names = ["init", "preload", "updateWrenGlow", "checkpoint", "savedStageDat
   "addWinterAftermathPainting", "fitWinterAftermathPainting", "showCairnCue", "showPeltCue", "receivePeltVisual", "clearHeldPelt", "winterForkChoiceWordPosition", "startFork1", "fadeInHuntress", "showFireflyCue", "startFork2", "startAftermathPassage", "startFoxGate", "showFoxRefusalDeparture", "dismissFoxCompanion", "startTrueNamePassage"];
 const methods = names.map(name => owner.members.find(member => member.name?.getText(source) === name)!.getText(source));
 const passages = source.statements.filter(ts.isVariableStatement).flatMap(statement =>
-    statement.declarationList.declarations.filter(declaration => ["WAVE_CANDLES", "WINTER_WREN_STAGE_Y", "HUNTRESS_PASSAGES", "BURY_PASSAGES", "PELT_PASSAGES"].includes(declaration.name.getText(source)))
+    statement.declarationList.declarations.filter(declaration => ["WAVE_CANDLES", "WINTER_WREN_STAGE_Y", "HUNTRESS_PASSAGES", "TRUE_NAME_LINES", "TRUE_NAME_REACTIONS", "BURY_PASSAGES", "PELT_PASSAGES"].includes(declaration.name.getText(source)))
     .map(declaration => `const ${declaration.getText(source)};`)).join("\n");
 const code = ts.transpileModule(`${passages}\nclass Winter { ${methods.join("\n")} }`, {
   compilerOptions: { target: ts.ScriptTarget.ES2022 },
@@ -75,7 +75,7 @@ const hornWidth = hornBytes.readUInt32BE(16), hornHeight = hornBytes.readUInt32B
 const wordUrl = new URL("../src/game/wordTarget.ts", import.meta.url);
 const wordSource = ts.createSourceFile(wordUrl.pathname, readFileSync(wordUrl, "utf8"), ts.ScriptTarget.Latest, true);
 const wordClass = wordSource.statements.find(node => ts.isClassDeclaration(node) && node.name?.text === "TextWordTarget") as ts.ClassDeclaration;
-const exitCode = ts.transpileModule(`class WordExit { ${["advance", "onComplete", "remaining", "isComplete"].map(name =>
+const exitCode = ts.transpileModule(`class WordExit { ${["moveCursor", "advance", "onComplete", "remaining", "isComplete"].map(name =>
   wordClass.members.find(member => member.name?.getText(wordSource) === name)!.getText(wordSource)).join("\n")} }`, {
   compilerOptions: { target: ts.ScriptTarget.ES2022 },
 }).outputText;
@@ -91,7 +91,11 @@ function fixture(options: { reduced?: boolean; restored?: boolean; missingArt?: 
   Object.assign(s, {
     motionReduced: options.reduced === true,
     huntressSprite: huntress, huntressHornSprite: null, huntressHornTransferToken: 0, huntressHornTransferPending: false,
-    wrenContainer: { x: 960, y: 842, scene: true, children: [] as any[], getIndex(child: any) { return this.children.indexOf(child); }, addAt(child: any, index: number) { this.children.splice(index, 0, child); child.parentContainer = this; } }, scale: { width: 1920, height: 1080 },
+    moveWrenTo(x: number, y: number, opts: any) { s.wrenContainer.setPosition(x, y); opts.onComplete(); },
+    resetWrenToWinterStage() { s.wrenContainer.setPosition(960, 842); },
+    wrenContainer: { x: 960, y: 842, scene: true,
+      setPosition(x: number, y: number) { this.x = x; this.y = y; return this; },
+      setAlpha() { return this; }, children: [] as any[], getIndex(child: any) { return this.children.indexOf(child); }, addAt(child: any, index: number) { this.children.splice(index, 0, child); child.parentContainer = this; } }, scale: { width: 1920, height: 1080 },
     wrenSprite: {}, activeTargets: [], forkChoiceWordAnchors: [],
     fireflyCue: null, cairnCue: null, peltCue: null,
     fork1Choice: null, fork2Choice: null, foxDecided: true, foxSpared: true, candles: 3,
@@ -192,11 +196,13 @@ await suite("Winter Huntress passages: both actual words stay with her and the c
     const f = fixture();
     f.s.narration.bottom = () => captionBottom;
     f.s.startHuntressBranch(2); f.continue();
+    assertEqual([f.s.wrenContainer.x, f.s.wrenSprite.pose, f.s.wrenSprite.left], [695, "duck", true],
+      "Wren faces the buried hand within reach of the drift");
     f.targets[0].onComplete(); f.continue();
     for (const target of f.targets) {
-      assertEqual([target.x, target.y], [f.s.huntressSprite.x, 576], "the live Huntress owns each unchanged passage rather than the generic center lane");
+      assertEqual([target.x, target.y], [f.s.huntressSprite.x, 548], "the live Huntress owns each unchanged passage rather than the generic center lane");
       const halfWidth = target.word.length * target.fontSize * 0.6 / 2 + 24;
-      assert(target.x + halfWidth < f.s.wrenContainer.x - 90, "even the full Horn phrase stays outside Wren's hood lane");
+      assert(target.y + 36 < f.s.wrenContainer.y - 240, "even the full Horn phrase clears Wren standing beside the Huntress");
       assert(target.x - halfWidth > 180, "the entire phrase remains comfortably on screen");
       assert(target.y - 36 > captionBottom + 24 && target.y + 36 < 622, "the complete phrase clears narration and the Huntress silhouette");
     }
@@ -208,6 +214,9 @@ await suite("Winter horn: final-letter input owns the actual320ms word exit befo
   for (const reduced of [false, true]) {
     const f = fixture({ reduced });
     f.s.makeWinterForkWord = Winter.prototype.makeWinterForkWord;
+    const effects: number[] = [];
+    f.s.passageEffects = { get: (body: unknown) => body === f.huntress
+      ? (step: number, fraction: number) => effects.push(step + fraction) : undefined };
     f.s.startHuntressBranch(2); f.continue();
     const first = f.targets[0];
     first.onAdvance(first.word.length, first.word.length);
@@ -221,7 +230,8 @@ await suite("Winter horn: final-letter input owns the actual320ms word exit befo
     assertEqual(f.s.huntressHornTransferPending, false, "partial typing never swallows required remaining letters");
     const pulseCount = bodyPulses.length;
     target.advance();
-    assertEqual(bodyPulses.length, pulseCount + 1, "the existing owner body pulse still runs on the final letter");
+    assertEqual(bodyPulses.length, pulseCount, "the painted response replaces the ring on the last letter too");
+    assertEqual(effects.at(-1), 2, "the second phrase leaves the hand free for the actual horn");
     assertEqual(f.s.huntressHornTransferPending, true, "actual final advance closes the input gap immediately");
     assertEqual([f.images.length, f.gates.length, f.state.checkpoint.data.reading], [0, 0, false],
       "no semantic completion, horn or response gate has happened yet");
@@ -245,7 +255,7 @@ await suite("Winter horn: final-letter input owns the actual320ms word exit befo
   }
 });
 
-await suite("Winter horn: final-letter guard leaves other passage owners and true-name body pulses unchanged", () => {
+await suite("Winter horn: final-letter guard leaves the other passages free to answer their own letters", () => {
   for (const owner of ["firefly", "cairn", "pelt", "none"]) {
     const f = fixture();
     f.s.runPassageChain(["first", "last"], ["", ""], noop, owner);
@@ -254,12 +264,15 @@ await suite("Winter horn: final-letter guard leaves other passage owners and tru
     assertEqual(f.s.huntressHornTransferPending, false, `${owner}'s last word does not acquire horn ownership`);
   }
   const f = fixture();
-  const seal = { x: 960, y: 620, scene: true, once: noop };
-  f.s.runPassageChain(["the winter mountain"], [""], noop, "none", seal);
-  const before = bodyPulses.length;
+  const weather: number[] = [];
+  const sky = { show: (n: number) => weather.push(n) };
+  f.s.runPassageChain(["the winter mountain", "its old breath warms"], ["", ""], noop, "none", sky);
+  f.targets[0].onProgress(19, 19);
   f.targets[0].onAdvance(19, 19);
-  assertEqual(bodyPulses.length, before + 1, "the original true-name body pulse remains active");
-  assertEqual(bodyPulses.at(-1), seal, "the same seal still receives that pulse");
+  f.targets[0].onComplete();
+  f.targets[1].onProgress(10, 20);
+  f.targets[1].onProgress(0, 20);
+  assertEqual(weather, [1, 1.5, 1], "edits affect only this line, leaving earlier weather in place");
   assertEqual(f.s.huntressHornTransferPending, false, "true-name completion never enters the horn-only wait");
 });
 

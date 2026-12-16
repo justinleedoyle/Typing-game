@@ -115,8 +115,12 @@ await suite("advancing word rendering: answers remain above world actors at cont
   for (const override of [null, 1301]) {
     const registered: unknown[] = [];
     const enemy = new Enemy();
+    const changes: number[] = [];
+    let pulses = 0;
     Object.assign(enemy, {
-      cfg: { scene: {}, word: "walk", container: { x: 960, y: 368, depth: 0 }, restY: 368,
+      playTypedBodyPulse: () => pulses++,
+      cfg: { onProgress: override === null ? undefined : (count: number) => changes.push(count),
+        scene: {}, word: "walk", container: { x: 960, y: 368, depth: 0 }, restY: 368,
         typingInput: { register: (target: unknown) => registered.push(target) },
         onTargetAttached: (target: TextTarget) => { if (override !== null) target.setDepth(override); } },
       anchorOffsetY: -118,
@@ -128,6 +132,9 @@ await suite("advancing word rendering: answers remain above world actors at cont
     assertEqual(target.depth, override ?? 70, "realm-specific timing UI can still choose a higher layer");
     assertEqual([target.opts.x, target.opts.y, target.opts.word], [960, 250, "walk"], "contact position and answer stay unchanged");
     assertEqual(registered, [target], "the visible answer remains the sole registered gameplay target");
+    target.opts.onProgress?.(1, 4); target.opts.onAdvance?.(1, 4); target.opts.onProgress?.(0, 4);
+    assertEqual([pulses, changes], override === null ? [1, []] : [0, [1, 0]],
+      "the moving target uses either its original typing pulse or the scene's reversible marks");
   }
 });
 

@@ -13,6 +13,7 @@ export class WinterReturnStage {
   private readonly braces: Phaser.GameObjects.Container;
   private readonly bank: Phaser.GameObjects.Container;
   private readonly footprints: Phaser.GameObjects.Graphics;
+  private readonly glints: Phaser.GameObjects.Graphics;
   private readonly start: { x: number; y: number; visible: boolean; depth: number };
   private generation = 0;
   private ended = false;
@@ -43,12 +44,15 @@ export class WinterReturnStage {
     }
     this.bank = scene.add.container(1530, 810).setDepth(42);
     this.footprints = scene.add.graphics().setDepth(45);
+    this.glints = scene.add.graphics().setDepth(44.5);
     scene.events.once("shutdown", this.shutdown);
   }
 
   present(route: WinterReturnRoute | null, phase: WinterReturnPhase, completed: number): void {
     this.generation += 1;
     this.stop();
+    this.glints.clear();
+    this.braces.setAlpha(1).setPosition(0, 0);
     this.pine.setPosition(route === "crossing" && (phase === "return" || completed >= 1) ? 980 : 1260, 810);
     this.braces.setVisible(route === "crossing" && (phase === "return" || completed >= 2));
     const position = phase === "prepare"
@@ -71,7 +75,44 @@ export class WinterReturnStage {
 
   approach(action: WinterRouteAction): void {
     if (this.ended) return;
-    if (action === "seat") this.move([{ x: 1510, y: 810 }], () => {});
+    if (action === "seat") this.move([{ x: 1510, y: 810 }], () => {
+      setWrenPose(this.actors.sprite, this.pine.x < 1260 ? "duck" : "front", true);
+    });
+  }
+
+  /** Prepare a foothold without writing a footprint ahead of Wren.
+   * These offsets come from the planted state and unwind on every edit. */
+  progress(action: WinterRouteAction, fraction: number): void {
+    if (this.ended) return;
+    const marks = this.glints.clear();
+    if (action === "seat") {
+      this.pine.setPosition(1260 - 78 * fraction, 810);
+      if (this.actors.wren.x === 1510 && fraction <= 0.25) setWrenPose(this.actors.sprite, fraction ? "duck" : "front", true);
+      return;
+    }
+    if (action === "brace") {
+      this.braces.setVisible(fraction > 0).setAlpha(fraction)
+        .setPosition(0, 15 * (1 - fraction));
+      return;
+    }
+    if (action === "duck") {
+      // Dislodge the snow over the back of the bank, near the trunk.
+      for (let i = 0; i < 17 * fraction; i++) {
+        const x = 1425 + 12 * i;
+        const y = 530 - i * 5 + Math.cos(i * 0.5) * 11;
+        marks.fillStyle(0xd8edff, 0.23).fillEllipse(x, y, 24, 6);
+        marks.fillStyle(0xe3f4ff, 0.78).fillEllipse(x - 7, y + 32 + 25 * Math.sin(i * 8), 4, 6);
+      }
+      return;
+    }
+    const across = action === "cross";
+    const distance = across ? 480 : 170;
+    for (let i = 0; i < distance * fraction; i += 10) {
+      const x = across ? 1230 - i : 1340 + i;
+      const y = (across ? 667 + i / 32 : 810) + 2 * Math.sin(i / 13);
+      marks.fillStyle(0xc2e6ff, 0.16).fillEllipse(x, y, 29, 10);
+      marks.fillStyle(0xf0f8ff, 0.5).fillEllipse(x, y + (i % 30 === 0 ? 2 : -1), 10, 2);
+    }
   }
 
   perform(action: WinterRouteAction, done: () => void): void {
@@ -79,6 +120,7 @@ export class WinterReturnStage {
     const token = ++this.generation;
     const finish = (): void => {
       if (this.ended || token !== this.generation) return;
+      this.glints.clear();
       setWrenPose(this.actors.sprite, "front");
       done();
     };
@@ -91,7 +133,7 @@ export class WinterReturnStage {
       this.scene.tweens.add({ targets: this.pine, x: 980, duration: 650, ease: "Sine.easeInOut" });
       this.scene.tweens.add({ targets: this.actors.wren, x: 1370, duration: 650, ease: "Sine.easeInOut", onComplete: finish });
     } else if (action === "brace") {
-      this.braces.setVisible(true);
+      this.braces.setPosition(0, 0).setAlpha(1).setVisible(true);
       finish();
     } else if (action === "cross") {
       this.move([{ x: 1230, y: 667 }, { x: 750, y: 682 }, { x: 610, y: 810 }], finish, false,
@@ -150,7 +192,7 @@ export class WinterReturnStage {
     if (this.ended) return;
     this.ended = true; this.generation += 1; this.stop();
     this.scene.events.off("shutdown", this.shutdown);
-    for (const body of [this.plate, this.pine, this.braces, this.bank, this.footprints]) body.destroy();
+    for (const body of [this.plate, this.pine, this.braces, this.bank, this.footprints, this.glints]) body.destroy();
     if (this.actors.wren.scene) {
       this.actors.wren.setPosition(this.start.x, this.start.y).setVisible(this.start.visible).setDepth(this.start.depth);
       setWrenPose(this.actors.sprite, "front");

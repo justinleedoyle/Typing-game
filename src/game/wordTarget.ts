@@ -78,6 +78,9 @@ export interface TextWordTargetOptions {
   /** Called after each correct character advances this target. Combat owners
    *  use this to make the body/banner react while typing is in progress. */
   onAdvance?: (cursor: number, wordLength: number) => void;
+  /** Reflect the exact prefix in the scene, including edits, actual resets and
+   * cancellation. Unlike onAdvance this never implies a successful keystroke. */
+  onProgress?: (cursor: number, wordLength: number) => void;
   /** Optional anchor sprite to flash/shake when the player misses. */
   anchor?: Phaser.GameObjects.GameObject & {
     setTint?: (tint: number) => void;
@@ -285,12 +288,15 @@ export class TextWordTarget implements WordTarget {
     return this.complete;
   }
 
-  advance(): void {
-    this.cursor += 1;
-    if (this.cursor >= this.word.length) {
-      this.complete = true;
-    }
+  private moveCursor(next: number): void {
+    this.cursor = next;
+    this.complete = next >= this.word.length;
     this.relayout();
+    this.opts.onProgress?.(next, this.word.length);
+  }
+
+  advance(): void {
+    this.moveCursor(this.cursor + 1);
     this.opts.onAdvance?.(this.cursor, this.word.length);
   }
 
@@ -302,9 +308,7 @@ export class TextWordTarget implements WordTarget {
    */
   reverse(): boolean {
     if (this.cursor === 0) return false;
-    this.cursor -= 1;
-    this.complete = false;
-    this.relayout();
+    this.moveCursor(this.cursor - 1);
     return true;
   }
 
@@ -334,9 +338,7 @@ export class TextWordTarget implements WordTarget {
     this.forgiveResets = next.tokens;
     this.resetForgivenPending = next.pending;
     if (!didReset) return;
-    this.cursor = 0;
-    this.complete = false;
-    this.relayout();
+    this.moveCursor(0);
   }
 
   /**
@@ -411,14 +413,14 @@ export class TextWordTarget implements WordTarget {
   onRelease(): void {
     if (this.complete) return;
     this.container.setScale(1);
-    this.cursor = 0;
     this.claimed = false;
     this.spellClaimed = false;
     this.altClaimed = false;
     this.candidate = false;
     this.typedText.setColor(this.typedColor);
     this.remainingText.setColor(this.inkColor);
-    this.relayout();
+    if (this.cursor) this.moveCursor(0);
+    else this.relayout();
     if (this.inscriptionRule) this.applyDim();
     this.opts.onRelease?.();
   }

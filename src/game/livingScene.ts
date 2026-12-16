@@ -421,7 +421,7 @@ export function addIdleBreath(
  *  stable while the painting stops feeling like a static wallpaper layer. */
 export function addBackdropDrift(
   scene: Phaser.Scene,
-  backdrop: Phaser.GameObjects.Image,
+  backdrop: Phaser.GameObjects.Image | Phaser.GameObjects.Container,
   opts: BackdropDriftOptions = {},
 ): Phaser.Tweens.Tween {
   const baseX = backdrop.x;

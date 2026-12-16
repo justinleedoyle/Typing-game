@@ -68,6 +68,14 @@ export class WinterFoxCareStage {
     return { x: this.owner.x + 93.5, y: this.owner.y - 54.7 };
   }
 
+  /** The fox listens from her own patch of snow. With the space approach
+   * there is no light, and Wren never moves into her space. */
+  listen(fraction: number): void {
+    if (this.ended || !this.actors.fox.scene) return;
+    this.actors.fox.setAngle(-4 * fraction);
+    this.warmth.setScale(1 + 0.38 * fraction);
+  }
+
   present(approach: WinterFoxApproach, restored: boolean, onSettled: () => void): void {
     const token = ++this.generation;
     const { scene, actors } = this;
@@ -75,7 +83,7 @@ export class WinterFoxCareStage {
     const x = approach === "light" ? 1000 : 835;
     const foxX = approach === "light" ? 1190 : 1080;
     for (const body of [actors.wren, actors.fox, this.owner, this.warmth]) scene.tweens.killTweensOf(body);
-    actors.fox.setAlpha(1).setVisible(true).setScale(1);
+    actors.fox.setAlpha(1).setVisible(true).setScale(1).setAngle(0);
     this.owner.setPosition(x, this.wrenStart.y).setScale(1);
     this.warmth.setPosition(x + 93.5, this.wrenStart.y - 54.7).setScale(1).setVisible(approach === "light");
     if (approach === "light") this.kneeling.setTint(0xd7e5ee, 0xffebca, 0xc9d7df, 0xffdfaf);
@@ -135,6 +143,7 @@ export class WinterFoxCareStage {
     this.generation += 1;
     this.scene.events.off("shutdown", this.onShutdown);
     for (const body of [this.actors.wren, this.actors.fox, this.owner, this.warmth]) this.scene.tweens.killTweensOf(body);
+    if (this.actors.fox.scene) this.actors.fox.setAngle(0);
     this.owner.destroy();
     this.warmth.destroy();
     this.footprints.destroy();

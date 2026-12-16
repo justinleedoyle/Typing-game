@@ -25,6 +25,8 @@ const { resolveWinterFoxApproach, winterFoxCareData } = helpers;
 
 class StageBoundary {
   ended = false;
+  attention = 0;
+  listen(fraction: number) { this.attention = fraction; }
   presented: Array<{ approach: string; restored: boolean; settle: () => void }> = [];
   constructor(readonly scene: any, readonly actors: any) { scene.stageInstances.push(this); }
   present(approach: string, restored: boolean, settle: () => void) {
@@ -207,6 +209,7 @@ await suite("Winter fox care: a final reassurance commits once before visuals an
     assertEqual([f.store.get().satchel, f.stats.captureCheckpoint(), f.scene.candles], [[], before, 2], "trust is not an extra companion or resource reward");
     const reopened = await f.reload(); reopened.scene.resumeWinter();
     assertEqual([reopened.active(), reopened.waves, reopened.scene.foxSpared], [[], [], true], "a committed answer reloads as a settled response with no reopenable choice");
+    assertEqual(reopened.stageInstances.at(-1)!.attention, 1, "the fox listens on an already earned response");
     assert(reopened.gate(), "the restored response still waits for the original deliberate Continue");
     assertEqual(reopened.captions.at(-1), approach === "light" ? "winter_fox_light_trusted" : "winter_fox_space_trusted", "the recorded method selects only its own earned reaction");
     kind.onComplete();
@@ -215,6 +218,20 @@ await suite("Winter fox care: a final reassurance commits once before visuals an
     assertEqual(f.waves, [1], "one original Continue starts the same paired wave exactly once");
     assert(f.stageInstances.at(-1)!.ended, "leaving the fox response destroys its stage");
     assertEqual(f.store.get().realms["winter-mountain"].choices, { foxApproach: approach, fox: "spared" }, "departure preserves the original future companion eligibility");
+  }
+});
+
+await suite("Winter fox care: no reassurance during the shared beginning of the two replies", () => {
+  for (const approach of ["light", "space"] as const) {
+    const f = fixture(foxCheckpoint(winterFoxCareData(approach)));
+    f.scene.resumeWinter();
+    const target = f.target("i mean no harm"), stage = f.stageInstances.at(-1)!;
+    target.onProgress(2, 14);
+    assertEqual(stage.attention, 0, "the shared prefix carries no promise");
+    target.onProgress(8, 14);
+    assertEqual(stage.attention, 0.5, "she begins to listen");
+    target.onProgress(2, 14);
+    assertEqual([stage.attention, f.scene.foxDecided], [0, false], "backing up never chooses for the player");
   }
 });
 

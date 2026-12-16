@@ -1,3 +1,4 @@
+import { WinterTrailResponse } from "../src/game/winterTrailResponse";
 import { spellLetter } from "../src/mobileInput";
 import { chapterReadout } from "../src/game/ui/playReadout";
 import { readFileSync } from "node:fs";
@@ -9,7 +10,7 @@ import { assert, assertClose, assertEqual, suite } from "./_assert";
 const path = new URL("../src/scenes/WinterMountainScene.ts", import.meta.url);
 const source = ts.createSourceFile(path.pathname, readFileSync(path, "utf8"), ts.ScriptTarget.Latest, true);
 const sceneClass = source.statements.find(ts.isClassDeclaration)!;
-const methods = ["init", "clearHeldPelt", "preload", "resumeWinter", "startAct1", "runRiverBeats", "showRiverCue", "ensureTrailStage", "riverCuePosition", "riverWordPosition", "trailWrenPosition", "stageWrenAtTrailEntrance", "walkWrenToTrailBeat", "completeRiverBeat", "resetWrenToWinterStage", "moveWrenTo", "attachRiverCueWordAnchor", "releaseRiverCueWordAnchor", "pulseRiverCue", "dismissRiverCue", "startHeldur", "onKeyDown"];
+const methods = ["init", "clearHeldPelt", "preload", "resumeWinter", "startAct1", "runRiverBeats", "showRiverCue", "ensureTrailStage", "riverCuePosition", "riverWordPosition", "trailWrenPosition", "stageWrenAtTrailEntrance", "walkWrenToTrailBeat", "completeRiverBeat", "resetWrenToWinterStage", "moveWrenTo", "attachRiverCueWordAnchor", "releaseRiverCueWordAnchor", "dismissRiverCue", "startHeldur", "onKeyDown"];
 methods.push("playReadout");
 const constants = source.statements.filter(ts.isVariableStatement).map(statement => statement.getText(source)).join("\n");
 const compiled = ts.transpileModule(`${constants}\nclass Winter { ${methods.map(name => sceneClass.members.find(member => member.name?.getText(source) === name)!.getText(source)).join("\n")} }`,
@@ -58,12 +59,12 @@ function fixture(reduced = false) {
     destroy() { this.scene = false; for (const child of this.children) child.destroy?.(); },
   });
   const bindings = {
-    ...winterFoxCareBindings, chapterReadout,
+    ...winterFoxCareBindings, chapterReadout, WinterTrailResponse,
     // Artwork failure lifecycle is covered by assetLoadRecovery.test; this fixture isolates staging.
     beginAssetLoad: noop, assetLoadBlocked: () => false,
     reducedMotion: () => reduced,
     applySceneActorLighting: noop,
-    addLocalGroundShadow: () => ({ shadow: true }),
+    addLocalGroundShadow: () => makeObject(0, 0),
     addIdleBreath: (_scene: unknown, body: any) => breaths.push(body),
     attachWordBodyAnchor: (_scene: unknown, owner: any, _position: any, options: any) => {
       const anchor = { owner, options, destroyed: false, destroy() { this.destroyed = true; } };
@@ -81,12 +82,20 @@ function fixture(reduced = false) {
   const scene = new Winter();
   Object.assign(scene, {
     scale: { width: 1920, height: 1080 }, wrenContainer: wren, wrenSprite: sprite,
+    data: { get: () => ({ get: () => ({ reducedMotion: reduced }) }) },
     riverLandmarks: {}, riverCue: null, riverCueWordAnchor: null, trailBackdrop: null, trailGeneration: 0,
     trailTransitionPending: false, huntressHornTransferPending: false, huntressHornTransferToken: 0,
     store: { get: () => state }, revisit: false, waveActive: false,
     load: { image(key: string) { loaded.push(key); } },
     add: {
       container: makeObject,
+      graphics: () => Object.assign(makeObject(0, 0), {
+        segments: 0,
+        clear() { this.segments = 0; return this; },
+        lineStyle() { return this; }, beginPath() { return this; }, moveTo() { return this; },
+        lineTo() { this.segments++; return this; }, strokePath() { return this; },
+        fillStyle() { return this; }, fillTriangle() { return this; }, fillEllipse() { return this; },
+      }),
       image(x: number, y: number, key: string) {
         assert(textures[key], "trail presentation uses an existing painted asset");
         const image = Object.assign(makeObject(x, y), { key, ...textures[key] });
@@ -178,7 +187,7 @@ await suite("Winter trail painting: ice and rooted branch stay in one static wor
   assertEqual(f.breaths, [], "Wren's feet container stays still during the trail");
 });
 
-await suite("Winter trail actions: only completed native lift/step/duck changes the physical world within the original beat interval", () => {
+await suite("Winter trail actions: only completed native lift/step/duck clears an obstacle within the original beat interval", () => {
   for (const reduced of [false, true]) {
     const f = fixture(reduced);
     f.scene.startAct1(); f.next();
@@ -203,10 +212,31 @@ await suite("Winter trail actions: only completed native lift/step/duck changes 
       } else assertEqual(prompt.task, "", "the controls are taught once");
       const before = { x: f.wren.x, y: f.wren.y };
       target.onClaim();
+      const response = f.scene.trailResponse;
+      const value = () => word === "lift" ? response.pine.angle : word === "step" ? response.ice.segments : response.snow.segments;
+      const baseline = value();
+      const saved = f.checkpoints.length;
+      target.onProgress(1, word.length);
+      const first = value();
+      if (word === "lift") assertEqual(f.sprite.pose, reduced ? "duck" : "walk", "approach on foot before kneeling at the pine");
+      target.onProgress(2, word.length);
+      assert(value() > first && first > baseline, "the object changes with each new letter");
+      target.onProgress(1, word.length);
+      assertEqual(value(), first, "undo returns to the same physical prefix");
+      target.onProgress(0, word.length);
+      assertEqual(value(), baseline, "release clears only the current impression");
+      assertEqual(f.checkpoints.length, saved, "partial edits never commit or cross the river");
+      if (word === "duck") {
+        assertEqual(response.ice.alpha, 0.36, "the settled ice is still present");
+        assertEqual(response.powder.length, reduced ? 0 : 2, "reduced motion skips falling snow");
+        assert(response.powder.every((dust: any) => dust.alpha === 0), "cancel stops falling snow");
+      }
+      for (let n = 1; n <= word.length; n++) target.onProgress(n, word.length);
       f.tick(620);
       const approach = f.scene.trailWrenPosition(word);
       assertEqual([f.wren.x, f.wren.y], [approach.x, approach.y], "claiming only approaches the current obstacle");
-      if (word === "lift") assertEqual([log.x, log.y], [610, 810], "the uncompleted pine still blocks its original path");
+      if (word === "lift") assertEqual([log.x, log.y, f.sprite.pose], [610, 810, "duck"],
+        "Wren braces beside the pine before its displacement, with the way still blocked");
       if (word === "step") assert(f.wren.x < f.scene.riverLandmarks.step.x, "the first letter does not cross the ice");
       if (word === "duck") assertEqual(f.sprite.scaleY, 1, "the first letter does not perform the completed duck");
       target.onAdvance(word.length, word.length);
@@ -251,6 +281,8 @@ await suite("Winter trail checkpoint restore: each stable index reconstructs the
     assertEqual([log.x, log.y], index === 0 ? [610, 810] : [730, 750], "only previously completed lift restores the log aside");
     assertEqual([f.wren.x, f.wren.y], [[330, 810], [430, 810], [1240, 810]][index], "Wren resumes after the previous completed landmark");
     assert(!f.tweens.some(tween => tween.targets === log || tween.targets === f.wren), "resume creates no repeated lift/crossing or delayed entrance");
+    const response = f.scene.trailResponse;
+    assertEqual([response.pine.angle, response.ice.segments > 0, response.powder.length], [0, index === 2, 0], "reload keeps only settled frost and the planted log");
     assertEqual(f.scene.trailTransitionPending, false, "restored live input is immediately available");
   }
   const heldur = fixture();

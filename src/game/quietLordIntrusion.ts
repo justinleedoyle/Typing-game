@@ -14,7 +14,9 @@
 //     centre-screen as the boss falls. No dim — the boss-down moment already
 //     has its own camera flash.
 
-import Phaser from "phaser";
+import type Phaser from "phaser";
+import { screenKeysChosen } from "../mobileInput";
+import { ChapterReading } from "./ui/chapterReading";
 import {
   playQuietLordFragmentSting,
   playQuietLordIntrusionSting,
@@ -95,7 +97,7 @@ export interface QuietLordIntrusionOptions {
   /** The Lord's text. Will be rendered cream-on-ink with a dark quill stroke
    *  drawn through it. Keep it short — one line, ≤8 words. */
   text: string;
-  /** Defaults to 32. */
+  /** Defaults to 32, enlarged for smaller on-screen keyboard layouts. */
   fontSize?: number;
   /** Total visible duration in ms (fade-in + hold + fade-out). Defaults to
    *  2400 — long enough to read, short enough to feel like an intrusion. */
@@ -112,7 +114,17 @@ export function playQuietLordIntrusion(
   scene: Phaser.Scene,
   opts: QuietLordIntrusionOptions,
 ): void {
-  const fontSize = opts.fontSize ?? 32;
+  // A fast player can finish the encounter before its delayed whisper.
+  // Never start a second line on top of a held conversation.
+  if (ChapterReading.activeIn(scene)) {
+    opts.onDone?.();
+    return;
+  }
+  const width = scene.scale.width;
+  const touch = screenKeysChosen();
+  const ratio = touch ? width / Math.max(1, scene.scale.displaySize.width) : 1;
+  const fontSize = opts.fontSize ?? Math.max(32, Math.min(82, Math.round(16 * ratio)));
+  const speakerSize = Math.max(14, Math.min(56, Math.round(11 * ratio)));
   const durationMs = opts.durationMs ?? 2400;
   const fadeInMs = 420;
   const fadeOutMs = 480;
@@ -142,8 +154,11 @@ export function playQuietLordIntrusion(
   // 2) The scratched-out line. Cream on ink, same serif as the rest of the
   //    game's typography — looks like the game itself, until the stroke
   //    cuts through it.
+  // On the typewriter layout the normal narration is below the picture.
+  // Use its vacant upper lane instead of drawing across moving targets.
+  const y = touch ? 92 + fontSize : opts.y;
   const text = scene.add
-    .text(opts.x, opts.y, opts.text, {
+    .text(opts.x, y, opts.text, {
       fontFamily: SERIF,
       fontSize: `${fontSize}px`,
       fontStyle: "italic",
@@ -152,12 +167,19 @@ export function playQuietLordIntrusion(
     .setOrigin(0.5)
     .setDepth(52)
     .setAlpha(0);
+  // Clamp the whole inscription, not just its enemy anchor. The long
+  // all-capitals Forge line is wider than the original edge allowance.
+  const textWidth = Math.min(width - 152, text.width);
+  if (textWidth < text.width) text.setScale(textWidth / text.width);
+  const half = textWidth / 2 + 72;
+  const x = Math.min(width - half, Math.max(half, opts.x));
+  text.setX(x);
   // Give the scar a speaker, so its words read as a whisper beside live
   // targets. The scratched sentence, timing and underlying challenge stay intact.
   const speaker = scene.add
-    .text(opts.x, opts.y - fontSize / 2 - 16, "The Quiet Lord · whisper", {
+    .text(x, y - text.displayHeight / 2 - speakerSize * .64, "The Quiet Lord · whisper", {
       fontFamily: SERIF,
-      fontSize: "14px",
+      fontSize: `${speakerSize}px`,
       color: "#d4bddc",
     })
     .setOrigin(0.5)
@@ -165,10 +187,10 @@ export function playQuietLordIntrusion(
     .setAlpha(0);
   const scar = createQuietLordScar(
     scene,
-    opts.x,
-    opts.y,
-    text.width + 96,
-    fontSize + 58,
+    x,
+    y - speakerSize / 2,
+    textWidth + 96,
+    Math.max(fontSize + 58, text.displayHeight + speakerSize * 1.6 + 32),
     51,
   );
   playScarEntry(scene, scar, fadeInMs);
@@ -185,9 +207,9 @@ export function playQuietLordIntrusion(
   //    of that bbox while mixed-case spreads further down. Offset by a
   //    fraction of fontSize, scaled by how many lowercase letters are in
   //    the text, so the stroke cuts through cleanly in both cases.
-  const strokeWidth = text.width + 24;
-  const strokeStartX = opts.x - text.width / 2 - 12;
-  const strokeY = opts.y - fontSize * STROKE_OFFSET_RATIO;
+  const strokeWidth = textWidth + 24;
+  const strokeStartX = x - strokeWidth / 2;
+  const strokeY = y - fontSize * text.scaleY * STROKE_OFFSET_RATIO;
   const stroke = scene.add
     .graphics()
     .setDepth(53)
@@ -218,23 +240,35 @@ export function playQuietLordIntrusion(
     ease: "Sine.easeOut",
   });
 
-  // 4) Hold, then fade everything out together and clean up.
-  scene.time.delayedCall(fadeInMs + holdMs, () => {
+  // Leave both the art and the next speaker clear even when typing
+  // finishes before the fade. A pause alone is not a new reading stop.
+  const objects = [text, speaker, stroke, scar, dim];
+  let active = true;
+  const detach = () => {
+    active = false;
+    scene.events.off(ChapterReading.STATE_CHANGED, onReading);
+    scene.events.off("shutdown", detach);
+  };
+  const finish = () => {
+    if (!active) return;
+    detach();
+    for (const object of objects) object.destroy();
+    opts.onDone?.();
+  };
+  const onReading = () => {
+    if (!ChapterReading.activeIn(scene)) return;
+    hold.remove();
+    scene.tweens.killTweensOf(objects);
+    finish();
+  };
+  const hold = scene.time.delayedCall(fadeInMs + holdMs, () => {
     scene.tweens.add({
-      targets: [text, speaker, stroke, scar, dim],
-      alpha: 0,
-      duration: fadeOutMs,
-      ease: "Sine.easeIn",
-      onComplete: () => {
-        text.destroy();
-        speaker.destroy();
-        stroke.destroy();
-        scar.destroy();
-        dim.destroy();
-        opts.onDone?.();
-      },
+      targets: objects, alpha: 0, duration: fadeOutMs, ease: "Sine.easeIn",
+      onComplete: finish,
     });
   });
+  scene.events.on(ChapterReading.STATE_CHANGED, onReading);
+  scene.events.once("shutdown", detach);
 }
 
 export interface QuietLordFragmentOptions {

@@ -212,7 +212,7 @@ await suite("advancing word lanes: Bell answers stay apart while real bodies app
   }
 });
 
-await suite("Forge word lanes: foundry commands keep their authored slots while training still tracks", () => {
+await suite("Forge word lanes: foundry commands and training keep their lanes as the bodies advance", () => {
   const source = ts.createSourceFile("ClockworkForgeScene.ts", readFileSync(
     new URL("../src/scenes/ClockworkForgeScene.ts", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true);
   const declarations = source.statements.filter(ts.isVariableStatement).map(node => node.getText(source)).join("\n");
@@ -224,8 +224,8 @@ await suite("Forge word lanes: foundry commands keep their authored slots while 
   }`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
   const configs: Array<Record<string, any>> = [];
   class Enemy { constructor(readonly config: Record<string, any>) { configs.push(config); } }
-  const Forge = new Function("MovingWordEnemy", "addContainerWake", "PALETTE_HEX", `${code}; return Forge;`)(
-    Enemy, () => {}, { ember: 1 });
+  const Forge = new Function("MovingWordEnemy", "Keeper", "PALETTE_HEX", `${code}; return Forge;`)(
+    Enemy, class {}, { ember: 1 });
   const forge = new Forge();
   Object.assign(forge, {
     scale: { width: 1920 }, wrenContainer: { x: 960, y: 866 }, combat: { advanceMult: 1.1 },
@@ -243,9 +243,22 @@ await suite("Forge word lanes: foundry commands keep their authored slots while 
     assertEqual([config.word, config.caseSensitive, config.anchorOffsetY], ["quenCH", true, -118],
       "exact mixed-case typing and the vertical answer anchor remain unchanged");
   }
-  forge.spawnAdvancingGolem(1060, Forge.tutorialY, "walk", Forge.baseDeadline * 1.4, false);
+  forge.wrenContainer.x = 860;
+  for (const x of [340, 1580]) {
+    const body = { x, y: 780, setDepth() { return this; } };
+    let read = 0;
+    const guard = { container: body, keeper: { respond() {}, read(_word: string, n: number) { read = n; } } };
+    forge.spawnAdvancingGolem(x, 780, "turnTURN", 11250, true, undefined, guard);
+    const config = configs.at(-1)!;
+    assert(config.container === body, "the waiting guard stays on screen and becomes the moving actor");
+    config.onProgress(5);
+    assertEqual(read, 5, "typed progress still moves that same keeper");
+    assertEqual(configs.at(-1)!.wrenX, x < 860 ? 760 : 960, "the final guards reach the edge of Wren’s cloak from both sides");
+  }
+  forge.wrenContainer.x = 960;
+  forge.spawnAdvancingGolem(1340, Forge.tutorialY, "walk", Forge.baseDeadline * 1.4, false);
   const tutorial = configs.at(-1)!;
-  assertEqual(tutorial.wordAnchorX, undefined, "the separate solo catwalk lesson keeps its body-following word");
+  assertEqual([tutorial.wordAnchorX, tutorial.wordAnchorY], [1530, 300], "the moving lesson keeps the static lesson’s readable lane");
   assertEqual([tutorial.word, tutorial.caseSensitive, tutorial.advanceMs], ["walk", false, 21000],
     "training keeps its answer, case rule and full deadline");
 });
@@ -326,10 +339,10 @@ await suite("Forge grounding: descent and standing smith use the golems' boot li
   }).outputText;
   const poses: string[] = [];
   const idleFeet: number[] = [];
-  const Forge = new Function("setWrenPose", "playClack", "playBodyImpact", "addIdleBreath", "stageAnchoredSprite", "PALETTE_HEX",
+  const Forge = new Function("setWrenPose", "playClack", "playBodyImpact", "addIdleBreath", "stageAnchoredSprite", "PALETTE_HEX", "reducedMotion",
     `${code}; return { Forge, CATWALK_Y, FLOOR_Y, GOLEM_SPRITE_HEIGHT };`)(
     (_sprite: unknown, pose: string) => poses.push(pose), () => {}, () => {},
-    (_scene: unknown, body: { y: number }) => idleFeet.push(body.y), () => {}, { ember: 1 });
+    (_scene: unknown, body: { y: number }) => idleFeet.push(body.y), () => {}, { ember: 1 }, () => false);
   const s = new Forge.Forge();
   const body = { x: 960, y: Forge.CATWALK_Y + 20, scene: true };
   const motion: Array<{ targets: typeof body; x: number; y: number; duration: number; onComplete: () => void }> = [];
@@ -381,11 +394,11 @@ await suite("Forge boss grounding: the scaled Command-Golem keeps its boots abov
     compilerOptions: { target: ts.ScriptTarget.ES2022 },
   }).outputText;
   const contactShadows: Array<{ y: number }> = [];
-  const Forge = new Function("addLocalGroundShadow", "applySceneActorLighting",
+  const Forge = new Function("addLocalGroundShadow", "applySceneActorLighting", "CommandGolem", "reducedMotion",
     `${code}; return { Forge, FOUNDRY_GROUND_Y };`)(
     (_scene: unknown, _width: number, _height: number, opts: { y: number }) => {
       contactShadows.push(opts); return {};
-    }, applySceneActorLighting);
+    }, applySceneActorLighting, class {}, () => false);
   const s = new Forge.Forge();
   const body = { x: 0, y: 0, scaleX: 1, scaleY: 1, alpha: 1,
     setScale(scale: number) { this.scaleX = this.scaleY = scale; },
@@ -394,15 +407,14 @@ await suite("Forge boss grounding: the scaled Command-Golem keeps its boots abov
   const height = readFileSync(new URL("../art/forge/command-golem.png", import.meta.url)).readUInt32BE(20);
   const sprite = { y: 0, height, scaleY: 1, setScale(scale: number) { this.scaleY = scale; } };
   let entrance: { duration: number; onComplete: () => void } | undefined;
-  let pulses = 0;
-  let restingCenter = 0;
+  let lifted = false;
   Object.assign(s, {
     scale: { width: 1920 }, add: {
       container(x: number, y: number) { body.x = x; body.y = y; return body; }, image: () => sprite,
     },
     makeGolemFoundryBase: () => ({}),
     tweens: { add: (opts: { duration: number; onComplete: () => void }) => { entrance = opts; } },
-    playCommandGolemStagePulse: () => { pulses += 1; }, idleBob: () => { restingCenter = body.y; },
+    idleBob: () => { lifted = true; },
   });
   s.spawnBossVisual();
   const bootsY = body.y + (sprite.y + sprite.height * sprite.scaleY / 2) * body.scaleY;
@@ -413,10 +425,9 @@ await suite("Forge boss grounding: the scaled Command-Golem keeps its boots abov
   assert(sprite.height * sprite.scaleY * body.scaleY > 330,
     "the massive Command-Golem visibly towers over 240px Wren");
   assertEqual(body.x, 1160, "boss keeps its authored horizontal stage slot");
-  assertEqual(restingCenter, body.y, "idle motion starts from the corrected center");
+  assert(!lifted, "the grounded boss cannot bob off its own contact shadow");
   assertEqual(entrance!.duration, 900, "entrance timing is unchanged");
-  entrance!.onComplete();
-  assertEqual(pulses, 1, "existing entrance completion still triggers its body pulse once");
+  assert(!("y" in entrance!), "the entrance cannot move the planted feet either");
 });
 
 await suite("Forge reading hint: catwalk figures keep a clear silhouette before the descent", () => {

@@ -4,15 +4,20 @@ import { beginAssetLoad, assetLoadBlocked } from "../game/assetLoadRecovery";
 import { installChapterMenu } from "../game/ui/pauseMenu";
 import { realmExitHint } from "../game/ui/navigationPolicy";
 import { checkpointIndex } from "../game/chapterFlow";
+import { ForgeRoom } from "../game/forgeRoom";
+import { CommandGolem, Keeper } from "../game/forgeGolems";
+import { BrassBird, lightMaker } from "../game/forgeActors";
+import { pump } from "../game/forgeMechanisms";
+import { part, trace, wash } from "../game/paintingLight";
 import { forgePassageIndex, forgeStep, type ForgeStep } from "../game/forgeCheckpoint";
 import { rememberRealmFork, resolveRealmFork, resolveCompanionDecision, rememberCompanionDecision, type RealmFork } from "../game/realmChoices";
 import { ChapterReading } from "../game/ui/chapterReading";
-import { decorativeTween, reducedFlashes, reducedMotion } from "../game/presentation";
+import { PRESENTATION_CHANGED, reducedFlashes, reducedMotion } from "../game/presentation";
 import Phaser from "phaser";
 import { stageRealmFooting } from "../game/realmFooting";
 import { installSoundscape, type SceneSoundscape } from "../audio/soundscapes";
 import { forgeSoundscapeMood } from "../audio/forgeSoundscape";
-import { playChime } from "../audio/chime";
+import { playBrassTrill, playChime } from "../audio/chime";
 import { playClack } from "../audio/clack";
 import { playClaim } from "../audio/claim";
 import { playDamageThud } from "../audio/damageThud";
@@ -48,12 +53,11 @@ import { OneShotInvoker, type OneShotThreat } from "../game/oneShotInvoker";
 import { tripMostAdvancedFoe } from "../game/companionTrip";
 import type { SaveCheckpoint, SaveStore } from "../game/saveState";
 import { SPELL_COST } from "../game/sessionStats";
-import { type ClaimMods, TypingInputController } from "../game/typingInput";
+import { TypingInputController } from "../game/typingInput";
 import { WaveDirector } from "../game/waveDirector";
 import { MovingWordEnemy } from "../game/movingWordEnemy";
 import {
   addAmbientDrift,
-  addContainerWake,
   addIdleBreath,
   attachWordBodyAnchor,
   dismissCompanionCameo,
@@ -63,7 +67,6 @@ import {
   addLivingLight,
   playBodyContactCue,
   playBodyImpact,
-  playBodyTypePulse,
   playClaimLine,
   playActorAttention,
   playMeterPulse,
@@ -73,9 +76,6 @@ import {
   playSceneEventPulse,
   stageContainerEntrance,
   stageAnchoredSprite,
-  stageCompanionCameo,
-  stageTrueNameSeal,
-  dismissTrueNameSeal,
   type WordBodyAnchorHandle,
 } from "../game/livingScene";
 import { pickAdaptiveWords, FORGE_COMMAND_BANK } from "../game/wordBank";
@@ -95,7 +95,7 @@ import {
 import { showAlmanacStampCard } from "../game/ui/almanacStamp";
 import { ConsoleBand } from "../game/ui/consoleBand";
 import { preloadSatchelIcons, satchelIconFor } from "../game/ui/satchelIcons";
-import { applySceneActorLighting, restoreSceneActorLighting } from "../game/actorLighting";
+import { applySceneActorLighting } from "../game/actorLighting";
 import forgeBackdrop from "../../art/references/clockwork-forge-clean.png";
 import forgeGolemSprite from "../../art/forge/golem.png";
 import forgeCommandGolemSprite from "../../art/forge/command-golem.png";
@@ -124,16 +124,15 @@ interface ForgeSceneData {
 
 // ─── Golem entity ─────────────────────────────────────────────────────────────
 
-// Advancing golems are now the shared MovingWordEnemy (this.golems). Only the
-// stationary tutorial golem needs a bespoke record — it never advances or carries
-// a word; Gregor's lesson drives it through golemTurnHead / golemCommandFlash.
+// Stationary guards and Gregor’s demonstration do not own an advance timer.
 interface StaticGolem {
+  keeper: Keeper;
   container: Phaser.GameObjects.Container;
   sprite: Phaser.GameObjects.Image;
 }
 
 type ForgePassageOwner = "forn" | "apprentices" | "peaceful-order" | "none";
-type ForgeChoiceCueKey = "apprentice" | "standDown" | "fight";
+type ForgeChoiceCueKey = "apprentice" | "standDown";
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -143,10 +142,7 @@ const FLOOR_Y = 780;
 const GOLEM_ADVANCE_MS = 15000;
 
 // Painted-sprite display heights (px). Regular golems started at the old
-// procedural body height, but the living-scene pass needs the painted automaton
-// to carry more of the threat against the foundry floor. The boss is drawn
-// inside a ×1.8 container, so its on-screen height is
-// COMMAND_GOLEM_SPRITE_HEIGHT × COMMAND_GOLEM_SCALE. Tune on live.
+// procedural body height. Only the Command-Golem uses a scaled container.
 const GOLEM_SPRITE_HEIGHT = 172;
 const COMMAND_GOLEM_SPRITE_HEIGHT = 150;
 const COMMAND_GOLEM_SCALE = 2.4;
@@ -176,14 +172,14 @@ const FLOOR_SLOTS = [
 /** Act 1: catwalk obstacle words */
 const CATWALK_WORDS = ["step", "duck", "grip"] as const;
 const CATWALK_NARRATIONS = [
-  "A loose grate rattles under your boot. Step carefully across it.",
+  "A corner of the grate has come loose. Step carefully across it.",
   "A steam jet blasts from a pipe overhead. Duck beneath it.",
-  "The railing shakes violently. Grip the iron before moving on.",
+  "The railing trembles. Grip the iron to steady it.",
 ] as const;
 const CATWALK_RESPONSES = [
-  "You cross the loose grate without losing your footing.",
+  "The grate settles under your last step.",
   "You duck beneath the pipe as steam hisses overhead.",
-  "Your grip steadies you. Gregor's station is just ahead.",
+  "The rail holds. Old Gregor is waiting for you.",
 ] as const;
 
 /** Fork 1 passage chains */
@@ -208,6 +204,9 @@ const BOSS_PHASE2_WORDS = ["HOLD", "STAND", "YIELD"] as const;
 // ─── Scene ────────────────────────────────────────────────────────────────────
 
 export class ClockworkForgeScene extends Phaser.Scene {
+  private room?: ForgeRoom;
+  private catwalkDeck?: Phaser.GameObjects.Graphics;
+  private catwalkLip?: Phaser.GameObjects.Graphics;
   private store!: SaveStore;
   private typingInput!: TypingInputController;
   private director!: WaveDirector;
@@ -228,14 +227,12 @@ export class ClockworkForgeScene extends Phaser.Scene {
   private wrenSprite!: Phaser.GameObjects.Image;
   private wrenFootLock: Phaser.GameObjects.Graphics | null = null;
   private catwalkCue: Phaser.GameObjects.Container | null = null;
+  private catwalkResponse?: (f: number) => void;
   private catwalkCueIndex: number | null = null;
   private catwalkCueWordAnchor: WordBodyAnchorHandle | null = null;
-  private revisitMemoryCue: Phaser.GameObjects.Container | null = null;
-  private revisitMemoryWordAnchor: WordBodyAnchorHandle | null = null;
   private apprenticeCue: Phaser.GameObjects.Container | null = null;
   private bellowsWorkstation: Phaser.GameObjects.Container | null = null;
   private standDownCue: Phaser.GameObjects.Container | null = null;
-  private fightCue: Phaser.GameObjects.Container | null = null;
   /** Smith Forn's standing portrait — only on screen during the Fork 1 beat. */
   private fornSprite?: Phaser.GameObjects.Image;
   /** Retired smith at the catwalk teaching station; distinct from Smith Forn. */
@@ -243,6 +240,8 @@ export class ClockworkForgeScene extends Phaser.Scene {
   /** The apprentices' speaker stays beside their valve during the first fork. */
   private apprenticeSprite?: Phaser.GameObjects.Image;
   private keepsakeSprite?: Phaser.GameObjects.Image;
+  private fallenHeart?: Phaser.GameObjects.Image;
+  private lastGuardX?: number;
   private revisitGolem: Phaser.GameObjects.Container | null = null;
 
   private shiftHeld = false;
@@ -267,14 +266,12 @@ export class ClockworkForgeScene extends Phaser.Scene {
   private oneShotInvoker: OneShotInvoker<MovingWordEnemy> | null = null;
   private usedOneShots: OffensiveOneShot[] = [];
 
-  /** Forge glow pools drawn on the floor. */
-  private forgeGlowGraphics!: Phaser.GameObjects.Graphics;
-
   /** fork1: "forn" | "cabal" */
   private fork1Choice: "forn" | "cabal" | null = null;
   /** fork2: "peaceful" | "fought" */
   private fork2Choice: "peaceful" | "fought" | null = null;
   private companionAwarded = false;
+  private bird?: BrassBird;
   private songbirdCompanion: Phaser.GameObjects.Container | null = null;
   private songbirdWordAnchors: WordBodyAnchorHandle[] = [];
   /** True after the Quiet Lord's §5.5.10 intrusion has fired this playthrough. */
@@ -325,18 +322,17 @@ export class ClockworkForgeScene extends Phaser.Scene {
     this.catwalkCue = null;
     this.catwalkCueIndex = null;
     this.catwalkCueWordAnchor = null;
-    this.revisitMemoryCue = null;
-    this.revisitMemoryWordAnchor = null;
     this.apprenticeCue = null;
     this.bellowsWorkstation = null;
     this.standDownCue = null;
-    this.fightCue = null;
     this.gregorSprite = undefined;
     this.fornSprite = undefined;
     this.apprenticeSprite = undefined;
     this.bossContainer = undefined!;
-    this.bossSprite = undefined!;
+    this.commandGolem = undefined;
     this.keepsakeSprite = undefined;
+    this.fallenHeart = undefined;
+    this.lastGuardX = undefined;
     this.revisitGolem = null;
     this.oneShotInvoker = null;
     this.shiftHeld = false;
@@ -348,6 +344,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
     this.fork2Choice = resolveRealmFork("clockwork-forge", "fork2", this.store.get().realms["clockwork-forge"], this.store.get().satchel) as typeof this.fork2Choice;
     this.companionAwarded = resolveCompanionDecision("clockwork-forge", this.store.get().realms["clockwork-forge"], this.store.get().satchel) === "accepted";
     this.songbirdCompanion = null;
+    this.bird = undefined;
     this.songbirdWordAnchors = [];
     this.quietLordIntruded =
       this.store.get().realms["clockwork-forge"]?.quietLordIntruded ?? false;
@@ -387,6 +384,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
       .setOrigin(0)
       .setDisplaySize(this.scale.width, this.scale.height)
       .setDepth(-100);
+    this.room = new ForgeRoom(this);
     // The catwalk, floor and workstation pipes share one fixed painted room.
     addAmbientDrift(this, {
       kind: "ember",
@@ -401,15 +399,17 @@ export class ClockworkForgeScene extends Phaser.Scene {
       minDurationMs: 3600,
       maxDurationMs: 8200,
     });
-    for (const gx of [380, 960, 1540]) {
+    // The three furnace doors are painted into the lower wall. Their
+    // reflected light follows those openings and stays behind the cast.
+    for (const gx of [276, 544, 1055]) {
       addLivingLight(this, {
-        x: gx,
-        y: FLOOR_Y + 12,
-        width: 430,
-        height: 170,
+        x: gx * this.scale.width / 1672,
+        y: 743,
+        width: 239,
+        height: 159,
         color: PALETTE_HEX.ember,
-        alpha: 0.07,
-        depth: -5,
+        alpha: 0.09,
+        depth: -34,
         durationMs: 1900 + gx / 4,
         delayMs: gx / 3,
         scale: 1.035,
@@ -441,7 +441,6 @@ export class ClockworkForgeScene extends Phaser.Scene {
       minDurationMs: 3000,
       maxDurationMs: 6800,
     });
-    this.drawForgeGlow();
     this.drawCatwalk();
     this.drawWren(this.catwalkEntranceWrenX(), CATWALK_Y + 20);
     playSceneEventPulse(this, {
@@ -482,7 +481,10 @@ export class ClockworkForgeScene extends Phaser.Scene {
     this.spellCost = Math.ceil(SPELL_COST * this.combat.soulThriftMult);
 
     this.typingInput.setKeystrokeHooks({
-      onCorrect: () => bobWrenSprite(this.wrenSprite),
+      onCorrect: () => {
+        // A second scale tween would lift Wren's hands off the handle.
+        if (this.wrenSprite.texture.key !== "wren-press" && !this.catwalkCue) bobWrenSprite(this.wrenSprite);
+      },
       onMiss: () => {
         // forgive-wave-miss (Shrine-Token): the first miss of a wave is spared
         // the flinch. Revisit-only (Shrine-Token is a later realm's relic).
@@ -569,6 +571,8 @@ export class ClockworkForgeScene extends Phaser.Scene {
       this.reading.destroy();
       this.chapterMenu?.destroy();
       this.pendingChoice = null;
+      this.room = undefined;
+      this.catwalkDeck = this.catwalkLip = undefined;
       this.typingInput.reset();
       this.oneShotInvoker?.destroy();
       this.oneShotInvoker = null;
@@ -579,7 +583,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
       this.catwalkCue?.destroy();
       this.catwalkCue = null;
       this.catwalkCueIndex = null;
-      this.dismissRevisitMemoryCue(false);
+      this.catwalkResponse = undefined;
       this.clearFornWordAnchors();
       this.clearForkChoiceWordAnchors();
       this.clearForgeChoiceCues(false);
@@ -614,6 +618,12 @@ export class ClockworkForgeScene extends Phaser.Scene {
     } });
   }
 
+  /** Capture the accepted last key, before the word's short exit animation. */
+  private settleStep(step: ForgeStep, data: SaveCheckpoint["data"] = {}): void {
+    this.checkpoint(step, data);
+    void this.store.flush().catch(() => {});
+  }
+
   private savedStageData(step: ForgeStep): SaveCheckpoint["data"] {
     return this.resumeCheckpoint?.step === step ? this.resumeCheckpoint.data : {};
   }
@@ -625,6 +635,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
 
   private restoreForgeStage(step: ForgeStep, index: unknown): void {
     if (step === "arrival") return;
+    this.room?.restore(step, this.fork1Choice, this.fork2Choice);
     const catwalk = ["catwalk", "catwalk-answer", "gregor", "gregor-lesson", "tutorial-move",
       "tutorial-move-answer", "tutorial-command", "tutorial-command-answer", "tutorial-fight", "act2"].includes(step);
     let x = this.scale.width / 2;
@@ -691,11 +702,11 @@ export class ClockworkForgeScene extends Phaser.Scene {
       case "boss-intro": this.startAct3(); break;
       case "boss1": this.startBossPhase1(checkpointIndex(index, BOSS_PHASE1_WORDS.length)); break;
       case "boss2": this.spawnBossVisual(); this.startBossPhase2(checkpointIndex(index, BOSS_PHASE2_WORDS.length)); break;
-      case "boss3": this.spawnBossVisual(); this.flashGolemCommanded(this.bossSprite, true); this.startBossPhase3(checkpointIndex(index, 2)); break;
+      case "boss3": this.spawnBossVisual(); this.startBossPhase3(checkpointIndex(index, 2)); break;
       case "boss-defeated": this.bossDefeated(); break;
       case "fork2": this.startFork2(); break;
       case "peaceful": this.startFork2PeacefulBranch(); break;
-      case "peaceful-answer": this.showPeacefulGuards(); this.dismissForgeChoiceCue("fight"); this.showPeacefulOrderAnswer(saved?.data.spell === true); break;
+      case "peaceful-answer": this.showPeacefulGuards(); this.showPeacefulOrderAnswer(saved?.data.spell === true); break;
       case "fight": this.startFork2FightBranch(); break;
       case "fight-answer": this.showFightAnswer(); break;
       case "fork2-reward":
@@ -779,9 +790,14 @@ export class ClockworkForgeScene extends Phaser.Scene {
       this.apprenticeSprite?.setPosition(400, FOUNDRY_GROUND_Y).setFlipX(false);
       this.apprenticeCue ??= this.drawApprenticeCue(650, FOUNDRY_GROUND_Y);
     }
+    if (first) this.room?.operate(first, 4);
+    this.room?.settleGuards(second);
+    this.room?.remember(0);
     if ((second === "peaceful" || second === "fought") && !this.revisitGolem?.scene) {
       const container = this.add.container(1500, FLOOR_Y).setDepth(37);
       const sprite = this.drawGolemInto(container, false);
+      const keeper = new Keeper(this, container, sprite);
+      keeper.respond(1, 1, 1);
       if (second === "fought") sprite.setTint(0x68615b);
       container.setData("forge-aftermath", second);
       this.revisitGolem = container;
@@ -789,6 +805,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
   }
 
   private deliverRevisitPassage(words: string[]): void {
+    this.narration.clear();
     let idx = 0;
     const advance = (): void => {
       if (idx >= words.length) {
@@ -808,159 +825,28 @@ export class ClockworkForgeScene extends Phaser.Scene {
       }
       const word = words[idx];
       if (word === undefined) return;
-      this.showRevisitMemoryCue(idx, words.length);
-      const wordPos = this.revisitMemoryWordPosition(idx, words.length);
+      const pos = this.revisitMemoryWordPosition(idx, words.length);
+      listenToSpeaker(this.wrenSprite, pos.x);
       const target = this.makeWord({
         scene: this,
-        word,
-        x: wordPos.x,
-        y: wordPos.y,
-        fontSize: 40,
-        onClaim: () => {
-          playWrenFocus(this.wrenSprite);
-          this.pulseRevisitMemoryCue(false);
-        },
+        word, ...pos, fontSize: 40,
+        onProgress: (cursor, length) => this.room?.remember((idx + cursor / length) / words.length),
         onComplete: () => {
-          playWrenAction(this.wrenSprite);
-          this.pulseRevisitMemoryCue(true);
           playChime();
-          idx += 1;
-          this.typingInput.unregister(target);
-          const activeIdx = this.activeTargets.indexOf(target);
-          if (activeIdx >= 0) this.activeTargets.splice(activeIdx, 1);
-          this.time.delayedCall(260, () => {
-            this.dismissRevisitMemoryCue();
-            this.time.delayedCall(120, advance);
-          });
+          idx++;
+          this.clearActiveTargets();
+          this.time.delayedCall(380, advance);
         },
       });
-      this.attachRevisitMemoryWordAnchor(target);
       this.registerActiveTarget(target);
     };
     advance();
   }
 
-  private showRevisitMemoryCue(idx: number, total: number): void {
-    this.dismissRevisitMemoryCue(false);
-    const pos = this.revisitMemoryCuePosition(idx, total);
-    if (Math.abs(pos.x - this.wrenContainer.x) > 64) listenToSpeaker(this.wrenSprite, pos.x);
-    const cue = this.add.container(pos.x, pos.y).setDepth(42).setAlpha(0);
-    this.revisitMemoryCue = cue;
-
-    cue.add(addLocalGroundShadow(this, 124, 20, { y: 12, alpha: 0.2 }));
-
-    const gear = this.add.graphics();
-    gear.fillStyle(PALETTE_HEX.ember, 0.1);
-    gear.fillEllipse(0, 0, 120, 40);
-    gear.lineStyle(2, PALETTE_HEX.ember, 0.38);
-    gear.strokeEllipse(0, 0, 100, 30);
-    gear.lineStyle(2, 0xf3c36a, 0.42);
-    gear.strokeCircle(0, -3, 22);
-    gear.lineStyle(1.5, 0xf3c36a, 0.34);
-    for (let i = 0; i < 6; i++) {
-      const angle = (Math.PI * 2 * i) / 6;
-      const innerX = Math.cos(angle) * 16;
-      const innerY = -3 + Math.sin(angle) * 16;
-      const outerX = Math.cos(angle) * 30;
-      const outerY = -3 + Math.sin(angle) * 30;
-      gear.lineBetween(innerX, innerY, outerX, outerY);
-    }
-    gear.fillStyle(0xffd277, 0.44);
-    gear.fillCircle(0, -3, 4);
-    gear.fillCircle(-42, 2, 2.8);
-    gear.fillCircle(42, 2, 2.8);
-    cue.add(gear);
-
-    this.tweens.add({
-      targets: cue,
-      alpha: 0.84,
-      y: pos.y - 5,
-      duration: 320,
-      ease: "Sine.easeOut",
-      onComplete: () => {
-        if (cue.scene) this.idleBob(cue);
-      },
-    });
-  }
-
-  private revisitMemoryCuePosition(idx: number, total: number): { x: number; y: number } {
-    const spacing = total <= 4 ? 190 : 165;
-    const startX = this.scale.width / 2 - ((total - 1) * spacing) / 2;
-    return {
-      x: startX + idx * spacing,
-      y: idx % 2 === 0 ? FLOOR_Y + 8 : FLOOR_Y - 28,
-    };
-  }
-
   private revisitMemoryWordPosition(idx: number, total: number): { x: number; y: number } {
-    const cue = this.revisitMemoryCuePosition(idx, total);
-    const y = Math.abs(cue.x - this.wrenContainer.x) < 165
-      ? Math.min(cue.y - 108, this.wrenContainer.y - 280)
-      : cue.y - 108;
-    return { x: cue.x, y };
-  }
-
-  private attachRevisitMemoryWordAnchor(target: TextWordTarget): void {
-    const cue = this.revisitMemoryCue;
-    if (!cue?.scene) return;
-    this.releaseRevisitMemoryWordAnchor();
-    this.revisitMemoryWordAnchor = attachWordBodyAnchor(
-      this,
-      cue,
-      () => ({ x: target.getAnchorX(), y: target.getAnchorY() }),
-      {
-        color: PALETTE_HEX.ember,
-        alpha: 0.13,
-        depth: 44,
-        sourceOffsetY: -18,
-        targetOffsetY: 24,
-      },
-    );
-  }
-
-  private releaseRevisitMemoryWordAnchor(): void {
-    this.revisitMemoryWordAnchor?.destroy();
-    this.revisitMemoryWordAnchor = null;
-  }
-
-  private pulseRevisitMemoryCue(completion: boolean): void {
-    if (!this.revisitMemoryCue?.scene) return;
-    playActorAttention(this, this.revisitMemoryCue, {
-      scale: completion ? 1.04 : 1.018,
-      durationMs: completion ? 260 : 170,
-    });
-    playBodyImpact(this, this.revisitMemoryCue, {
-      kind: "ember",
-      color: PALETTE_HEX.ember,
-      offsetY: -18,
-      depth: 48,
-      ringRadius: completion ? 42 : 26,
-      count: completion ? 8 : 5,
-      durationMs: completion ? 430 : 240,
-    });
-  }
-
-  private dismissRevisitMemoryCue(animate = true): void {
-    this.releaseRevisitMemoryWordAnchor();
-    const cue = this.revisitMemoryCue;
-    if (!cue?.scene) {
-      this.revisitMemoryCue = null;
-      return;
-    }
-    this.revisitMemoryCue = null;
-    this.tweens.killTweensOf(cue);
-    if (!animate) {
-      cue.destroy();
-      return;
-    }
-    this.tweens.add({
-      targets: cue,
-      alpha: 0,
-      y: cue.y + 14,
-      duration: 220,
-      ease: "Sine.easeIn",
-      onComplete: () => cue.destroy(),
-    });
+    // Follow the work across the room, clear of the people and the heart.
+    const f = total > 1 ? idx / (total - 1) : .5;
+    return { x: this.scale.width * (.305 + f * .45), y: idx === 0 || idx === total - 1 ? 430 : 145 };
   }
 
   // ─── ACT 1 — Descent into the Forge ─────────────────────────────────────────
@@ -1004,20 +890,12 @@ export class ClockworkForgeScene extends Phaser.Scene {
       y: wordPos.y,
       depth: 40,
       fontSize: 34,
-      onClaim: () => {
-        playWrenFocus(this.wrenSprite, {
-          faceLeft: wordPos.x < this.wrenContainer.x,
-        });
-        this.walkWrenAlongCatwalk(this.catwalkWrenX(idx));
-        this.pulseCatwalkCue(false);
-      },
+      onClaim: () => playWrenFocus(this.wrenSprite),
+      onProgress: (cursor, length) => this.crossCatwalk(idx, cursor / length),
+      onSettled: () => this.settleStep("catwalk-answer", { index: idx }),
       onComplete: () => {
         this.soundscape?.cue(idx === 0 ? "forge-gear" : idx === 1 ? "forge-flame" : "forge-lock");
-        playWrenAction(this.wrenSprite, {
-          faceLeft: wordPos.x < this.wrenContainer.x,
-        });
         this.releaseCatwalkCueWordAnchor();
-        this.pulseCatwalkCue(true);
         this.clearActiveTargets();
         this.showCatwalkAnswer(idx);
       },
@@ -1027,7 +905,8 @@ export class ClockworkForgeScene extends Phaser.Scene {
   }
 
   private showCatwalkAnswer(idx: number): void {
-    if (idx === 1) setWrenPose(this.wrenSprite, "duck");
+    this.catwalkResponse?.(1);
+    if (idx !== 0) setWrenPose(this.wrenSprite, "duck");
     this.checkpoint("catwalk-answer", { index: idx });
     this.setNarrator(CATWALK_RESPONSES[idx]);
     this.band.setObjective("Obstacle cleared. Press Enter or Space to continue.");
@@ -1074,6 +953,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
       "Old Gregor",
     );
 
+    const light = this.gregorSprite ? lightMaker(this, this.gregorSprite, "gregor") : undefined;
     // First exchange: Wren types "i know."
     let replyAnchor: WordBodyAnchorHandle | null = null;
     const releaseReplyAnchor = (): void => {
@@ -1090,8 +970,11 @@ export class ClockworkForgeScene extends Phaser.Scene {
       x: replyPos.x,
       y: replyPos.y,
       fontSize: 36,
-      onClaim: () => playWrenFocus(this.wrenSprite),
+      onClaim: () => playWrenFocus(this.wrenSprite, { faceLeft: true }),
+      onProgress: (c, n) => light?.(c / n),
+      onSettled: () => this.settleStep("gregor-lesson"),
       onComplete: () => {
+        light?.(0);
         releaseReplyAnchor();
         playWrenAction(this.wrenSprite);
         this.gregorStep2();
@@ -1127,7 +1010,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
     this.checkpoint("tutorial-move");
     this.band.setObjective("Type turn to nudge the training golem.");
     this.setNarrator(
-      "Type 'turn' — watch it.",
+      "Type ‘turn’. Watch its eye.",
       "Old Gregor",
     );
     // Spawn a tutorial golem that doesn't advance
@@ -1145,8 +1028,9 @@ export class ClockworkForgeScene extends Phaser.Scene {
       x: wordPos.x,
       y: wordPos.y,
       fontSize: 36,
+      onProgress: c => tutorialGolem.keeper.read("turn", c),
+      onSettled: () => this.settleStep("tutorial-move-answer"),
       onComplete: () => {
-        this.golemTurnHead(tutorialGolem);
         this.clearActiveTargets();
         this.showTutorialMoveAnswer(tutorialGolem);
       },
@@ -1156,6 +1040,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
 
   private showTutorialMoveAnswer(tutorialGolem: StaticGolem): void {
     this.checkpoint("tutorial-move-answer");
+    tutorialGolem.keeper.respond(1);
     this.setNarrator("The golem turns its head. It heard you.");
     this.band.setObjective("Lowercase tested. Press Enter or Space to continue.");
     this.readThen(() => this.gregorTutorialCommand(tutorialGolem));
@@ -1163,6 +1048,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
 
   private gregorTutorialCommand(tutorialGolem: StaticGolem): void {
     this.checkpoint("tutorial-command");
+    tutorialGolem.keeper.respond(1);
     this.clearActiveTargets();
     this.band.setObjective("Type TURN in capitals to command the golem.");
     this.setNarrator(
@@ -1180,19 +1066,16 @@ export class ClockworkForgeScene extends Phaser.Scene {
       // Physical Caps Lock does not set Shift. Both ways to type capitals
       // must reach the same lesson and lore reward.
       caseSensitive: true,
-      onComplete: () => {
-        this.golemCommandFlash(tutorialGolem);
-        this.store.update((s) => {
-          if (!s.satchel.includes("gregor-lore-learned")) {
-            // Record lore acquisition in realm choices
-            const realm = s.realms["clockwork-forge"] ?? {
-              cleared: false,
-              choices: {},
-            };
-            realm.choices["almanacLore-golem-keepers-code"] = "learned";
-            s.realms["clockwork-forge"] = realm;
-          }
+      onProgress: c => tutorialGolem.keeper.read("TURN", c),
+      onSettled: () => {
+        this.store.update(s => {
+          const realm = s.realms["clockwork-forge"] ?? { cleared: false, choices: {} };
+          realm.choices["almanacLore-golem-keepers-code"] = "learned";
+          s.realms["clockwork-forge"] = realm;
         });
+        this.settleStep("tutorial-command-answer");
+      },
+      onComplete: () => {
         this.clearActiveTargets();
         this.showTutorialCommandAnswer(tutorialGolem);
       },
@@ -1202,16 +1085,10 @@ export class ClockworkForgeScene extends Phaser.Scene {
 
   private showTutorialCommandAnswer(tutorialGolem: StaticGolem): void {
     this.checkpoint("tutorial-command-answer");
-    this.tweens.add({
-      targets: tutorialGolem.container,
-      alpha: 0,
-      duration: 500,
-      delay: 1800,
-      onComplete: () => tutorialGolem.container.destroy(),
-    });
-    this.setNarrator("The golem snaps to full attention. CAPITALS command. You understand now.");
+    tutorialGolem.keeper.respond(1, 1);
+    this.setNarrator("The golem stands at attention. The sprig on its chest shines. CAPITALS command.");
     this.band.setObjective("Command tested. Press Enter or Space to continue.");
-    this.readThen(() => this.startTutorialGolemFight());
+    this.readThen(() => this.startTutorialGolemFight(tutorialGolem));
   }
 
   private staticGolemWordPosition(golem: StaticGolem, word: string): { x: number; y: number } {
@@ -1225,14 +1102,18 @@ export class ClockworkForgeScene extends Phaser.Scene {
     };
   }
 
-  private startTutorialGolemFight(): void {
+  private startTutorialGolemFight(training?: StaticGolem): void {
     this.checkpoint("tutorial-fight");
+    // This is still Gregor's keeper, even if a satchel announcement or
+    // a checkpoint separates the stationary lesson from its first steps.
+    const guard = training ?? this.spawnStaticGolem(1340, TUTORIAL_GOLEM_Y, false, TUTORIAL_GOLEM_GROUND_Y);
+    guard.keeper.respond(1, 1);
     // Tier 4 — announce the relic loadout once before the realm's first combat,
     // then begin. Empty loadout (incl. revisits) passes straight through.
-    this.announceCombatLoadout(() => this.beginTutorialGolemFight());
+    this.announceCombatLoadout(() => this.beginTutorialGolemFight(guard));
   }
 
-  private beginTutorialGolemFight(): void {
+  private beginTutorialGolemFight(guard: StaticGolem): void {
     this.clearActiveTargets();
     this.setNarrator(
       "Now do it for real. That one won't wait.",
@@ -1241,12 +1122,13 @@ export class ClockworkForgeScene extends Phaser.Scene {
     this.band.setObjective("Redirect the training golem before it reaches Wren.");
 
     const golem = this.spawnAdvancingGolem(
-      1060,
+      1340,
       TUTORIAL_GOLEM_Y,
       "walk",
       GOLEM_ADVANCE_MS * 1.4,
       false,
       TUTORIAL_GOLEM_GROUND_Y,
+      guard,
     );
 
     this.waveActive = true;
@@ -1528,9 +1410,6 @@ export class ClockworkForgeScene extends Phaser.Scene {
     if (!this.standDownCue?.scene) {
       this.standDownCue = this.drawStandDownCue(690, FLOOR_Y + 8);
     }
-    if (!this.fightCue?.scene) {
-      this.fightCue = this.drawFightCue(1260, FLOOR_Y + 8);
-    }
   }
 
   /** Trim transparent canvas padding once, so the painted metal base — rather
@@ -1582,6 +1461,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
     prop.setScale(visibleWidth / prop.width);
     applySceneActorLighting(this, prop);
     c.add(prop);
+    this.room?.station(key, c, prop);
     if (!reducedMotion(this)) {
       c.setAlpha(0);
       this.tweens.add({ targets: c, alpha: 1, duration: 420, ease: "Sine.easeOut" });
@@ -1597,12 +1477,6 @@ export class ClockworkForgeScene extends Phaser.Scene {
     return this.drawForgeWorkstation(x, y, "forge-command-console", 210);
   }
 
-  private drawFightCue(x: number, y: number): Phaser.GameObjects.Container {
-    // The choice belongs to the foundry and its actual guard-golems. A second
-    // floating weapon emblem adds no physical object to this room.
-    return this.add.container(x, y).setDepth(5);
-  }
-
   private dismissBellowsWorkstation(animate = true): void {
     const workstation = this.bellowsWorkstation;
     this.bellowsWorkstation = null;
@@ -1615,42 +1489,10 @@ export class ClockworkForgeScene extends Phaser.Scene {
     });
   }
 
-  private pulseForgeChoiceCue(
-    cue: Phaser.GameObjects.Container | null | undefined,
-    color: number = PALETTE_HEX.ember,
-  ): void {
-    if (!cue?.scene) return;
-    // Machinery is bolted to the room; feedback never bobs or scales its base.
-    playBodyImpact(this, cue, {
-      kind: "ember",
-      color,
-      offsetY: -54,
-      depth: 58,
-      ringRadius: 46,
-      count: 9,
-      durationMs: 420,
-    });
-  }
-
-  private getForgeChoiceCue(kind: ForgeChoiceCueKey): Phaser.GameObjects.Container | null {
-    if (kind === "apprentice") return this.apprenticeCue;
-    if (kind === "standDown") return this.standDownCue;
-    return this.fightCue;
-  }
-
-  private setForgeChoiceCue(kind: ForgeChoiceCueKey, cue: Phaser.GameObjects.Container | null): void {
-    if (kind === "apprentice") {
-      this.apprenticeCue = cue;
-    } else if (kind === "standDown") {
-      this.standDownCue = cue;
-    } else {
-      this.fightCue = cue;
-    }
-  }
-
   private dismissForgeChoiceCue(kind: ForgeChoiceCueKey, animate = true): void {
-    const cue = this.getForgeChoiceCue(kind);
-    this.setForgeChoiceCue(kind, null);
+    const cue = kind === "apprentice" ? this.apprenticeCue : this.standDownCue;
+    if (kind === "apprentice") this.apprenticeCue = null;
+    else this.standDownCue = null;
     if (!cue?.scene) return;
     this.tweens.killTweensOf(cue);
     for (const child of cue.list) this.tweens.killTweensOf(child);
@@ -1672,7 +1514,6 @@ export class ClockworkForgeScene extends Phaser.Scene {
   private clearForgeChoiceCues(animate = true): void {
     this.dismissForgeChoiceCue("apprentice", animate);
     this.dismissForgeChoiceCue("standDown", animate);
-    this.dismissForgeChoiceCue("fight", animate);
   }
 
   /** Settle only a paired story decision. Keep the winning banner alive for
@@ -1705,10 +1546,10 @@ export class ClockworkForgeScene extends Phaser.Scene {
   private settleForgeFork(choice: "forn" | "cabal" | "peaceful" | "fought"): void {
     if (choice === "forn" || choice === "cabal") {
       this.fork1Choice = this.commitFork("fork1", choice) as "forn" | "cabal";
-      this.checkpoint(this.fork1Choice, { intro: true });
+      this.settleStep(this.fork1Choice, { intro: true });
     } else {
       this.fork2Choice = this.commitFork("fork2", choice) as "peaceful" | "fought";
-      this.checkpoint(this.fork2Choice === "peaceful" ? "peaceful" : "fight");
+      this.settleStep(this.fork2Choice === "peaceful" ? "peaceful" : "fight");
     }
   }
 
@@ -1727,6 +1568,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
     const helpForn: TextWordTarget = this.makeFornWord({
       scene: this,
       word: "help smith forn",
+      onProgress: (c,n) => this.room?.operate("forn", .18 * c/n, true),
       ...this.forgeForkWordPosition("forn"),
       fontSize: 32,
       frame: "banner",
@@ -1737,6 +1579,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
       {
         scene: this,
         word: "join the apprentices",
+        onProgress: (c,n) => this.room?.operate("cabal", .18 * c/n, true),
         ...this.forgeForkWordPosition("apprentices"),
         fontSize: 32,
         frame: "banner",
@@ -1754,6 +1597,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
     if (!this.pendingChoice) this.checkpoint("forn", resumedPassage ? this.savedStageData("forn") : { intro: true });
     this.pendingChoice = null;
     this.clearActiveTargets();
+    this.room?.operate("forn", 0);
     this.dismissForgeChoiceCue("apprentice");
     this.hideApprenticeSprite();
     if (!resumedPassage) this.approachForgeWork(610);
@@ -1773,7 +1617,6 @@ export class ClockworkForgeScene extends Phaser.Scene {
         ],
         () => this.afterFork1("forn", "bellows-hammer"),
         "forn",
-        undefined,
         "forn",
       );
     };
@@ -1791,8 +1634,8 @@ export class ClockworkForgeScene extends Phaser.Scene {
     this.dismissBellowsWorkstation();
     this.hideFornSprite();
     this.showApprenticeSprite();
-    this.approachForgeWork(1100);
-    this.pulseForgeChoiceCue(this.apprenticeCue);
+    if (!resumedPassage) this.approachForgeWork(1100);
+    this.room?.operate("cabal", 0);
     this.band.setObjective("The apprentices accept your help. Press Enter or Space to begin.");
     this.setNarrator(
       "About time someone helped us.",
@@ -1809,7 +1652,6 @@ export class ClockworkForgeScene extends Phaser.Scene {
         ],
         () => this.afterFork1("cabal", "sabotage-wrench"),
         "apprentices",
-        undefined,
         "cabal",
       );
     };
@@ -1818,7 +1660,8 @@ export class ClockworkForgeScene extends Phaser.Scene {
   }
 
   private afterFork1(choice: "forn" | "cabal", relicId: string, restored = false): void {
-    this.showForgeKeepsake(relicId, choice === "forn" ? 300 : 1450, restored);
+    this.room?.operate(choice, 4);
+    this.showForgeKeepsake(relicId, choice === "forn" ? 300 : 1534, restored);
     // The fork is resolved — the realm moves on to the boss; Forn leaves.
     this.hideFornSprite();
     this.hideApprenticeSprite();
@@ -1866,26 +1709,19 @@ export class ClockworkForgeScene extends Phaser.Scene {
     this.readThen(() => this.startBossPhase1());
   }
 
-  // Boss sprite — kept so phase 2 can flash it "commanded" (brass).
   private bossContainer!: Phaser.GameObjects.Container;
-  private bossSprite!: Phaser.GameObjects.Image;
+  private commandGolem?: CommandGolem;
 
   private spawnBossVisual(): void {
     const cx = this.scale.width / 2 + 200;
     const cy = FOUNDRY_GROUND_Y - COMMAND_GOLEM_SPRITE_HEIGHT * COMMAND_GOLEM_SCALE / 2;
-    this.bossContainer = this.add.container(cx, cy);
-    this.bossContainer.setScale(COMMAND_GOLEM_SCALE);
-    this.bossSprite = this.drawCommandGolemInto(this.bossContainer, false);
-
-    this.bossContainer.setAlpha(0);
-    this.tweens.add({
-      targets: this.bossContainer,
-      alpha: 1,
-      duration: 900,
-      ease: "Sine.easeOut",
-      onComplete: () => this.playCommandGolemStagePulse(),
-    });
-    this.idleBob(this.bossContainer);
+    const body = this.bossContainer = this.add.container(cx, cy);
+    body.setScale(COMMAND_GOLEM_SCALE);
+    this.commandGolem = new CommandGolem(this, body, this.drawCommandGolemInto(body, false));
+    if (!reducedMotion(this)) {
+      body.setAlpha(0);
+      this.tweens.add({ targets: body, alpha: 1, duration: 900, ease: "Sine.easeOut" });
+    }
   }
 
   private playCommandGolemRiseCue(): void {
@@ -1905,185 +1741,87 @@ export class ClockworkForgeScene extends Phaser.Scene {
     });
   }
 
-  private playCommandGolemStagePulse(intense = false): void {
-    playBodyImpact(this, this.bossContainer, {
-      kind: "ember",
-      color: intense ? PALETTE_HEX.brass : PALETTE_HEX.ember,
-      offsetY: -150,
-      depth: 58,
-      ringRadius: intense ? 78 : 64,
-      count: intense ? 18 : 14,
-      durationMs: intense ? 560 : 480,
-    });
-  }
-
   private startBossPhase1(startIndex = 0): void {
     this.checkpoint("boss1", { index: startIndex });
     this.spawnBossVisual();
     playWaveSting();
-    if (!reducedMotion(this)) this.cameras.main.shake(220, 0.005);
-    this.pulseForgeWave({ y: FLOOR_Y - 130, ringWidth: 980, ringHeight: 150, count: 16 });
-    this.setNarrator(
-      "The Command-Golem — massive, iron-crowned, its eye burning orange. Phase one begins.",
-    );
+    this.setNarrator("Three points on an iron crown. Each is waiting for a word.");
     this.band.setObjective("Watch the golem’s crown.");
-
-    let phaseIdx = startIndex;
-    const nextWord = (): void => {
-      if (phaseIdx >= BOSS_PHASE1_WORDS.length) {
-        this.band.interlude = "A glint of brass shines through the iron.";
-        this.time.delayedCall(1000, () => this.startBossPhase2());
-        return;
-      }
-      this.checkpoint("boss1", { index: phaseIdx });
-      this.band.setObjective("Break the Command-Golem’s words.");
-      const word = BOSS_PHASE1_WORDS[phaseIdx];
-      const target = this.makeCommandGolemWord({
-        scene: this,
-        word,
-        x: this.bossContainer.x,
-        y: this.bossContainer.y - 220,
-        fontSize: 38,
-        onSettled: () => this.band.setObjective(""),
-        onComplete: () => {
-          playChime();
-          if (!reducedMotion(this)) this.cameras.main.shake(120, 0.003);
-          phaseIdx++;
-          this.checkpoint(phaseIdx >= BOSS_PHASE1_WORDS.length ? "boss2" : "boss1", { index: phaseIdx >= BOSS_PHASE1_WORDS.length ? 0 : phaseIdx });
-          this.time.delayedCall(700, nextWord);
-        },
-        onSpellComplete: () => {
-          playChime();
-          if (!reducedFlashes(this)) this.cameras.main.flash(200, 200, 120, 20);
-          if (!reducedMotion(this)) this.cameras.main.shake(200, 0.005);
-          phaseIdx++;
-          this.checkpoint(phaseIdx >= BOSS_PHASE1_WORDS.length ? "boss2" : "boss1", { index: phaseIdx >= BOSS_PHASE1_WORDS.length ? 0 : phaseIdx });
-          this.time.delayedCall(700, nextWord);
-        },
-      });
-      this.registerActiveTarget(target);
-    };
-    this.time.delayedCall(1040, nextWord);
+    this.commandGolem?.show(startIndex);
+    this.time.delayedCall(1040, () => this.bossWord("boss1", startIndex));
   }
 
   private startBossPhase2(startIndex = 0): void {
-    this.checkpoint("boss2", { index: startIndex });
-    this.clearActiveTargets();
-    // The Command-Golem is now under command — it glows brass for the rest of
-    // the fight (persisted tint, no clear).
-    this.flashGolemCommanded(this.bossSprite, true);
-    this.playCommandGolemStagePulse(true);
-
     this.narration.say("forge_command_golem_phase2");
-
-    let phaseIdx = startIndex;
-    const nextWord = (): void => {
-      if (phaseIdx >= BOSS_PHASE2_WORDS.length) {
-        this.band.interlude = "The golem waits for its true name.";
-        this.time.delayedCall(1000, () => this.startBossPhase3());
-        return;
-      }
-      this.checkpoint("boss2", { index: phaseIdx });
-      this.band.setObjective("Hold Shift through each all-caps command.");
-      const word = BOSS_PHASE2_WORDS[phaseIdx];
-      const target = this.makeCommandGolemWord({
-        scene: this,
-        word,
-        x: this.bossContainer.x,
-        y: this.bossContainer.y - 220,
-        fontSize: 38,
-        // BOSS_PHASE2_WORDS are all capitals, including with Caps Lock.
-        caseSensitive: true,
-        onSettled: () => this.band.setObjective(""),
-        onComplete: () => {
-          playChime();
-          if (!reducedMotion(this)) this.cameras.main.shake(140, 0.003);
-          phaseIdx++;
-          this.checkpoint(phaseIdx >= BOSS_PHASE2_WORDS.length ? "boss3" : "boss2", { index: phaseIdx >= BOSS_PHASE2_WORDS.length ? 0 : phaseIdx });
-          this.time.delayedCall(700, nextWord);
-        },
-        onSpellComplete: () => {
-          // Camera flash — the command lands hard
-          if (!reducedFlashes(this)) this.cameras.main.flash(280, 220, 160, 20);
-          if (!reducedMotion(this)) this.cameras.main.shake(280, 0.006);
-          playChime();
-          // Golem staggers — brief displacement tween
-          this.tweens.add({
-            targets: this.bossContainer,
-            x: this.bossContainer.x + 40,
-            duration: 180,
-            yoyo: true,
-            ease: "Sine.easeOut",
-          });
-          phaseIdx++;
-          this.checkpoint(phaseIdx >= BOSS_PHASE2_WORDS.length ? "boss3" : "boss2", { index: phaseIdx >= BOSS_PHASE2_WORDS.length ? 0 : phaseIdx });
-          this.time.delayedCall(900, nextWord);
-        },
-      });
-      this.registerActiveTarget(target);
-    };
-    nextWord();
+    this.bossWord("boss2", startIndex);
   }
 
   private startBossPhase3(startIndex = 0): void {
-    this.checkpoint("boss3", { index: startIndex });
-    this.clearActiveTargets();
-    this.playCommandGolemStagePulse(true);
-    // The Command-Golem's true name is ONE mixed-case phrase (canon §5.5.8):
-    // "stand" lowercase into "DOWN" capitalized — a single mid-phrase Shift-
-    // switch the player must land, not two separate tokens. Repeated twice;
-    // the second completion fells the boss. caseSensitive starts lowercase, so
-    // the claim never captures Shift → completion routes through onComplete.
-    let repeatCount = startIndex;
-    const runSequence = (): void => {
-      this.checkpoint("boss3", { index: repeatCount });
-      this.setNarrator(repeatCount > 0 ? "Once more, Wren. He’s listening."
-        : "Its true name is a command turned on itself, half spoken and half shouted.");
-      this.band.setObjective(`Command ${repeatCount + 1} of 2. Type stand in lowercase, a space, then DOWN in capitals.`);
-      const target = this.makeCommandGolemWord({
-        scene: this,
-        word: "stand DOWN",
-        onSettled: () => {
-          this.band.setObjective("");
-          this.narration.clear();
-        },
-        x: this.bossContainer.x,
-        y: this.bossContainer.y - 220,
-        fontSize: 38,
-        caseSensitive: true,
-        burstColor: PALETTE_HEX.ember,
-        onComplete: () => {
-          playChime();
-          if (!reducedFlashes(this)) this.cameras.main.flash(300, 220, 160, 20);
-          if (!reducedMotion(this)) this.cameras.main.shake(260, 0.006);
-          repeatCount++;
-          this.checkpoint(repeatCount >= 2 ? "boss-defeated" : "boss3", { index: repeatCount });
-          if (repeatCount >= 2) {
-            this.time.delayedCall(600, () => this.bossDefeated());
-          } else {
-            this.setNarrator("The command rings through the forge.");
-            this.time.delayedCall(1000, runSequence);
-          }
-        },
-      });
-      this.registerActiveTarget(target);
-    };
+    this.bossWord("boss3", startIndex);
+  }
 
-    runSequence();
+  /** A phase owns one target at a time. The two identical final orders
+   * extinguish different lanterns, so the repeat index matters on reload. */
+  private bossWord(phase: "boss1" | "boss2" | "boss3", index: number): void {
+    const final = phase === "boss3";
+    const words = phase === "boss1" ? BOSS_PHASE1_WORDS : phase === "boss2" ? BOSS_PHASE2_WORDS : ["stand DOWN", "stand DOWN"];
+    const start = (phase === "boss1" ? 0 : phase === "boss2" ? 3 : 6) + index;
+    const last = index + 1 === words.length;
+    const next = !last ? phase : phase === "boss1" ? "boss2" : phase === "boss2" ? "boss3" : "boss-defeated";
+
+    this.clearActiveTargets();
+    this.checkpoint(phase, { index });
+    this.commandGolem?.show(start);
+    if (final) {
+      this.setNarrator(index ? "Once more, Wren. One lantern still burns."
+        : "Its true name is a command turned on itself, half spoken and half shouted.");
+      this.band.setObjective(`Command ${index + 1} of 2. Type stand in lowercase, a space, then DOWN in capitals.`);
+    } else {
+      this.band.setObjective(phase === "boss1" ? "Type the word to light the crown." : "Type the command in capitals to turn a gear.");
+    }
+
+    const target = this.makeCommandGolemWord({
+      scene: this, word: words[index],
+      // The high edge of the pressure gauge is near y=390. Keep even the
+      // enlarged mixed command between the caption and the brass rim.
+      x: this.bossContainer.x, y: 320, fontSize: 40,
+      caseSensitive: phase !== "boss1",
+      onProgress: (cursor, length) => this.commandGolem?.show(start + cursor / length),
+      onSettled: () => {
+        this.band.setObjective("");
+        if (final) this.narration.clear();
+        this.settleStep(next, last ? {} : { index: index + 1 });
+      },
+      onComplete: () => {
+        playChime();
+        if (final) {
+          if (last) this.time.delayedCall(600, () => this.bossDefeated());
+          else {
+            this.setNarrator("The first lantern goes dark.");
+            this.time.delayedCall(1000, () => this.bossWord(phase, index + 1));
+          }
+          return;
+        }
+        this.time.delayedCall(700, () => {
+          if (!last) { this.bossWord(phase, index + 1); return; }
+          this.band.interlude = phase === "boss1" ? "A glint of brass shines through the iron."
+            : "The golem waits for its true name.";
+          this.time.delayedCall(1000, () => phase === "boss1" ? this.startBossPhase2() : this.startBossPhase3());
+        });
+      },
+    });
+    this.registerActiveTarget(target);
   }
 
   private bossDefeated(): void {
     this.checkpoint("boss-defeated");
     this.clearActiveTargets();
-    // Boss falls
-    if (this.bossContainer?.scene) this.tweens.add({
-      targets: this.bossContainer,
-      alpha: 0,
-      y: this.bossContainer.y + 80,
-      duration: 800,
-      ease: "Sine.easeIn",
-      onComplete: () => this.bossContainer.destroy(),
-    });
+    const boss = this.bossContainer;
+    if (boss?.scene) {
+      this.tweens.killTweensOf(boss);
+      if (reducedMotion(this)) boss.destroy();
+      else this.tweens.add({ targets: boss, alpha: 0, duration: 800, ease: "Sine.easeIn", onComplete: () => boss.destroy() });
+    }
 
     // Quiet Lord fragment ~~Aga~~ — third realm of the accumulating word.
     // Once per playthrough.
@@ -2122,6 +1860,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
     this.showFork2ChoiceCues();
     if (this.fork2Choice === "peaceful") { this.startFork2PeacefulBranch(); return; }
     if (this.fork2Choice === "fought") { this.startFork2FightBranch(); return; }
+    this.showPeacefulGuards();
     this.setNarrator(
       "Two guard-golems remain. Give them a peaceful order for the Master Key, or fight them for a Golem Heart.",
     );
@@ -2132,10 +1871,8 @@ export class ClockworkForgeScene extends Phaser.Scene {
       {
         scene: this,
         word: "give the peaceful order",
-        ...this.forgeChoiceWordPosition(this.standDownCue, -54, "give the peaceful order", {
-          side: "left",
-          long: true,
-        }),
+        x: 608, y: 532,
+        onProgress: (cursor, length) => this.room?.lock?.turn(cursor / length, true),
         fontSize: 32,
         frame: "banner",
         ...this.storyChoice(() => peaceful, () => this.settleForgeFork("peaceful"), () => this.startFork2PeacefulBranch()),
@@ -2143,14 +1880,14 @@ export class ClockworkForgeScene extends Phaser.Scene {
       { color: PALETTE_HEX.brass, sourceOffsetY: -54 },
     );
     const fight: TextWordTarget = this.makeForgeChoiceWord(
-      this.fightCue,
+      this.peacefulGuards[1]?.container,
       {
         scene: this,
         word: "fight to the end",
-        ...this.forgeChoiceWordPosition(this.fightCue, -58, "fight to the end", {
-          side: "right",
-          long: true,
-        }),
+        x: 1450, y: 532,
+        onProgress: (cursor, length) => {
+          for (const guard of this.peacefulGuards) guard.keeper.respond(cursor / length);
+        },
         fontSize: 32,
         frame: "banner",
         ...this.storyChoice(() => fight, () => this.settleForgeFork("fought"), () => this.startFork2FightBranch()),
@@ -2167,22 +1904,22 @@ export class ClockworkForgeScene extends Phaser.Scene {
     this.pendingChoice = null;
     this.clearActiveTargets();
     this.showPeacefulGuards();
-    this.dismissForgeChoiceCue("fight");
-    this.pulseForgeChoiceCue(this.standDownCue);
+    this.room?.lock?.turn(0);
     this.setNarrator(
-      "Raise the keys. The remaining golems await your final command.",
+      "The last two guards wait. One command will open the lock and let them rest.",
     );
     this.band.setObjective("Type STAND DOWN with capitals.");
 
-    // Type "STAND DOWN" (capitalized, spell mode preferred)
+    let spell = false;
     const standDown = this.makeForgeChoiceWord(
       this.standDownCue,
       {
         scene: this,
         word: "STAND DOWN",
-        ...this.forgeChoiceWordPosition(this.standDownCue, -54, "STAND DOWN", {
-          side: "right",
-        }),
+        x: 682, y: 540,
+        onClaim: mods => { spell = mods.spell || mods.alt; },
+        onProgress: (cursor, length) => this.orderGuards(cursor / length),
+        onSettled: () => this.settleStep("peaceful-answer", { spell }),
         fontSize: 40,
         // The peaceful-branch finale demands the full capitalized order.
         caseSensitive: true,
@@ -2194,7 +1931,6 @@ export class ClockworkForgeScene extends Phaser.Scene {
         onSpellComplete: () => {
           this.soundscape?.cue("forge-lock");
           this.clearActiveTargets();
-          if (!reducedFlashes(this)) this.cameras.main.flash(350, 200, 180, 40);
           this.showPeacefulOrderAnswer(true);
         },
       },
@@ -2203,10 +1939,19 @@ export class ClockworkForgeScene extends Phaser.Scene {
     this.registerActiveTarget(standDown);
   }
 
+  private orderGuards(f: number): void {
+    this.room?.lock?.turn(f);
+    // STAND straightens both keepers. The space holds the pose, and
+    // DOWN lowers the two eyes together as the lock opens.
+    const up = Math.min(1, f * 2);
+    for (const guard of this.peacefulGuards) guard.keeper.respond(up, up, Math.max(0, (f - .6) / .4));
+  }
+
   private showPeacefulOrderAnswer(spell: boolean): void {
+    this.orderGuards(1);
     this.checkpoint("peaceful-answer", { spell });
     this.setNarrator(spell ? "The command rings out. Every golem in the forge stills at once."
-      : "The last golems lower their arms. The forge grows quiet.");
+      : "The guards bow their heads. Their eyes go dark. The forge grows quiet.");
     this.band.setObjective("Order obeyed. Press Enter or Space to collect the Master Key.");
     this.readThen(() => this.afterFork2("peaceful", "master-key"));
   }
@@ -2218,15 +1963,16 @@ export class ClockworkForgeScene extends Phaser.Scene {
     this.pendingChoice = null;
     this.clearActiveTargets();
     this.dismissForgeChoiceCue("standDown");
-    this.pulseForgeChoiceCue(this.fightCue);
+    // Hand the same actors to the wave. A checkpoint may skip the choice.
+    this.showPeacefulGuards();
+    const sentries = this.peacefulGuards.splice(0);
     this.setNarrator(
-      "Two more golems rise from the slag. You're not done yet.",
+      "The two guards march toward you. Each command starts small and ends in CAPITALS.",
     );
     this.band.setObjective("Stop the last two command-golems.");
 
     this.waveActive = true;
-    // Mixed-case command golems. Speed-axis director scales length + advance;
-    // count stays at the narrated two ("Two more golems rise…").
+    // Keep the usual adaptive word lengths and advance times.
     const minLength = this.director.wordLengthBias();
     const advanceMs = this.director.advanceMs(GOLEM_ADVANCE_MS * 0.75);
     const words = pickAdaptiveWords(
@@ -2235,7 +1981,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
       this.store.get().keyStats,
       minLength,
     );
-    const slots = shuffle(FLOOR_SLOTS).slice(0, 2);
+    const slots = [FLOOR_SLOTS[0], FLOOR_SLOTS[3]];
     this.golems = [];
     for (let i = 0; i < 2; i++) {
       const g = this.spawnAdvancingGolem(
@@ -2244,12 +1990,13 @@ export class ClockworkForgeScene extends Phaser.Scene {
         words[i],
         advanceMs,
         true,
+        undefined,
+        sentries[i],
       );
       this.golems.push(g);
     }
 
     this.beginCombatWave();
-    this.time.delayedCall(650, () => this.dismissForgeChoiceCue("fight"));
     this.watchForWaveClear(() => {
       this.waveActive = false;
       this.golems = [];
@@ -2259,6 +2006,9 @@ export class ClockworkForgeScene extends Phaser.Scene {
 
   private showFightAnswer(): void {
     this.checkpoint("fight-answer");
+    // The last guard leaves its heart on the floor. A restored encounter
+    // has no moving positions, so it uses the outer guard's original lane.
+    this.layGolemHeart(this.lastGuardX ?? FLOOR_SLOTS[3].x);
     this.setNarrator("The last golem falls. The forge is yours.");
     this.band.setObjective("Guards defeated. Press Enter or Space to collect the Golem Heart.");
     this.readThen(() => this.afterFork2("fought", "golem-heart"));
@@ -2266,7 +2016,8 @@ export class ClockworkForgeScene extends Phaser.Scene {
 
   private afterFork2(choice: "peaceful" | "fought", relicId: string, restored = false): void {
     this.clearPeacefulGuards();
-    this.showForgeKeepsake(relicId, this.bossContainer?.x ?? 1160, restored);
+    this.room?.settleGuards(choice);
+    this.showForgeKeepsake(relicId, choice === "peaceful" ? 690 : this.fallenHeart?.x, restored);
     this.clearForgeChoiceCues();
     this.store.update((s) => {
       const realm = s.realms["clockwork-forge"] ?? {
@@ -2312,10 +2063,8 @@ export class ClockworkForgeScene extends Phaser.Scene {
       const whistle: TextWordTarget = this.makeSongbirdWord({
         scene: this,
         word: "whistle softly",
-        ...this.forgeChoiceWordPosition(this.songbirdCompanion, -54, "whistle softly", {
-          side: "left",
-          long: true,
-        }),
+        x: 1196, y: 337,
+        onProgress: (cursor, length) => this.bird?.pivot(cursor / length, true),
         fontSize: 32,
         frame: "banner",
         ...this.storyChoice(() => whistle, () => this.settleSongbird(true), () => this.answerSongbird()),
@@ -2323,9 +2072,8 @@ export class ClockworkForgeScene extends Phaser.Scene {
       const leave: TextWordTarget = this.makeSongbirdWord({
         scene: this,
         word: "leave it be",
-        ...this.forgeChoiceWordPosition(this.songbirdCompanion, -54, "leave it be", {
-          side: "right",
-        }),
+        x: 1594, y: 337,
+        onProgress: (cursor, length) => this.bird?.pivot(cursor / length, false),
         fontSize: 32,
         frame: "banner",
         ...this.storyChoice(() => leave, () => this.settleSongbird(false), () => this.answerSongbird()),
@@ -2336,9 +2084,12 @@ export class ClockworkForgeScene extends Phaser.Scene {
       this.setNarrator(
         "A flash of brass among the pipes — something small and bright — then it's gone.",
       );
-      this.showSongbirdCompanion(1380, 470);
-      this.time.delayedCall(900, () => this.dismissSongbirdCompanion(1450, 430));
-      this.readThen(() => this.startTrueNamePassage());
+      this.showSongbirdCompanion();
+      this.time.delayedCall(900, () => this.dismissSongbirdCompanion(1560, 380));
+      this.readThen(() => {
+        if (this.songbirdCompanion) this.dismissSongbirdCompanion(1560, 380);
+        this.startTrueNamePassage();
+      });
     } else {
       this.time.delayedCall(600, () => this.startTrueNamePassage());
     }
@@ -2349,12 +2100,12 @@ export class ClockworkForgeScene extends Phaser.Scene {
       this.companionAwarded = rememberCompanionDecision(s, "clockwork-forge", call ? "accepted" : "declined") === "accepted";
       if (this.companionAwarded && !s.satchel.includes("brass-songbird")) s.satchel.push("brass-songbird");
     });
-    this.checkpoint(this.companionAwarded ? "companion-answer" : "true-name-intro");
+    this.settleStep(this.companionAwarded ? "companion-answer" : "true-name-intro");
   }
 
   private answerSongbird(): void {
     if (!this.companionAwarded) {
-      this.dismissSongbirdCompanion(1320, 470);
+      this.dismissSongbirdCompanion(1590, 420);
       this.startTrueNamePassage();
       return;
     }
@@ -2362,7 +2113,9 @@ export class ClockworkForgeScene extends Phaser.Scene {
     this.setNarrator("At your whistle, the brass bird lifts from the pipe.");
     this.band.setObjective("The brass songbird flies closer.");
     this.perchSongbirdOnWren(() => {
-      if (choice === this.pendingChoice) this.showSongbirdAnswer();
+      if (choice !== this.pendingChoice) return;
+      playBrassTrill();
+      this.showSongbirdAnswer();
     });
   }
 
@@ -2378,53 +2131,47 @@ export class ClockworkForgeScene extends Phaser.Scene {
   private perchSongbirdOnWren(onLanded: () => void, restored = false): void {
     const bird = this.songbirdCompanion;
     if (!bird?.scene) { onLanded(); return; }
-    // Stop the pipe's entrance/idle bob so it cannot pull the bird off its new perch.
+    // The shadow belongs on the pipe. Change pose only once before the
+    // flight so a reload can go directly to the same settled shoulder.
     this.tweens.killTweensOf(bird);
     bird.setScale(1);
     bird.getAt<Phaser.GameObjects.Graphics>(0)?.setVisible(false);
-    const shoulder = { x: this.wrenContainer.x + 52, y: this.wrenContainer.y - 148 };
+    this.bird?.perch();
+    if (this.wrenSprite?.scene) this.resetWrenToFront();
+    const offset = { x: 35, y: -144 };
+    const shoulder = { x: this.wrenContainer.x + offset.x, y: this.wrenContainer.y + offset.y };
+    const arrive = () => {
+      // Keep the near claw with the cloak, including the idle breath.
+      this.bird?.land(this.wrenContainer, offset);
+      onLanded();
+    };
     if (restored || reducedMotion(this)) {
       bird.setPosition(shoulder.x, shoulder.y).setAlpha(1);
-      onLanded();
+      arrive();
       return;
     }
+    const startY = bird.y;
     this.tweens.add({
       targets: bird,
+      onUpdate: (tween: Phaser.Tweens.Tween) => {
+        const f = tween.progress;
+        bird.y = startY + (shoulder.y - startY) * f - Math.sin(f * Math.PI) * 131;
+      },
       ...shoulder,
       alpha: 1,
       duration: 640,
       ease: "Sine.easeInOut",
-      onComplete: onLanded,
+      onComplete: arrive,
     });
   }
 
-  private showSongbirdCompanion(startX = 1380, startY = 430): void {
+  private showSongbirdCompanion(): void {
     if (this.songbirdCompanion?.scene) return;
-    this.songbirdCompanion = stageCompanionCameo(this, {
-      textureKey: "forge-companion-songbird",
-      startX,
-      startY,
-      x: 1280,
-      y: 470,
-      height: 84,
-      depth: 43,
-      flipX: true,
-      shadowWidth: 58,
-      shadowHeight: 10,
-      shadowOffsetY: 28,
-      shadowAlpha: 0.14,
-      breathDy: -14,
-      breathMs: 1400,
-      wake: {
-        kind: "ember",
-        intervalMs: 130,
-        offsetY: -38,
-        spreadX: 20,
-        spreadY: 16,
-        depth: 42,
-        alpha: 0.46,
-      },
-    });
+    this.bird = new BrassBird(this);
+    this.songbirdCompanion = this.bird.body;
+    if (!this.companionAwarded && !reducedMotion(this)) {
+      this.tweens.add({ targets: this.songbirdCompanion.setAlpha(0), alpha: 1, duration: 340 });
+    }
   }
 
   private pulseSongbirdCompanion(): void {
@@ -2436,7 +2183,10 @@ export class ClockworkForgeScene extends Phaser.Scene {
 
   private dismissSongbirdCompanion(x: number, y: number): void {
     this.clearSongbirdWordAnchors();
-    dismissCompanionCameo(this, this.songbirdCompanion, { x, y, durationMs: 640 });
+    if (!this.songbirdCompanion) return;
+    if (reducedMotion(this)) this.songbirdCompanion.destroy();
+    else dismissCompanionCameo(this, this.songbirdCompanion, { x, y, durationMs: 640 });
+    this.bird = undefined;
     this.songbirdCompanion = null;
   }
 
@@ -2446,20 +2196,14 @@ export class ClockworkForgeScene extends Phaser.Scene {
     if (!this.pendingChoice) this.checkpoint("true-name-intro");
     this.pendingChoice = null;
     this.clearActiveTargets();
+    this.room?.engrave(0, this.fork2Choice);
     this.narration.say("forge_truename_intro");
     this.band.setObjective("Read the forge's final passage. Press Enter or Space to begin.");
     this.readThen(() => this.deliverTrueNamePassage());
   }
 
   private deliverTrueNamePassage(): void {
-    const sealY = this.scale.height - 318;
-    const seal = stageTrueNameSeal(this, {
-      color: PALETTE_HEX.ember,
-      kind: "ember",
-      y: sealY,
-      depth: 42,
-    });
-
+    this.narration.clear();
     const passages = [
       "the forge breathes.",
       "the brass remembers.",
@@ -2467,7 +2211,6 @@ export class ClockworkForgeScene extends Phaser.Scene {
     ];
 
     this.runPassageChain(passages, ["", "", ""], () => {
-      dismissTrueNameSeal(this, seal);
       // Almanac lore page 5 — the Forge's true name, stamped at the end of
       // the realm's true-name passage.
       this.store.update((s) => {
@@ -2480,11 +2223,12 @@ export class ClockworkForgeScene extends Phaser.Scene {
       this.band.setObjective(sealed);
       this.band.interlude = sealed;
       this.time.delayedCall(1000, () => this.startEnding());
-    }, "none", seal, "true-name");
+    }, "none", "true-name");
   }
 
   private startEnding(): void {
     this.clearActiveTargets();
+    this.room?.engrave(3, this.fork2Choice);
     this.setNarrator("You return to the portal. The Almanac stamps a new page.");
     this.band.setObjective("Forge journey complete. Press Enter or Space to return to the library.");
 
@@ -2559,11 +2303,11 @@ export class ClockworkForgeScene extends Phaser.Scene {
     if (this.peacefulGuards.length > 0) return;
     // Outer lanes leave Wren, the order cue and its single word unobscured.
     // FLOOR_Y is a body-center lane; the painted boots share Wren's floor at
-    // FOUNDRY_GROUND_Y. Unlike a combat enemy, these guards do not advance.
-    this.peacefulGuards = [340, 1580].map(x => {
+    // FOUNDRY_GROUND_Y. Only the fight route hands them an advance timer.
+    this.peacefulGuards = [FLOOR_SLOTS[0], FLOOR_SLOTS[3]].map(({ x }) => {
       const container = this.add.container(x, FLOOR_Y).setDepth(37);
       const sprite = this.drawGolemInto(container, false);
-      return { container, sprite };
+      return { container, sprite, keeper: new Keeper(this, container, sprite, x < this.wrenContainer.x ? 1 : -1) };
     });
   }
 
@@ -2584,14 +2328,11 @@ export class ClockworkForgeScene extends Phaser.Scene {
   ): StaticGolem {
     const container = this.add.container(x, y);
     const sprite = this.drawGolemInto(container, false, groundY);
-    this.idleBob(container);
-    return { container, sprite };
+    return { container, sprite, keeper: new Keeper(this, container, sprite) };
   }
 
-  /** Spawn a golem that advances toward Wren and can be defeated — now the shared
-   *  MovingWordEnemy. The Forge keeps the body art (the eye it brightens on a
-   *  command) and the consequence (onGolemComplete); the enemy owns the
-   *  entrance / advance / knock-back / defeat lifecycle and the word target. */
+  /** The moving body and its timer still belong to MovingWordEnemy.
+   * Its painted face and breastplate read the same cursor as the label. */
   private spawnAdvancingGolem(
     x: number,
     y: number,
@@ -2599,24 +2340,16 @@ export class ClockworkForgeScene extends Phaser.Scene {
     advanceMs: number,
     isCapitalized: boolean,
     groundY = GOLEM_SPRITE_HEIGHT / 2 + 4,
+    stationed?: StaticGolem,
   ): MovingWordEnemy {
     const startX = x < this.scale.width / 2 ? -120 : this.scale.width + 120;
-    const container = this.add.container(startX, y);
-    container.setAlpha(0);
-    const sprite = this.drawGolemInto(container, false, groundY);
-    addContainerWake(this, container, {
-      kind: "ember",
-      intervalMs: 190,
-      spreadX: 40,
-      spreadY: 8,
-      offsetY: 12,
-      alpha: 0.38,
-      size: 4,
-      depth: -1,
-      driftX: 20,
-      driftY: -30,
-      durationMs: 760,
-    });
+    const container = stationed?.container.setDepth(0) ?? this.add.container(startX, y).setAlpha(0);
+    const playerX = this.wrenContainer.x;
+    const facing = x < playerX ? 1 : -1;
+    const keeper = stationed?.keeper ?? new Keeper(this, container, this.drawGolemInto(container, false, groundY), facing);
+    // Once the decision commits, the first lowercase letter must move
+    // the head from its own resting position on both live and resumed paths.
+    if (stationed) keeper.respond(0);
 
     return new MovingWordEnemy({
       scene: this,
@@ -2625,27 +2358,30 @@ export class ClockworkForgeScene extends Phaser.Scene {
       word,
       restX: x,
       restY: y,
-      wrenX: this.scale.width / 2,
+      // Meet the edge of the cloak instead of sliding through Wren.
+      wrenX: playerX - facing * 100,
       advanceMs,
       advanceMult: this.combat.advanceMult,
       entranceMs: 700,
+      idleBobDy: 0,
+      bodyBreathScale: 0,
+      arrivalSettleScale: 0,
+      arrivalImpactKind: null,
+      defeatRiseY: 0,
       knockbackMs: 600,
       knockbackPauseMs: 1200,
       dangerRampStart: DANGER_RAMP_START,
       anchorOffsetY: -118,
-      // Floor commands keep their authored lanes as the golems converge.
-      // Gregor's solo catwalk training target still follows its body.
-      wordAnchorX: y === FLOOR_Y ? x : undefined,
+      // Keep readable lanes even after the body closes in on the hood.
+      wordAnchorX: y === FLOOR_Y ? x : 1530,
+      wordAnchorY: y === FLOOR_Y ? 602 : 300,
       fontSize: 34,
-      // Forge-fire burst on completion — an "ember bloom" rather than brass.
       burstColor: PALETTE_HEX.ember,
       defeatImpactKind: "ember",
       defeatImpactColor: PALETTE_HEX.ember,
-      claimLineFrom: () => ({
-        x: this.wrenContainer.x,
-        y: this.wrenContainer.y - 112,
-      }),
-      claimLineColor: PALETTE_HEX.ember,
+      onClaim: () => listenToSpeaker(this.wrenSprite, container.x),
+      onRelease: () => listenToSpeaker(this.wrenSprite, null),
+      onProgress: cursor => keeper.read(word, cursor),
       // Mixed-case command golems enforce case — the CAPITALIZED tail misses
       // unless typed with Shift, so Gregor's lesson ("Lowercase moves them.
       // CAPITALS command them.") is a real mid-word demand, not a VFX gate.
@@ -2657,7 +2393,10 @@ export class ClockworkForgeScene extends Phaser.Scene {
         const idx = this.activeTargets.indexOf(t);
         if (idx >= 0) this.activeTargets.splice(idx, 1);
       },
-      onDefeated: () => playChime(),
+      onDefeated: self => {
+        if (this.fork2Choice === "fought") this.lastGuardX = self.container.x;
+        playChime();
+      },
       onReachWren: (self) => {
         // Golem retreats and tries again (no candle system in the Forge).
         playBodyContactCue(this, self.container, this.wrenContainer, {
@@ -2673,30 +2412,12 @@ export class ClockworkForgeScene extends Phaser.Scene {
         playDamageThud();
         flashDamageVignette(this);
       },
-      onComplete: (mods, self) =>
-        this.onGolemComplete(self, sprite, isCapitalized, mods),
+      onComplete: (mods, self) => {
+        if (!this.typingInput.hasClaim()) listenToSpeaker(this.wrenSprite, null);
+        if (mods.alt) this.chainSpark(self);
+        else if (mods.spell && !isCapitalized) keeper.respond(1, 1);
+      },
     });
-  }
-
-  /** Apply the Forge consequence after a player completes a golem's word. The
-   *  shared MovingWordEnemy has already felled this golem and chimed; here we add
-   *  the realm flourish, keyed on how the word was claimed:
-   *   - Alt → chain-spark to the nearest live golem.
-   *   - Shift, OR a mixed-case command finished with its required mid-word Shift
-   *     (`isCapitalized` — the claim captured no Shift but finishing it demanded
-   *     one) → the "command lands" flash (Gregor's lesson: CAPITALS command).
-   *   - a plain lowercase nudge → the defeat alone. */
-  private onGolemComplete(
-    self: MovingWordEnemy,
-    sprite: Phaser.GameObjects.Image,
-    isCapitalized: boolean,
-    mods: ClaimMods,
-  ): void {
-    if (mods.alt) {
-      this.chainSpark(self);
-    } else if (mods.spell || isCapitalized) {
-      this.commandEffect(sprite);
-    }
   }
 
   /** Alt-spell variant: chain spark. The Alt-claimed golem is already defeated by
@@ -2757,49 +2478,6 @@ export class ClockworkForgeScene extends Phaser.Scene {
     return best;
   }
 
-  /** Flash a golem sprite brass — the "command landed" tell (replaces the old
-   *  eye-brighten now that golems are painted sprites). `persist` leaves the tint
-   *  on (the boss stays commanded through phase 2); otherwise it clears shortly. */
-  private flashGolemCommanded(
-    sprite: Phaser.GameObjects.Image,
-    persist = false,
-  ): void {
-    sprite.setTint(PALETTE_HEX.brass);
-    if (!persist) this.time.delayedCall(220, () => restoreSceneActorLighting(sprite));
-  }
-
-  /** Visual "command" effect when the player uses Shift on a golem — the camera
-   *  flash and the golem flaring brass before the body falls. */
-  private commandEffect(sprite: Phaser.GameObjects.Image): void {
-    if (!reducedFlashes(this)) this.cameras.main.flash(180, 200, 140, 20);
-    this.flashGolemCommanded(sprite);
-  }
-
-  /** Visual effect for tutorial golem head-turn. */
-  private golemTurnHead(golem: StaticGolem): void {
-    this.tweens.add({
-      targets: golem.container,
-      x: golem.container.x - 20,
-      duration: 200,
-      yoyo: true,
-      ease: "Sine.easeInOut",
-    });
-  }
-
-  /** Visual effect for full-command response. */
-  private golemCommandFlash(golem: StaticGolem): void {
-    if (!reducedFlashes(this)) this.cameras.main.flash(200, 200, 140, 20);
-    this.flashGolemCommanded(golem.sprite);
-    this.tweens.add({
-      targets: golem.container,
-      scaleX: 1.15,
-      scaleY: 1.15,
-      duration: 200,
-      yoyo: true,
-      ease: "Sine.easeOut",
-    });
-  }
-
   // ─── Wave-clear watcher ───────────────────────────────────────────────────────
 
   /**
@@ -2839,9 +2517,9 @@ export class ClockworkForgeScene extends Phaser.Scene {
       side = 1;
       lift = 92;
     } else if (owner === "apprentices") {
-      body = this.apprenticeCue;
-      sourceOffsetY = -68;
-      side = -1;
+      const worker = word === CABAL_PASSAGES[1] || word === CABAL_PASSAGES[2];
+      const base = worker ? this.apprenticeSprite : this.apprenticeCue;
+      return { x: (base?.x ?? 1280) - (worker ? 104 : 0), y: FOUNDRY_GROUND_Y - 392 };
     } else if (owner === "peaceful-order") {
       body = this.standDownCue;
       sourceOffsetY = -54;
@@ -2864,29 +2542,6 @@ export class ClockworkForgeScene extends Phaser.Scene {
     };
   }
 
-  private forgeChoiceWordPosition(
-    body: Phaser.GameObjects.Container | Phaser.GameObjects.Image | null | undefined,
-    sourceOffsetY: number,
-    word: string,
-    opts: { side?: "left" | "right"; long?: boolean; lift?: number } = {},
-  ): { x: number; y: number } {
-    const width = this.scale.width;
-    const height = this.scale.height;
-    if (!body?.scene) return { x: width / 2, y: height - 340 };
-
-    const long = opts.long ?? word.length > 16;
-    const side =
-      opts.side === "left" ? -1 : opts.side === "right" ? 1 : body.x < width / 2 ? 1 : -1;
-    const lateral = long ? 220 : 180;
-    const xInset = long ? 420 : 300;
-    const lift = opts.lift ?? (long ? 116 : 102);
-
-    return {
-      x: Phaser.Math.Clamp(body.x + side * lateral, xInset, width - xInset),
-      y: Phaser.Math.Clamp(body.y + sourceOffsetY - lift, 280, height - 430),
-    };
-  }
-
   /** Each choice sits above its speaker, clear of all three silhouettes. */
   private forgeForkWordPosition(owner: "forn" | "apprentices"): { x: number; y: number } {
     return {
@@ -2902,19 +2557,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
     if (!station?.scene) return;
     const x = seal ? 6 : 147;
     const y = FOUNDRY_GROUND_Y - station.y - (seal ? 86 : 80);
-    // Keep the light on the stitched leather while the heating iron settles.
-    if (!seal && !reducedMotion(this)) {
-      const pump = { stroke: 0 };
-      const wren = this.wrenSprite;
-      this.tweens.add({
-        targets: pump, stroke: 1, duration: 245, yoyo: true, ease: "Sine.easeInOut",
-        onUpdate: () => {
-          if (!station.scene) return;
-          station.scaleY = 1 - .065 * pump.stroke;
-          if (wren?.scene && wren.texture.key === "wren-press") wren.scaleY = (268 / wren.height) * station.scaleY;
-        },
-      });
-    }
+    // The handle has already returned. Neither the base nor Wren's feet move.
     const glow = addSoftLocalLight(this, seal ? 34 : 92, seal ? 95 : 74, 0xff872f, reducedFlashes(this) ? .18 : .5)
       .setPosition(x, y);
     const spill = addSoftLocalLight(this, 265, 44, 0xff9633, .27).setPosition(x + 22, y + (seal ? 87 : 81));
@@ -2951,6 +2594,23 @@ export class ClockworkForgeScene extends Phaser.Scene {
     this.tweens.add({ targets: actor, x, duration: 255, ease: "Sine.easeInOut", onComplete: pose });
   }
 
+  /** The near rim of the valve is left of its axle. Wren leans into it
+   * from that side, then frees both hands for the apprentice. */
+  private stageValveWork(step: number, f: number): void {
+    const actor = this.wrenContainer;
+    if (!actor?.scene || this.keepsakeSprite?.scene) return;
+    this.tweens.killTweensOf(actor);
+    if (step !== 0) {
+      actor.x = 1100;
+      setWrenPose(this.wrenSprite, "listen");
+      return;
+    }
+    const drive = reducedMotion(this) ? 0 : pump(f);
+    actor.x = 1119 - drive * 12;
+    setWrenPose(this.wrenSprite, "press");
+    this.wrenSprite.scaleY *= 1 - .158 * drive;
+  }
+
   private approachForgeWork(x: number): void {
     const actor = this.wrenContainer;
     if (!actor?.scene) return;
@@ -2963,20 +2623,31 @@ export class ClockworkForgeScene extends Phaser.Scene {
     });
   }
 
+  private layGolemHeart(x: number): void {
+    const icon = satchelIconFor("golem-heart");
+    if (!icon || !this.textures.exists(icon.key) || this.fallenHeart?.scene) return;
+    const heart = this.add.image(x, FOUNDRY_GROUND_Y - 22, icon.key).setDepth(5);
+    heart.setScale(46 / Math.max(heart.width, heart.height));
+    applySceneActorLighting(this, heart);
+    this.fallenHeart = heart;
+  }
+
   /** The same painted keepsake moves from its maker into Wren's hands. This
    * flourish never gates Continue or owns reward/save progression. */
-  private showForgeKeepsake(id: string, fromX: number, restored = false): void {
+  private showForgeKeepsake(id: string, fromX: number | undefined, restored = false): void {
     const icon = satchelIconFor(id);
     if (!icon || !this.textures.exists(icon.key)) return;
-    // Forn's phrase has already put this same hammer in Wren's hands. Keep it
-    // through the final repair phrase and reward card rather than handing it twice.
+    // Keep either maker's gift in hand through the last phrase and reward.
     if (this.keepsakeSprite?.scene && this.keepsakeSprite.texture.key === icon.key) return;
+    const pickup = id === "golem-heart" && this.fallenHeart?.scene ? this.fallenHeart : undefined;
+    if (pickup) this.fallenHeart = undefined;
     this.clearForgeKeepsake();
     const hand = { x: 42, y: -68 };
     const end = { x: this.wrenContainer.x + hand.x, y: this.wrenContainer.y + hand.y };
-    const immediate = restored || reducedMotion(this);
-    const item = this.add.image(immediate ? end.x : fromX,
-      immediate ? end.y : FOUNDRY_GROUND_Y - 190, icon.key).setDepth(61);
+    const immediate = fromX === undefined || restored || reducedMotion(this);
+    const item = pickup ?? this.add.image(immediate ? end.x : fromX,
+      immediate ? end.y : FOUNDRY_GROUND_Y - (id === "sabotage-wrench" ? 211 : id === "master-key" ? 115 : 190), icon.key);
+    item.setDepth(61);
     item.setOrigin(0.5, id === "golem-heart" ? 0.5 : 0.75);
     item.setScale((id === "golem-heart" ? 46 : 58) / Math.max(item.width, item.height));
     this.keepsakeSprite = item;
@@ -2991,6 +2662,8 @@ export class ClockworkForgeScene extends Phaser.Scene {
   }
 
   private clearForgeKeepsake(): void {
+    this.fallenHeart?.destroy();
+    this.fallenHeart = undefined;
     const item = this.keepsakeSprite;
     this.keepsakeSprite = undefined;
     if (!item?.scene) return;
@@ -3003,19 +2676,30 @@ export class ClockworkForgeScene extends Phaser.Scene {
     narratorLines: string[],
     onDone: () => void,
     owner: ForgePassageOwner = "forn",
-    trueNameSeal?: Phaser.GameObjects.Container,
     checkpointStep?: ForgeStep,
   ): void {
     const resume = checkpointStep ? this.savedStageData(checkpointStep) : {};
     let step = forgePassageIndex(resume.index, passages.length);
     let resumeReading = resume.reading === true;
     if (checkpointStep && this.resumeCheckpoint?.step === checkpointStep) this.resumeCheckpoint = null;
-    // The gift phrase owns the Hammer's visual transfer. Restore its settled
-    // hand position during its acknowledgment and all following repair beats.
-    if (owner === "forn" && (step > 2 || (step === 2 && resumeReading))) {
-      this.showFornEmptyHands();
-      this.showForgeKeepsake("bellows-hammer", 300, true);
+    // Restore the actual maker's handoff before the final line. The satchel
+    // remains unchanged until the original reward gate.
+    if (step > 2 || (step === 2 && resumeReading)) {
+      if (owner === "forn") {
+        this.showFornEmptyHands();
+        this.showForgeKeepsake("bellows-hammer", 300, true);
+      } else if (owner === "apprentices") this.showForgeKeepsake("sabotage-wrench", 1534, true);
     }
+    const maker = owner === "forn" ? this.fornSprite : owner === "apprentices" ? this.apprenticeSprite : undefined;
+    const light = maker ? lightMaker(this, maker, owner === "forn" ? "forn" : "apprentice") : undefined;
+    const progress = (f: number) => {
+      light?.(step > 2 || (step === 2 && resumeReading) ? 0 : step + f);
+      if (checkpointStep === "true-name") this.room?.engrave(step + f, this.fork2Choice);
+      if (checkpointStep === "forn" || checkpointStep === "cabal") {
+        this.room?.operate(checkpointStep, step + f);
+      }
+    };
+    progress(resumeReading ? 1 : 0);
     if (!resumeReading && step > 0) {
       const previousResponse = narratorLines[step - 1] ?? "";
       if (previousResponse) this.setNarrator(previousResponse);
@@ -3028,6 +2712,9 @@ export class ClockworkForgeScene extends Phaser.Scene {
       }
       if (owner === "forn" && this.bellowsWorkstation?.scene && step <= 2 && !this.keepsakeSprite?.scene) {
         this.stageBellowsWork(step, resumeReading || resume.index === step);
+      }
+      if (owner === "apprentices" && this.apprenticeCue?.scene && step < 3) {
+        this.stageValveWork(step, resumeReading ? 1 : 0);
       }
       if (resumeReading) {
         resumeReading = false;
@@ -3048,94 +2735,75 @@ export class ClockworkForgeScene extends Phaser.Scene {
         return;
       }
       this.band.setObjective(`Type the shown phrase (${step + 1}/${passages.length}), including spaces and punctuation.`);
-      let trueNameAnchor: WordBodyAnchorHandle | null = null;
-      const releaseTrueNameAnchor = (): void => {
-        trueNameAnchor?.destroy();
-        trueNameAnchor = null;
-      };
-      const pos = trueNameSeal
-        ? { x: trueNameSeal.x, y: Math.min(trueNameSeal.y - 118, this.wrenContainer.y - 300) }
+      const naming = checkpointStep === "true-name";
+      const pos = naming
+        ? { x: this.scale.width * .517, y: 130 }
         : owner === "forn" && step < 2 && this.bellowsWorkstation?.scene
           ? { x: this.bellowsWorkstation.x, y: FOUNDRY_GROUND_Y - 350 }
           : this.forgePassageWordPosition(owner, word);
+      // The first stroke belongs to both the machine and Wren. If motion
+      // changes while typing, update the two poses from the same fraction.
+      let stroke = 0;
+      const machine = step !== 0 ? null : owner === "forn" ? this.bellowsWorkstation
+        : owner === "apprentices" ? this.apprenticeCue : null;
+      const brace = () => {
+        if (step || !machine || !machine.scene || !this.wrenSprite?.scene) return;
+        if (owner === "apprentices") {
+          this.stageValveWork(0, stroke);
+        } else {
+          this.stageBellowsWork(0, true);
+          if (!reducedMotion(this)) this.wrenSprite.scaleY *= 1 - .071 * pump(stroke);
+        }
+      };
+      if (machine && machine.scene) {
+        this.events.on(PRESENTATION_CHANGED, brace);
+        machine.once("destroy", () => this.events.off(PRESENTATION_CHANGED, brace));
+      }
       const opts: TextWordTargetOptions = {
         scene: this,
         word,
         x: pos.x,
         y: pos.y,
         fontSize: 36,
-        burstColor: trueNameSeal ? PALETTE_HEX.ember : undefined,
         onClaim: () => {
-          // The settled palm stays on the carried handle during the remaining
-          // repair phrase; a walk/cast texture would move that hand away.
-          if (!this.keepsakeSprite?.scene) playWrenFocus(this.wrenSprite);
-          if (!trueNameSeal?.scene) return;
-          playClaimLine(
-            this,
-            this.wrenContainer.x,
-            this.wrenContainer.y - 112,
-            trueNameSeal.x,
-            trueNameSeal.y - 8,
-            { color: PALETTE_HEX.ember, depth: 58 },
-          );
-          playActorAttention(this, trueNameSeal, {
-            tint: PALETTE_HEX.ember,
-            scale: 1.024,
-            durationMs: 180,
-          });
+          if (naming && !this.companionAwarded) playWrenFocus(this.wrenSprite);
         },
-        onAdvance: () => {
-          if (!trueNameSeal?.scene) return;
-          playBodyTypePulse(this, trueNameSeal, {
-            kind: "ember",
-            color: PALETTE_HEX.ember,
-            offsetY: -8,
-            depth: 58,
-            ringRadius: 24,
-          });
+        onProgress: (cursor, length) => {
+          stroke = cursor / length;
+          progress(stroke);
+          brace();
         },
         onSettled: () => {
           const line = narratorLines[step] ?? "";
           if (checkpointStep) {
-            this.checkpoint(checkpointStep, { index: line ? step : step + 1, reading: !!line });
-            // A reload may precede the250ms autosave and320ms visual exit.
-            // Queue local durability now; existing save errors remain available
-            // through the store, and input never waits for optional cloud work.
-            void this.store.flush().catch(() => {});
+            this.settleStep(checkpointStep, { index: line ? step : step + 1, reading: !!line });
           }
         },
         onComplete: () => {
-          releaseTrueNameAnchor();
           if (checkpointStep === "forn" && step === 0) this.soundscape?.cue("forge-flame");
           else if (checkpointStep === "forn" && step === 1) this.soundscape?.cue("forge-gear");
           else if (checkpointStep === "cabal" && step === 0) this.soundscape?.cue("forge-wheel");
-          if (!this.keepsakeSprite?.scene) playWrenAction(this.wrenSprite, {
+          if (machine?.scene) this.events.off(PRESENTATION_CHANGED, brace);
+          if (step === 2) light?.(0);
+          if (!this.keepsakeSprite?.scene && !this.companionAwarded) playWrenAction(this.wrenSprite, {
             faceLeft: owner === "forn" ? step >= 2 : owner === "apprentices" ? false : undefined,
-            cast: !!trueNameSeal,
+            cast: naming,
           });
           if (owner === "forn" && step < 2 && this.bellowsWorkstation?.scene) this.workBellows(step === 1);
-          if (trueNameSeal?.scene) {
-            playBodyImpact(this, trueNameSeal, {
-              kind: "ember",
-              color: PALETTE_HEX.ember,
-              offsetY: -8,
-              depth: 58,
-              ringRadius: 54,
-              count: 12,
-            });
-          } else if (owner === "forn") {
+          if (owner === "forn") {
             playActorAttention(this, this.fornSprite, {
               tint: PALETTE_HEX.ember,
             });
           }
           const line = narratorLines[step] ?? "";
-          if (checkpointStep) this.checkpoint(checkpointStep, { index: line ? step : step + 1, reading: !!line });
           step++;
           this.clearActiveTargets();
           if (owner === "forn" && word === FORN_PASSAGES[2]) {
             this.showFornEmptyHands();
             // The painted hammer is in his screen-left glove, 100px left of his anchor.
             this.showForgeKeepsake("bellows-hammer", 300);
+          } else if (owner === "apprentices" && word === CABAL_PASSAGES[2]) {
+            this.showForgeKeepsake("sabotage-wrench", 1534);
           }
           if (line) {
             this.setNarrator(line);
@@ -3147,17 +2815,15 @@ export class ClockworkForgeScene extends Phaser.Scene {
         },
       };
       let target: TextWordTarget;
-      if (trueNameSeal) {
-        target = this.makeWord(opts);
-      } else if (owner === "forn" && step < 2 && this.bellowsWorkstation?.scene) {
+      if (owner === "forn" && step < 2 && this.bellowsWorkstation?.scene) {
         target = this.makeForgeChoiceWord(this.bellowsWorkstation, opts, {
           sourceOffsetX: step === 0 ? -125 : 6,
           sourceOffsetY: step === 0 ? -168 : -84,
         });
       } else if (owner === "apprentices") {
-        target = this.makeForgeChoiceWord(this.apprenticeCue, opts, {
-          sourceOffsetY: -68,
-        });
+        target = step === 1 || step === 2
+          ? this.makeForgeChoiceWord(this.apprenticeSprite, opts, { sourceOffsetX: -62, sourceOffsetY: -202 })
+          : this.makeForgeChoiceWord(this.apprenticeCue, opts, { sourceOffsetX: -64, sourceOffsetY: -58 });
       } else if (owner === "peaceful-order") {
         target = this.makeForgeChoiceWord(this.standDownCue, opts, {
           color: PALETTE_HEX.brass,
@@ -3167,21 +2833,6 @@ export class ClockworkForgeScene extends Phaser.Scene {
         target = this.makeWord(opts);
       } else {
         target = this.makeFornWord(opts);
-      }
-      if (trueNameSeal?.scene) {
-        trueNameAnchor = attachWordBodyAnchor(
-          this,
-          trueNameSeal,
-          () => ({ x: target.getAnchorX(), y: target.getAnchorY() }),
-          {
-            color: PALETTE_HEX.ember,
-            alpha: 0.2,
-            depth: 43,
-            sourceOffsetY: -12,
-            targetOffsetY: 24,
-          },
-        );
-        trueNameSeal.once(Phaser.GameObjects.Events.DESTROY, releaseTrueNameAnchor);
       }
       this.registerActiveTarget(target);
     };
@@ -3206,9 +2857,30 @@ export class ClockworkForgeScene extends Phaser.Scene {
 
   private catwalkWordPosition(idx: number): { x: number; y: number } {
     const cueX = this.catwalkCueX(idx);
-    if (idx === 0) return { x: cueX - 28, y: CATWALK_Y - 78 };
-    if (idx === 1) return { x: cueX + 128, y: CATWALK_Y - 124 };
-    return { x: cueX + 74, y: CATWALK_Y - 92 };
+    if (idx === 0) return { x: cueX + 232, y: CATWALK_Y - 91 };
+    if (idx === 1) return { x: cueX + 226, y: CATWALK_Y - 159 };
+    return { x: cueX + 68, y: CATWALK_Y - 133 };
+  }
+
+  /** Walk to the typed position, including when the cursor backtracks.
+   * Collapse a run of fast keys into one step, never a queue of tweens. */
+  private crossCatwalk(index: number, f: number): void {
+    const wren = this.wrenContainer;
+    if (!wren?.scene) return;
+    const start = index ? this.catwalkWrenX(index - 1) : this.catwalkEntranceWrenX();
+    const x = start + (this.catwalkWrenX(index) - start) * f;
+    const crouch = index === 1 && f > 0 || index === 2 && f >= .75;
+    const settle = () => {
+      wren.x = x;
+      setWrenPose(this.wrenSprite, crouch ? "duck" : f ? "listen" : "front");
+    };
+    this.catwalkResponse?.(f);
+    this.tweens.killTweensOf(wren);
+    wren.setY(CATWALK_SURFACE_Y);
+    if (reducedMotion(this) || Math.abs(wren.x - x) < 2) { settle(); return; }
+    setWrenPose(this.wrenSprite, crouch ? "duck" : "walk", !crouch && x < wren.x);
+    this.tweens.add({ targets: wren, x, duration: Math.min(215, 90 + Math.abs(x - wren.x)),
+      ease: "Sine.easeOut", onComplete: settle });
   }
 
   private walkWrenAlongCatwalk(x: number, onComplete?: () => void): void {
@@ -3221,10 +2893,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
       onComplete?.();
       return;
     }
-    playActorAttention(this, this.wrenContainer, {
-      scale: 1.012,
-      durationMs: 220,
-    });
+    setWrenPose(this.wrenSprite, "walk", x < this.wrenContainer.x);
     this.tweens.killTweensOf(this.wrenContainer);
     this.wrenContainer.setAlpha(1).setY(CATWALK_SURFACE_Y);
     if (reducedMotion(this)) {
@@ -3251,6 +2920,14 @@ export class ClockworkForgeScene extends Phaser.Scene {
       return;
     }
 
+    if (reducedMotion(this)) {
+      this.tweens.killTweensOf(this.wrenContainer);
+      this.wrenContainer.setPosition(this.scale.width / 2, FOUNDRY_GROUND_Y);
+      this.swapWrenFootingToFoundry();
+      setWrenPose(this.wrenSprite, "front");
+      onComplete();
+      return;
+    }
     const start = { x: this.wrenContainer.x, y: this.wrenContainer.y };
     const route = this.drawFoundryDescentRoute(start);
     const steps = [
@@ -3282,7 +2959,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
             walkStep(idx + 1);
             return;
           }
-          this.swapWrenFootingToFoundry();
+          this.swapWrenFootingToFoundry(true);
           setWrenPose(this.wrenSprite, "front");
           playClack();
           playBodyImpact(this, this.wrenContainer, {
@@ -3340,8 +3017,15 @@ export class ClockworkForgeScene extends Phaser.Scene {
     return c;
   }
 
-  private swapWrenFootingToFoundry(): void {
+  private swapWrenFootingToFoundry(descending = false): void {
     this.wrenFootLock?.destroy();
+    // The upper walkway falls out of sight as the foreground steps fade.
+    for (const layer of [this.catwalkDeck, this.catwalkLip]) {
+      if (!layer?.scene) continue;
+      if (!descending) layer.destroy();
+      else this.tweens.add({ targets: layer, alpha: 0, duration: 420, onComplete: () => layer.destroy() });
+    }
+    this.catwalkDeck = this.catwalkLip = undefined;
     this.wrenFootLock = this.makeFoundryFootLock();
     this.wrenContainer.add(this.wrenFootLock);
   }
@@ -3365,17 +3049,20 @@ export class ClockworkForgeScene extends Phaser.Scene {
           : this.drawRailGripCue(x);
     this.catwalkCue = cue;
     this.catwalkCueIndex = idx;
-    this.tweens.add({
-      targets: cue,
-      alpha: 0.86,
-      y: cue.y - 5,
-      duration: 320,
-      ease: "Sine.easeOut",
-    });
+    // Redraw a half-crossed obstacle immediately if motion is disabled.
+    let fraction = 0;
+    const draw = this.catwalkResponse;
+    const refresh = () => draw?.(fraction);
+    this.catwalkResponse = f => { fraction = f; refresh(); };
+    this.events.on(PRESENTATION_CHANGED, refresh);
+    cue.once("destroy", () => this.events.off(PRESENTATION_CHANGED, refresh));
+    refresh();
+    if (reducedMotion(this)) cue.setAlpha(1);
+    else this.tweens.add({ targets: cue, alpha: 1, duration: 310, ease: "Sine.easeOut" });
   }
 
   private drawLooseGrateCue(x: number): Phaser.GameObjects.Container {
-    const c = this.add.container(x, CATWALK_Y + 10).setDepth(-2).setAlpha(0);
+    const c = this.add.container(x, CATWALK_Y + 5).setDepth(-2).setAlpha(0);
     const g = this.add.graphics();
     const fillPoly = (points: Array<{ x: number; y: number }>, color: number, alpha: number): void => {
       g.fillStyle(color, alpha);
@@ -3458,19 +3145,6 @@ export class ClockworkForgeScene extends Phaser.Scene {
     g.lineStyle(1.5, PALETTE_HEX.ember, 0.16);
     g.lineBetween(-74, 21, 78, 19);
 
-    const liftedCorner = [
-      { x: 56, y: -26 },
-      { x: 103, y: -43 },
-      { x: 93, y: -24 },
-      { x: 63, y: -15 },
-    ];
-    fillPoly(liftedCorner, 0x241811, 0.98);
-    strokePoly(liftedCorner, 0x705033, 0.3, 1.5);
-    g.lineStyle(1.5, 0xd99a5a, 0.16);
-    g.lineBetween(62, -29, 98, -41);
-    g.lineStyle(2, 0x0d0907, 0.66);
-    g.lineBetween(63, -15, 92, -24);
-
     g.fillStyle(0x9b7048, 0.38);
     for (const bolt of [
       { x: -82, y: -5, r: 2.6 },
@@ -3492,31 +3166,34 @@ export class ClockworkForgeScene extends Phaser.Scene {
     g.fillEllipse(-62, -15, 32, 5);
     g.fillEllipse(54, 15, 38, 5);
 
-    g.lineStyle(1.5, PALETTE_HEX.ember, 0.16);
-    g.lineBetween(102, -38, 116, -44);
-    g.lineBetween(100, -31, 117, -30);
-    c.add(g);
-    this.tweens.add({
-      targets: c,
-      rotation: { from: -0.01, to: 0.012 },
-      duration: 540,
-      yoyo: true,
-      repeat: -1,
-      ease: "Sine.easeInOut",
-    });
+    const corner = this.add.graphics().setPosition(56, -22).setName("loose-grate");
+    corner.fillStyle(0x301f16).fillRoundedRect(0, -7, 50, 15, 3);
+    corner.lineStyle(2, 0x9a6740, .8).strokeRoundedRect(0, -7, 50, 15, 3);
+    corner.fillStyle(0xc6915a).fillCircle(5,1,3).fillCircle(43,0,3);
+    const slivers = this.add.graphics();
+    c.add([g, corner, slivers]);
+    this.catwalkResponse = f => {
+      if (!corner.active) return;
+      const weight = part((f - .5) * 2);
+      corner.setRotation(reducedMotion(this) ? 0 : -.48 * (1 - weight));
+      const light = slivers.clear().setAlpha(reducedFlashes(this) ? .56 : 1);
+      for (const [i,sx] of [-63,-22,18,59].entries()) {
+        trace(light, [[sx,-20],[sx+4,17]], f*4-i, 0xffb462, 2.6);
+      }
+      wash(light, 91, -28, 92, 69, 0xff9f46, .5 * (1 - weight));
+      wash(light, -93+186*f, 7, 147, 60, 0xffba60, .62 * pump(f));
+    };
     return c;
   }
 
   private drawSteamPipeCue(x: number): Phaser.GameObjects.Container {
-    const c = this.add.container(x, CATWALK_Y - 36).setDepth(-2).setAlpha(0);
+    const c = this.add.container(x, CATWALK_Y - 41).setDepth(-2).setAlpha(0);
     const pipe = this.add.graphics();
     // Bring the overhead section above Wren's lowered hood. The bottom of
     // the cross pipe settles at 287, the crouched head at 304.
     pipe.y = -37;
     // The right elbow returns into a riser bolted onto the actual catwalk.
-    // The entrance lifts this container 5px, so place its foot at the
-    // settled deck height used by Wren and the painted catwalk.
-    const footY = CATWALK_SURFACE_Y - (c.y - 5) - pipe.y;
+    const footY = CATWALK_SURFACE_Y - c.y - pipe.y;
     pipe.lineStyle(20, 0x090706, 0.46);
     pipe.lineBetween(126, -84, 126, footY - 6);
     pipe.lineStyle(14, 0x1a1411, 0.96);
@@ -3533,11 +3210,13 @@ export class ClockworkForgeScene extends Phaser.Scene {
     pipe.fillStyle(0x060403, 0.32);
     pipe.fillEllipse(98, footY - 3, 126, 13);
     pipe.lineStyle(18, 0x090706, 0.46);
-    pipe.lineBetween(-142, -86, 124, -86);
+    pipe.lineBetween(-70, -86, 124, -86);
     pipe.lineStyle(14, 0x1a1411, 0.96);
-    pipe.lineBetween(-140, -84, 126, -84);
+    pipe.lineBetween(-70, -84, 126, -84);
     pipe.lineStyle(5, 0x6f5338, 0.68);
-    pipe.lineBetween(-132, -92, 118, -92);
+    pipe.lineBetween(-70, -92, 118, -92);
+    pipe.fillStyle(0x3c3026).fillRoundedRect(-80, -100, 22, 29, 4);
+    pipe.lineStyle(2, 0x927557, .72).strokeRoundedRect(-80, -100, 22, 29, 4);
     pipe.fillStyle(0x2a211b, 1);
     pipe.fillRoundedRect(54, -102, 62, 33, 7);
     pipe.fillStyle(0x0d0907, 0.94);
@@ -3556,53 +3235,37 @@ export class ClockworkForgeScene extends Phaser.Scene {
     pipe.lineBetween(110, -111, 125, -119);
     c.add(pipe);
 
-    const steam = this.add.graphics().setPosition(0, pipe.y);
-    // Keep the jet as loose vapor strokes instead of a filled column; a solid
-    // oval reads like selection UI against the painted forge.
-    steam.lineStyle(5, 0xf3dfbd, 0.18);
-    steam.lineBetween(82, -62, 68, 18);
-    steam.lineBetween(98, -63, 92, 31);
-    steam.lineBetween(113, -62, 126, 20);
-    steam.lineStyle(2, 0xf5d195, 0.3);
-    steam.lineBetween(74, -51, 56, -28);
-    steam.lineBetween(122, -49, 142, -31);
-    steam.lineBetween(71, 8, 46, 20);
-    steam.lineBetween(122, 9, 148, 21);
-    steam.fillStyle(0xf3dfbd, 0.12);
-    steam.fillEllipse(86, -41, 42, 16);
-    steam.fillEllipse(109, -17, 52, 18);
-    steam.fillEllipse(78, 9, 40, 15);
-    steam.fillEllipse(121, 24, 45, 14);
-    steam.fillStyle(0xffffff, 0.09);
-    steam.fillEllipse(95, -56, 26, 10);
-    steam.fillEllipse(96, 31, 36, 12);
-    c.add(steam);
-
-    const deckCue = this.add.graphics();
-    deckCue.fillStyle(0x140c08, 0.6);
-    deckCue.fillRoundedRect(52, 42, 90, 13, 5);
-    deckCue.lineStyle(2, 0x7d6043, 0.36);
-    deckCue.strokeRoundedRect(52, 42, 90, 13, 5);
-    deckCue.fillStyle(PALETTE_HEX.ember, 0.3);
-    deckCue.fillCircle(69, 48, 2.8);
-    deckCue.fillCircle(125, 48, 2.8);
-    c.add(deckCue);
-
-    decorativeTween(this, this.tweens.add({
-      targets: steam,
-      x: { from: -4, to: 5 },
-      y: pipe.y - 8,
-      alpha: 0.64,
-      duration: 680,
-      yoyo: true,
-      repeat: -1,
-      ease: "Sine.easeInOut",
-    }));
+    const jet = this.add.graphics().setPosition(88, pipe.y - 59).setName("steam-jet");
+    c.add(jet);
+    let amount = 0;
+    const mist = (time: number) => {
+      const g = jet.clear().setAlpha(reducedFlashes(this) ? .54 : 1);
+      const phase = reducedMotion(this) ? 0 : time / 1650;
+      const air = 1 - .86 * part((amount - .25) / .75);
+      wash(g, 0, 5, 55, 27, 0xffe6ae, .8 * air);
+      for (let i = 0; i < 9; i++) {
+        const r = (phase + i/9) % 1;
+        const dx = Math.sin(r*10 + i) * 18 * r;
+        const dy = 94 * r * air;
+        wash(g, dx - 46*r*amount, dy, 23+76*r, 28+33*r, 0xffecd2, (1-r) * .58 * air);
+      }
+      trace(g, [[0,-9],[26,-9],[34,-28],[38,-28],[38,footY+55]], amount, 0xeab577, 2.4, .78);
+    };
+    this.catwalkResponse = f => { amount = f; mist(this.time.now); };
+    // Render only while this jet is on screen and motion is enabled.
+    let previous = 0;
+    const drift = (time: number) => {
+      if (time - previous < 66 || reducedMotion(this) || amount >= 1) return;
+      previous = time;
+      mist(time);
+    };
+    this.events.on("update", drift);
+    jet.once("destroy", () => this.events.off("update", drift));
     return c;
   }
 
   private drawRailGripCue(x: number): Phaser.GameObjects.Container {
-    const c = this.add.container(x, CATWALK_Y - 6).setDepth(-2).setAlpha(0);
+    const c = this.add.container(x, CATWALK_Y - 11).setDepth(-2).setAlpha(0);
     const g = this.add.graphics();
     g.fillStyle(0x070504, 0.38);
     g.fillEllipse(2, 42, 218, 24);
@@ -3635,50 +3298,33 @@ export class ClockworkForgeScene extends Phaser.Scene {
     g.fillCircle(62, -49, 3.5);
     g.fillCircle(94, -47, 3.5);
 
-    g.lineStyle(2, PALETTE_HEX.ember, 0.34);
-    g.lineBetween(134, -60, 150, -66);
-    g.lineBetween(132, -45, 153, -43);
-    g.lineBetween(132, -30, 148, -24);
-    g.fillStyle(PALETTE_HEX.ember, 0.17);
-    g.fillEllipse(74, -48, 84, 18);
-    c.add(g);
-    this.tweens.add({
-      targets: c,
-      x: x + 7,
-      rotation: { from: -0.006, to: 0.008 },
-      duration: 115,
-      yoyo: true,
-      repeat: -1,
-      ease: "Sine.easeInOut",
-    });
-    return c;
-  }
-
-  private pulseCatwalkCue(completion: boolean): void {
-    if (!this.catwalkCue?.scene) return;
-    if (this.catwalkCueIndex === 1) {
-      if (completion && !reducedMotion(this)) {
-        const steam = addSoftLocalLight(this, 80, 35, 0xffebb9, .24).setPosition(87, -100);
-        this.catwalkCue.add(steam);
-        this.tweens.add({ targets: steam, x: 104, y: 0, alpha: 0, scaleX: 1.6, scaleY: 2.4,
-          duration: 640, ease: "Sine.easeOut", onComplete: () => steam.destroy() });
+    const brace = this.add.graphics().setName("rail-brace");
+    c.add([g, brace]);
+    let amount = 0;
+    this.catwalkResponse = f => {
+      amount = f;
+      g.rotation = brace.rotation = 0;
+      const light = brace.clear().setAlpha(reducedFlashes(this) ? .6 : 1);
+      // Fixed uprights, a worn brass grip at the kneeling hand, and two bolts.
+      light.lineStyle(7, 0x906137, .88).lineBetween(-61, -15, -20, -13);
+      trace(light,[[-48,-15],[0,-12],[94,-8],[94,-47]], f, 0xffc06d, 3.4);
+      wash(light,-43,-15,96,81,0xffba67,.34+.51*f);
+      for (const [i,bx] of [62,94].entries()) {
+        wash(light,bx,-47,75,58,0xffcd74,.75*part(4*f-2-i));
       }
-      return;
-    }
-    if (this.catwalkCueIndex === 2 && completion) this.tweens.killTweensOf(this.catwalkCue);
-    playBodyImpact(this, this.catwalkCue, {
-      kind: "ember",
-      color: PALETTE_HEX.ember,
-      offsetY: completion ? -28 : -20,
-      depth: 16,
-      ringRadius: completion ? 42 : 26,
-      count: completion ? 8 : 5,
-      durationMs: completion ? 420 : 250,
-    });
+    };
+    const rattle = (time: number) => {
+      const motion = reducedMotion(this) ? 0 : 1-amount;
+      g.rotation = brace.rotation = Math.sin(time / 112) * .018 * motion;
+    };
+    this.events.on("update", rattle);
+    g.once("destroy", () => this.events.off("update", rattle));
+    return c;
   }
 
   private dismissCatwalkCue(animate = true): void {
     this.releaseCatwalkCueWordAnchor();
+    this.catwalkResponse = undefined;
     const cue = this.catwalkCue;
     if (!cue?.scene) {
       this.catwalkCue = null;
@@ -3689,14 +3335,13 @@ export class ClockworkForgeScene extends Phaser.Scene {
     this.catwalkCueIndex = null;
     this.tweens.killTweensOf(cue);
     for (const child of cue.list) this.tweens.killTweensOf(child);
-    if (!animate) {
+    if (!animate || reducedMotion(this)) {
       cue.destroy();
       return;
     }
     this.tweens.add({
       targets: cue,
       alpha: 0,
-      y: cue.y - 18,
       duration: 240,
       ease: "Sine.easeIn",
       onComplete: () => cue.destroy(),
@@ -3707,7 +3352,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
     const cue = this.catwalkCue;
     if (!cue?.scene) return;
     this.releaseCatwalkCueWordAnchor();
-    const sourceOffsetY = idx === 1 ? -54 : idx === 2 ? -50 : -8;
+    const sourceOffsetY = idx === 1 ? -100 : idx === 2 ? -50 : -16;
     this.catwalkCueWordAnchor = attachWordBodyAnchor(
       this,
       cue,
@@ -3715,7 +3360,8 @@ export class ClockworkForgeScene extends Phaser.Scene {
       {
         color: PALETTE_HEX.ember,
         alpha: 0.14,
-        depth: 7,
+        depth: -1,
+        sourceOffsetX: idx === 1 ? 88 : idx === 2 ? 79 : 87,
         sourceOffsetY,
         targetOffsetY: 24,
       },
@@ -3768,6 +3414,12 @@ export class ClockworkForgeScene extends Phaser.Scene {
       // never a block. spellCost folds in soul-thrift (bellows-hammer).
       alt: this.altHeld && this.typingInput.getStats().canCast(this.spellCost),
     });
+    // On a pair of story banners, erasing the entire choice must bring
+    // both options back. Keep a lone command or a moving enemy targeted.
+    if (key === "Backspace" && this.typingInput.hasClaim() && !this.typingInput.hasTypedPrefix()
+        && this.typingInput.visibleWords()[0]?.choice) {
+      this.typingInput.handleChar("Escape");
+    }
   }
 
   private onKeyUp(event: KeyboardEvent): void {
@@ -4092,26 +3744,8 @@ export class ClockworkForgeScene extends Phaser.Scene {
   /** UI-cohesion: every Forge word target goes through here so it picks up the
    *  legibility outline by default (TTT-style). Choices pass frame: "banner". */
   private makeWord(opts: TextWordTargetOptions): TextWordTarget {
-    const onClaim = opts.onClaim;
-    const onAdvance = opts.onAdvance;
-    const onComplete = opts.onComplete;
-    return new TextWordTarget({
-      outline: true,
-      depth: 70,
-      ...opts,
-      onClaim: (mods) => {
-        if (opts.frame === "banner") playWrenFocus(this.wrenSprite);
-        onClaim?.(mods);
-      },
-      onAdvance: (cursor, wordLength) => {
-        this.playWrenTypingPulse();
-        onAdvance?.(cursor, wordLength);
-      },
-      onComplete: () => {
-        if (opts.frame === "banner") playWrenAction(this.wrenSprite);
-        onComplete();
-      },
-    });
+    // The object the player is touching owns its response and the final stroke.
+    return new TextWordTarget({ outline: true, depth: 70, burstColor: null, ...opts });
   }
 
   private registerActiveTarget(...targets: TextWordTarget[]): void {
@@ -4131,444 +3765,79 @@ export class ClockworkForgeScene extends Phaser.Scene {
     });
   }
 
-  private playWrenTypingPulse(): void {
-    playBodyTypePulse(this, this.wrenContainer, {
-      kind: "ember",
-      color: PALETTE_HEX.ember,
-      offsetY: -108,
-      depth: 58,
-      ringRadius: 22,
-    });
-  }
-
   private makeCommandGolemWord(opts: TextWordTargetOptions): TextWordTarget {
-    const onClaim = opts.onClaim;
-    const onAdvance = opts.onAdvance;
-    const onComplete = opts.onComplete;
-    const onSpellComplete = opts.onSpellComplete;
-    const onAltSpellComplete = opts.onAltSpellComplete;
-    let anchor: WordBodyAnchorHandle | null = null;
-    const releaseAnchor = (): void => {
-      if (!anchor) return;
-      anchor.destroy();
-      const idx = this.bossWordAnchors.indexOf(anchor);
-      if (idx >= 0) this.bossWordAnchors.splice(idx, 1);
-      anchor = null;
-    };
-    const playBossImpact = (): void => {
-      playBodyImpact(this, this.bossContainer, {
-        kind: "ember",
-        color: PALETTE_HEX.ember,
-        offsetY: -150,
-        depth: 58,
-        ringRadius: 58,
-        count: 14,
-      });
-    };
-
-    const target = this.makeWord({
-      ...opts,
-      burstColor: opts.burstColor ?? PALETTE_HEX.ember,
-      onClaim: (mods) => {
-        playClaimLine(
-          this,
-          this.wrenContainer.x,
-          this.wrenContainer.y - 112,
-          this.bossContainer.x,
-          this.bossContainer.y - 150,
-          { color: PALETTE_HEX.ember, depth: 58 },
-        );
-        onClaim?.(mods);
-      },
-      onAdvance: (cursor, wordLength) => {
-        playBodyTypePulse(this, this.bossContainer, {
-          kind: "ember",
-          color: PALETTE_HEX.ember,
-          offsetY: -150,
-          depth: 58,
-          ringRadius: 32,
-        });
-        onAdvance?.(cursor, wordLength);
-      },
-      onComplete: () => {
-        releaseAnchor();
-        playBossImpact();
-        onComplete();
-      },
-      onSpellComplete: onSpellComplete
-        ? () => {
-            releaseAnchor();
-            playBossImpact();
-            onSpellComplete();
-          }
-        : undefined,
-      onAltSpellComplete: onAltSpellComplete
-        ? () => {
-            releaseAnchor();
-            playBossImpact();
-            onAltSpellComplete();
-          }
-        : undefined,
-    });
-
-    anchor = attachWordBodyAnchor(
-      this,
-      this.bossContainer,
-      () => ({ x: target.getAnchorX(), y: target.getAnchorY() }),
-      {
-        color: PALETTE_HEX.ember,
-        alpha: 0.2,
-        depth: 44,
-        sourceOffsetY: -150,
-        targetOffsetY: 24,
-      },
-    );
-    this.bossWordAnchors.push(anchor);
-    return target;
+    return this.makeForgeChoiceWord(this.bossContainer, opts, { sourceOffsetY: -150 }, this.bossWordAnchors);
   }
 
-  private makeStaticGolemWord(
-    golem: StaticGolem,
-    opts: TextWordTargetOptions,
-  ): TextWordTarget {
-    const onClaim = opts.onClaim;
-    const onAdvance = opts.onAdvance;
-    const onComplete = opts.onComplete;
-    const onSpellComplete = opts.onSpellComplete;
-    const onAltSpellComplete = opts.onAltSpellComplete;
-    let anchor: WordBodyAnchorHandle | null = null;
-    const releaseAnchor = (): void => {
-      if (!anchor) return;
-      anchor.destroy();
-      const idx = this.tutorialWordAnchors.indexOf(anchor);
-      if (idx >= 0) this.tutorialWordAnchors.splice(idx, 1);
-      anchor = null;
-    };
-    const playLessonImpact = (): void => {
-      playBodyImpact(this, golem.container, {
-        kind: "ember",
-        color: PALETTE_HEX.ember,
-        offsetY: -76,
-        depth: 58,
-        ringRadius: 42,
-        count: 10,
-      });
-    };
-
-    const target = this.makeWord({
-      ...opts,
-      burstColor: opts.burstColor ?? PALETTE_HEX.ember,
-      onClaim: (mods) => {
-        playClaimLine(
-          this,
-          this.wrenContainer.x,
-          this.wrenContainer.y - 112,
-          golem.container.x,
-          golem.container.y - 76,
-          { color: PALETTE_HEX.ember, depth: 58 },
-        );
-        onClaim?.(mods);
-      },
-      onAdvance: (cursor, wordLength) => {
-        playBodyTypePulse(this, golem.container, {
-          kind: "ember",
-          color: PALETTE_HEX.ember,
-          offsetY: -76,
-          depth: 58,
-          ringRadius: 24,
-        });
-        onAdvance?.(cursor, wordLength);
-      },
-      onComplete: () => {
-        releaseAnchor();
-        playLessonImpact();
-        onComplete();
-      },
-      onSpellComplete: onSpellComplete
-        ? () => {
-            releaseAnchor();
-            playLessonImpact();
-            onSpellComplete();
-          }
-        : undefined,
-      onAltSpellComplete: onAltSpellComplete
-        ? () => {
-            releaseAnchor();
-            playLessonImpact();
-            onAltSpellComplete();
-          }
-        : undefined,
-    });
-
-    anchor = attachWordBodyAnchor(
-      this,
-      golem.container,
-      () => ({ x: target.getAnchorX(), y: target.getAnchorY() }),
-      {
-        color: PALETTE_HEX.ember,
-        alpha: 0.2,
-        depth: 44,
-        sourceOffsetY: -76,
-        targetOffsetY: 24,
-      },
-    );
-    this.tutorialWordAnchors.push(anchor);
-    golem.container.once(Phaser.GameObjects.Events.DESTROY, releaseAnchor);
-    return target;
+  private makeStaticGolemWord(golem: StaticGolem, opts: TextWordTargetOptions): TextWordTarget {
+    return this.makeForgeChoiceWord(golem.container, opts, { sourceOffsetY: -76 }, this.tutorialWordAnchors);
   }
 
   private makeFornWord(opts: TextWordTargetOptions): TextWordTarget {
-    const forn = this.fornSprite;
-    if (!forn) return this.makeWord(opts);
-
-    const onClaim = opts.onClaim;
-    const onAdvance = opts.onAdvance;
-    const onComplete = opts.onComplete;
-    let anchor: WordBodyAnchorHandle | null = null;
-    const releaseAnchor = (): void => {
-      if (!anchor) return;
-      anchor.destroy();
-      const idx = this.fornWordAnchors.indexOf(anchor);
-      if (idx >= 0) this.fornWordAnchors.splice(idx, 1);
-      anchor = null;
-    };
-
-    const target = this.makeWord({
-      ...opts,
-      burstColor: opts.burstColor ?? PALETTE_HEX.ember,
-      onClaim: (mods) => {
-        playClaimLine(
-          this,
-          this.wrenContainer.x,
-          this.wrenContainer.y - 112,
-          forn.x,
-          forn.y - 128,
-          { color: PALETTE_HEX.ember, depth: 58 },
-        );
-        playActorAttention(this, forn, {
-          tint: PALETTE_HEX.ember,
-          scale: 1.02,
-          durationMs: 180,
-        });
-        onClaim?.(mods);
-      },
-      onAdvance: (cursor, wordLength) => {
-        playBodyTypePulse(this, forn, {
-          kind: "ember",
-          color: PALETTE_HEX.ember,
-          offsetY: -128,
-          depth: 58,
-          ringRadius: 28,
-        });
-        onAdvance?.(cursor, wordLength);
-      },
-      onComplete: () => {
-        releaseAnchor();
-        playBodyImpact(this, forn, {
-          kind: "ember",
-          color: PALETTE_HEX.ember,
-          offsetY: -128,
-          depth: 58,
-          ringRadius: 52,
-          count: 12,
-        });
-        onComplete();
-      },
-    });
-
-    anchor = attachWordBodyAnchor(
-      this,
-      forn,
-      () => ({ x: target.getAnchorX(), y: target.getAnchorY() }),
-      {
-        color: PALETTE_HEX.ember,
-        alpha: 0.2,
-        depth: 44,
-        sourceOffsetY: -128,
-        targetOffsetY: 24,
-      },
-    );
-    this.fornWordAnchors.push(anchor);
-    forn.once(Phaser.GameObjects.Events.DESTROY, releaseAnchor);
-    return target;
-  }
-
-  private makeForgeChoiceWord(
-    body: Phaser.GameObjects.Container | null | undefined,
-    opts: TextWordTargetOptions,
-    cueOpts: { color?: number; sourceOffsetX?: number; sourceOffsetY?: number } = {},
-  ): TextWordTarget {
-    if (!body?.scene) return this.makeWord(opts);
-
-    const color = cueOpts.color ?? PALETTE_HEX.ember;
-    const sourceOffsetX = cueOpts.sourceOffsetX ?? 0;
-    const sourceOffsetY = cueOpts.sourceOffsetY ?? -56;
-    const onClaim = opts.onClaim;
-    const onAdvance = opts.onAdvance;
-    const onComplete = opts.onComplete;
-    let anchor: WordBodyAnchorHandle | null = null;
-    const releaseAnchor = (): void => {
-      if (!anchor) return;
-      anchor.destroy();
-      const idx = this.forkChoiceWordAnchors.indexOf(anchor);
-      if (idx >= 0) this.forkChoiceWordAnchors.splice(idx, 1);
-      anchor = null;
-    };
-
-    const target = this.makeWord({
-      ...opts,
-      burstColor: opts.burstColor ?? color,
-      onClaim: (mods) => {
-        playClaimLine(
-          this,
-          this.wrenContainer.x,
-          this.wrenContainer.y - 112,
-          body.x + sourceOffsetX,
-          body.y + sourceOffsetY,
-          { color, depth: 58 },
-        );
-        if (body !== this.bellowsWorkstation) this.pulseForgeChoiceCue(body, color);
-        onClaim?.(mods);
-      },
-      onAdvance: (cursor, wordLength) => {
-        playBodyTypePulse(this, body, {
-          kind: "ember",
-          color,
-          offsetX: sourceOffsetX,
-          offsetY: sourceOffsetY,
-          depth: 58,
-          ringRadius: 25,
-        });
-        onAdvance?.(cursor, wordLength);
-      },
-      onComplete: () => {
-        releaseAnchor();
-        playBodyImpact(this, body, {
-          kind: "ember",
-          color,
-          offsetX: sourceOffsetX,
-          offsetY: sourceOffsetY,
-          depth: 58,
-          ringRadius: 48,
-          count: 10,
-        });
-        onComplete();
-      },
-    });
-
-    anchor = attachWordBodyAnchor(
-      this,
-      body,
-      () => ({ x: target.getAnchorX(), y: target.getAnchorY() }),
-      {
-        color,
-        alpha: 0.18,
-        depth: 44,
-        sourceOffsetX,
-        sourceOffsetY,
-        targetOffsetY: 24,
-      },
-    );
-    this.forkChoiceWordAnchors.push(anchor);
-    body.once(Phaser.GameObjects.Events.DESTROY, releaseAnchor);
-    return target;
+    return this.makeForgeChoiceWord(this.fornSprite, opts, { sourceOffsetY: -128 }, this.fornWordAnchors);
   }
 
   private makeSongbirdWord(opts: TextWordTargetOptions): TextWordTarget {
-    const body = this.songbirdCompanion;
+    return this.makeForgeChoiceWord(this.songbirdCompanion, opts, { sourceOffsetY: -54 }, this.songbirdWordAnchors);
+  }
+
+  /** A quiet guide from the lettering to the part doing the work. Use the
+   * same lifetime for ordinary typing, Shift, Alt and interrupted choices. */
+  private makeForgeChoiceWord(
+    body: Phaser.GameObjects.Container | Phaser.GameObjects.Image | null | undefined,
+    opts: TextWordTargetOptions,
+    cue: { color?: number; sourceOffsetX?: number; sourceOffsetY?: number } = {},
+    anchors = this.forkChoiceWordAnchors,
+  ): TextWordTarget {
     if (!body?.scene) return this.makeWord(opts);
-
-    const onClaim = opts.onClaim;
-    const onAdvance = opts.onAdvance;
-    const onComplete = opts.onComplete;
-    let anchor: WordBodyAnchorHandle | null = null;
-    const releaseAnchor = (): void => {
-      if (!anchor) return;
-      anchor.destroy();
-      const idx = this.songbirdWordAnchors.indexOf(anchor);
-      if (idx >= 0) this.songbirdWordAnchors.splice(idx, 1);
-      anchor = null;
+    const release = () => {
+      body.off("destroy", release);
+      guide.destroy();
+      const index = anchors.indexOf(handle);
+      if (index >= 0) anchors.splice(index, 1);
     };
-
     const target = this.makeWord({
       ...opts,
-      burstColor: opts.burstColor ?? PALETTE_HEX.brass,
-      onClaim: (mods) => {
-        playClaimLine(
-          this,
-          this.wrenContainer.x,
-          this.wrenContainer.y - 112,
-          body.x,
-          body.y - 54,
-          { color: PALETTE_HEX.brass, depth: 58 },
-        );
-        this.pulseSongbirdCompanion();
-        onClaim?.(mods);
+      onClaim: mods => {
+        if (body.active) listenToSpeaker(this.wrenSprite, body.x);
+        opts.onClaim?.(mods);
       },
-      onAdvance: (cursor, wordLength) => {
-        playBodyTypePulse(this, body, {
-          kind: "ember",
-          color: PALETTE_HEX.brass,
-          offsetY: -54,
-          depth: 58,
-          ringRadius: 24,
-        });
-        onAdvance?.(cursor, wordLength);
+      onRelease: () => {
+        listenToSpeaker(this.wrenSprite, null);
+        opts.onRelease?.();
       },
-      onComplete: () => {
-        releaseAnchor();
-        playBodyImpact(this, body, {
-          kind: "ember",
-          color: PALETTE_HEX.brass,
-          offsetY: -54,
-          depth: 58,
-          ringRadius: 42,
-          count: 9,
-        });
-        onComplete();
+      onSettled: () => {
+        release();
+        opts.onSettled?.();
       },
     });
-
-    anchor = attachWordBodyAnchor(
-      this,
-      body,
+    const guide = attachWordBodyAnchor(this, body,
       () => ({ x: target.getAnchorX(), y: target.getAnchorY() }),
-      {
-        color: PALETTE_HEX.brass,
-        alpha: 0.18,
-        depth: 44,
-        sourceOffsetY: -54,
-        targetOffsetY: 24,
-      },
-    );
-    this.songbirdWordAnchors.push(anchor);
-    body.once(Phaser.GameObjects.Events.DESTROY, releaseAnchor);
+      { color: PALETTE_HEX.ember, alpha: .14, depth: 44, sourceOffsetY: -56, targetOffsetY: 24, ...cue });
+    const handle = { update: () => guide.update(), destroy: release };
+    anchors.push(handle);
+    body.once("destroy", release);
     return target;
   }
 
   private clearBossWordAnchors(): void {
-    for (const anchor of this.bossWordAnchors) anchor.destroy();
-    this.bossWordAnchors = [];
+    for (const anchor of this.bossWordAnchors.splice(0)) anchor.destroy();
   }
 
   private clearTutorialWordAnchors(): void {
-    for (const anchor of this.tutorialWordAnchors) anchor.destroy();
-    this.tutorialWordAnchors = [];
+    for (const anchor of this.tutorialWordAnchors.splice(0)) anchor.destroy();
   }
 
   private clearFornWordAnchors(): void {
-    for (const anchor of this.fornWordAnchors) anchor.destroy();
-    this.fornWordAnchors = [];
+    for (const anchor of this.fornWordAnchors.splice(0)) anchor.destroy();
   }
 
   private clearForkChoiceWordAnchors(): void {
-    for (const anchor of this.forkChoiceWordAnchors) anchor.destroy();
-    this.forkChoiceWordAnchors = [];
+    for (const anchor of this.forkChoiceWordAnchors.splice(0)) anchor.destroy();
   }
 
   private clearSongbirdWordAnchors(): void {
-    for (const anchor of this.songbirdWordAnchors) anchor.destroy();
-    this.songbirdWordAnchors = [];
+    for (const anchor of this.songbirdWordAnchors.splice(0)) anchor.destroy();
   }
 
   private clearActiveTargets(): void {
@@ -4578,7 +3847,6 @@ export class ClockworkForgeScene extends Phaser.Scene {
     this.clearForkChoiceWordAnchors();
     this.clearSongbirdWordAnchors();
     this.releaseCatwalkCueWordAnchor();
-    this.dismissRevisitMemoryCue(false);
     for (const t of this.activeTargets) {
       this.typingInput.unregister(t);
       t.destroy();
@@ -4586,52 +3854,21 @@ export class ClockworkForgeScene extends Phaser.Scene {
     this.activeTargets = [];
   }
 
-  private idleBob(c: Phaser.GameObjects.Container): void {
-    decorativeTween(this, this.tweens.add({
-      targets: c,
-      y: { from: c.y, to: c.y - 5 },
-      duration: 1100,
-      yoyo: true,
-      repeat: -1,
-      ease: "Sine.easeInOut",
-    }));
-  }
-
   // ─── Drawing ──────────────────────────────────────────────────────────────────
-
-  private drawForgeGlow(): void {
-    this.forgeGlowGraphics = this.add.graphics();
-    // Orange glow pools on the floor at forge openings
-    const glowColor = PALETTE_HEX.ember;
-    for (const gx of [380, 960, 1540]) {
-      this.forgeGlowGraphics.fillStyle(glowColor, 0.12);
-      this.forgeGlowGraphics.fillEllipse(gx, FLOOR_Y + 30, 320, 80);
-      this.forgeGlowGraphics.fillStyle(glowColor, 0.07);
-      this.forgeGlowGraphics.fillEllipse(gx, FLOOR_Y + 20, 480, 110);
-    }
-  }
 
   private drawCatwalk(): void {
     // A suspended iron walkway for Wren to stand on. Keep it tied to Wren's
     // actual foot line; a taller full-width plate reads like UI chrome over the
     // painting instead of a ledge inside the forge.
-    const g = this.add.graphics().setDepth(-4);
+    const g = this.catwalkDeck = this.add.graphics().setDepth(-4);
     const w = this.scale.width;
     const surfaceY = CATWALK_Y + 20;
-    // Support trusses descending toward the foundry floor (drawn first, so the
-    // deck sits in front of them and they read as holding it up).
-    g.fillStyle(0x17100d, 0.74);
+    // Short brackets return into the underside of the deck. Long vertical
+    // posts would end unsupported in front of the open heart below.
     for (const sx of [150, 470, 820, 1100, 1450, 1770]) {
-      g.fillRect(sx, surfaceY + 14, 9, 132);
-      g.fillRect(sx + 30, surfaceY + 14, 9, 132);
-      // a cross-brace
-      g.lineStyle(2, 0x17100d, 0.74);
-      g.beginPath();
-      g.moveTo(sx + 4, surfaceY + 24);
-      g.lineTo(sx + 34, surfaceY + 124);
-      g.moveTo(sx + 34, surfaceY + 24);
-      g.lineTo(sx + 4, surfaceY + 124);
-      g.strokePath();
+      g.fillStyle(0x17100d, .94).fillTriangle(sx-30, surfaceY+9, sx+30, surfaceY+9, sx, surfaceY+34);
+      g.lineStyle(2,0x795538,.53).lineBetween(sx-25,surfaceY+11,sx,surfaceY+31);
+      g.fillStyle(0xb78642,.64).fillCircle(sx,surfaceY+19,3);
     }
     // Deck — slim top rail, shallow front face, and a soft under-shadow. The
     // foot line is the readable surface; the rest stays transparent enough for
@@ -4673,7 +3910,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
     // Foreground lip: the deck body is intentionally behind Wren and the cue
     // props, but a thin front edge in front of them keeps feet/obstacles visually
     // tucked into the walkway instead of pasted over a flat stripe.
-    const lip = this.add.graphics().setDepth(4);
+    const lip = this.catwalkLip = this.add.graphics().setDepth(4);
     lip.fillStyle(0x0d0907, 0.5);
     lip.fillRect(0, surfaceY + 6, w, 5);
     lip.lineStyle(2, 0x725238, 0.32);
@@ -4757,9 +3994,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
     return sprite;
   }
 
-  /** Add the painted Command-Golem boss sprite (scaled to the procedural boss
-   *  height; the container scales it up on screen). Returns it so phase 2
-   *  can flash it "commanded". */
+  /** The Command-Golem's scale is set on the parent, including its contact shadow. */
   private drawCommandGolemInto(
     c: Phaser.GameObjects.Container,
     _isBoss: boolean,

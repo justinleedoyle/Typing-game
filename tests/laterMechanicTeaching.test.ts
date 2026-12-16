@@ -265,19 +265,19 @@ await suite("Forge true-name passage: every authored phrase clears Wren's hood",
     const words = ["the forge breathes.", "the brass remembers.", "its makers are remembered."];
     const targets: Array<{ word: string; y: number; fontSize: number; onComplete(): void }> = [];
     Object.assign(s, {
+      scale: { width: 1920, height }, savedStageData: () => ({}), checkpoint: noop,
       wrenContainer: { y: 866 }, band: { setObjective: noop },
       makeWord: (opts: unknown) => opts,
       registerActiveTarget: (target: typeof targets[number]) => targets.push(target),
     });
-    // Exercise each authored target through the actual placement branch. An
-    // inert seal avoids effects/anchors while keeping the real target logic.
+    // Use the real naming step, above the heart painted in the wall.
     for (const word of words) {
-      s.runPassageChain([word], [""], noop, "none", { x: 960, y: height - 318, scene: false });
+      s.runPassageChain([word], [""], noop, "none", "true-name");
       const target = targets.at(-1)!;
       assertEqual(target.word, word, "the exact authored name text is unchanged");
       assert(target.y + target.fontSize <= s.wrenContainer.y - 240 - 24,
         "the full target height leaves a visible gap above the hood rather than crossing the face");
-      assert(target.y > 400, "lifting the target still leaves the upper story card clear");
+      assert(target.y - target.fontSize >= 80 && target.y + target.fontSize <= 180, "after the intro clears, the word sits above both flywheels");
     }
   }
 });
@@ -512,7 +512,7 @@ await suite("Forge rewards: the collected keepsake is readable before the next c
 await suite("Accepted companions: joining Wren precedes the held response", () => {
   for (const entry of [
     { source: winter, method: "settleFoxByWren", field: "foxCompanion", offsetX: -124, offsetY: 0, scale: 1, grounded: true },
-    { source: forge, method: "perchSongbirdOnWren", field: "songbirdCompanion", offsetX: 52, offsetY: -148, scale: 1, grounded: false },
+    { source: forge, method: "perchSongbirdOnWren", field: "songbirdCompanion", offsetX: 35, offsetY: -144, scale: 1, grounded: false },
     { source: sky, method: "settleLanternMothOnWren", field: "lanternMothCompanion", offsetX: 49, offsetY: -58, scale: 36 / 104, grounded: false },
     { source: wood, method: "settleWispCatByWren", field: "wispCatCompanion", offsetX: 136, offsetY: 0, scale: 1, grounded: true },
   ]) for (const [x, y, reduced] of [[960, 826, false], [1110, 720, false], [960, 826, true]] as const) {

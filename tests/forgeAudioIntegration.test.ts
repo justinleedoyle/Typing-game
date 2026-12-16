@@ -12,7 +12,7 @@ import { assert, assertEqual, suite } from "./_assert";
 // no duplicated passage, callback-selection or resource logic lives here.
 const source = ts.createSourceFile("ClockworkForgeScene.ts", readFileSync(new URL("../src/scenes/ClockworkForgeScene.ts", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true);
 const owner = source.statements.find(ts.isClassDeclaration)!;
-const names = ["checkpoint", "savedStageData", "hasSavedPassage", "commitFork", "startCatwalkBeats", "showCatwalkAnswer", "startFornBranch", "startCabalBranch", "runPassageChain", "startFork2PeacefulBranch", "showPeacefulOrderAnswer", "startRevisit"];
+const names = ["checkpoint", "settleStep", "savedStageData", "hasSavedPassage", "commitFork", "startCatwalkBeats", "showCatwalkAnswer", "startFornBranch", "startCabalBranch", "runPassageChain", "startFork2PeacefulBranch", "showPeacefulOrderAnswer", "startRevisit"];
 const constants = source.statements.filter(ts.isVariableStatement).map(statement => statement.getText(source)).join("\n");
 const code = ts.transpileModule(`${constants}\nclass Forge { ${names.map(name => owner.members.find(member => member.name?.getText(source) === name)!.getText(source)).join("\n")} }`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
 const noop = () => {};
@@ -47,7 +47,7 @@ function fixture(saved?: SaveState["checkpoint"], first: "forn" | "cabal" | null
     attachCatwalkCueWordAnchor: noop, clearPeacefulGuards: noop,
     dismissForgeChoiceCue: noop, hideApprenticeSprite: noop, hideFornSprite: noop, approachForgeWork: noop,
     dismissBellowsWorkstation: noop, showApprenticeSprite: noop, pulseForgeChoiceCue: noop,
-    showPeacefulGuards: noop, standDownCue: {}, apprenticeCue: {},
+    showPeacefulGuards: noop, orderGuards: noop, standDownCue: {}, apprenticeCue: {},
     forgePassageWordPosition: () => ({ x: 600, y: 500 }), forgeChoiceWordPosition: () => ({ x: 600, y: 500 }),
     makeWord: (options: any) => options, makeForgeChoiceWord: (_body: any, options: any) => options, makeFornWord: (options: any) => options,
     registerActiveTarget(...values: any[]) { scene.activeTargets = values; targets.push(...values); },
@@ -119,7 +119,7 @@ await suite("Forge audio integration: normal and spell stand-down dispatch one s
     assertEqual([f.cues, f.moods.at(-1)], [[], "forge-rest-slow"], "the displayed command has not yet stopped the machinery");
     f.complete(f.active()[0], spell);
     assertEqual([f.cues, f.moods.at(-1)], [["forge-lock"], "forge-still-slow"], "the actual TextWordTarget dispatcher chooses one normal-or-spell callback and only completed command stills machinery");
-    assertEqual(f.events.filter(event => event === "flash").length, spell ? 1 : 0, "the original spell-only flash survives without duplicating a material sound");
+    assertEqual(f.events.filter(event => event === "flash").length, 0, "the illuminated lock answers both keyboard paths without a screen flash");
     const restored = fixture(structuredClone(f.store.get().checkpoint), "cabal", "peaceful"); restored.scene.showPeacefulOrderAnswer(spell);
     assertEqual([restored.cues, restored.moods.at(-1), restored.gate() !== null], [[], "forge-still-slow", true], "restoring the obeyed order is silent and retains both the saved lowered furnace and still machinery");
     restored.continue(); assertEqual(restored.events.at(-1), "reward2:peaceful", "silent restoration still leads to the original Master Key destination");

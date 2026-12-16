@@ -14,10 +14,10 @@ function actualClass(file: string, name: string, methods: string[], constantName
   const code = ts.transpileModule(`${constants}\nclass ${name} { ${methods.map(method =>
     owner.members.find(member => member.name?.getText(source) === method)!.getText(source)).join("\n")} } return ${name};`,
   { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
-  return new Function("resolveRealmFork", "playPortalArrivalWake", "addIdleBreath", "PALETTE_HEX", code)(
-    resolveRealmFork, noop, noop, { ember: 0, moss: 0 });
+  return new Function("resolveRealmFork", "playPortalArrivalWake", "addIdleBreath", "PALETTE_HEX", "Keeper", code)(
+    resolveRealmFork, noop, noop, { ember: 0, moss: 0 }, class { respond() {} });
 }
-const Forge = actualClass("ClockworkForgeScene", "Forge", ["startRevisit", "restoreForgeRevisitAftermath", "restoreForgeStage", "revisitMemoryCuePosition", "revisitMemoryWordPosition"],
+const Forge = actualClass("ClockworkForgeScene", "Forge", ["startRevisit", "restoreForgeRevisitAftermath", "restoreForgeStage", "revisitMemoryWordPosition"],
   ["FLOOR_Y", "GOLEM_SPRITE_HEIGHT", "FOUNDRY_GROUND_Y", "FORGE_BELLOWS", "CATWALK_Y", "CATWALK_SURFACE_Y"]);
 const Wood = actualClass("HauntedWoodScene", "Wood", ["startRevisit", "restoreWoodRevisitAftermath"], ["WOOD_OFFERING"]);
 

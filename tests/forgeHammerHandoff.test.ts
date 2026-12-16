@@ -10,7 +10,7 @@ import { forgePassageIndex } from "../src/game/forgeCheckpoint";
 const url = new URL("../src/scenes/ClockworkForgeScene.ts", import.meta.url);
 const source = ts.createSourceFile(url.pathname, readFileSync(url, "utf8"), ts.ScriptTarget.Latest, true);
 const owner = source.statements.find(ts.isClassDeclaration)!;
-const names = ["init", "startFornBranch", "startCabalBranch", "runPassageChain", "stageBellowsWork", "showFornEmptyHands", "showForgeKeepsake", "clearForgeKeepsake", "afterFork1", "startAct3"];
+const names = ["init", "startFornBranch", "startCabalBranch", "runPassageChain", "stageBellowsWork", "showFornEmptyHands", "layGolemHeart", "showForgeKeepsake", "clearForgeKeepsake", "afterFork1", "startAct3"];
 const constants = source.statements.filter(ts.isVariableStatement).flatMap(statement => statement.declarationList.declarations
   .filter(declaration => ["FORN_PASSAGES", "CABAL_PASSAGES", "FLOOR_Y", "GOLEM_SPRITE_HEIGHT", "FOUNDRY_GROUND_Y"].includes(declaration.name.getText(source)))
   .map(declaration => `const ${declaration.getText(source)};`)).join("\n");
@@ -80,10 +80,10 @@ function fixture(reduced = false) {
       return { context: { drawImage(...args: any[]) { entry.draws.push(args); } }, refresh() { entry.refreshed = true; } };
     },
   };
-  const Forge = new Function("setWrenPose", "attachWrenHeldProp", "reducedMotion", "satchelIconFor", "applySceneActorLighting", "playWrenAction", "playWrenFocus", "playBodyImpact", "playActorAttention", "PALETTE_HEX", "resolveRealmFork", "resolveCompanionDecision", "forgePassageIndex", code + "; return Forge;")(
+  const Forge = new Function("setWrenPose", "attachWrenHeldProp", "reducedMotion", "satchelIconFor", "applySceneActorLighting", "playWrenAction", "playWrenFocus", "playBodyImpact", "playActorAttention", "PALETTE_HEX", "resolveRealmFork", "resolveCompanionDecision", "forgePassageIndex", "lightMaker", code + "; return Forge;")(
     (actor: any, pose: string, left: boolean) => Object.assign(actor, { pose, left }),
     attachWrenHeldPropFixture, () => reduced, (id: string) => ({ key: `almanac-icon-${id}` }), (_scene: unknown, image: any) => { image.lit = true; },
-    noop, noop, noop, noop, { ember: 0xcd7445 }, () => null, () => null, forgePassageIndex,
+    noop, noop, noop, noop, { ember: 0xcd7445 }, () => null, () => null, forgePassageIndex, () => noop,
   );
   const scene = new Forge();
   const makeWord = (options: any) => { word = options; targets.push(options); return options; };
@@ -228,15 +228,35 @@ await suite("Forge Hammer: fast Continue stays immediate and lifecycle cleanup c
   }
 });
 
-await suite("Forge Hammer: other passages and relic replacements retain their original presentation", () => {
+await suite("Forge handoffs: the apprentice gives the wrench and the second choice replaces it", () => {
   const f = fixture(true);
   f.scene.startCabalBranch(); f.continue();
   for (let index = 0; index < 3; index++) { f.word().onComplete(); f.continue(); }
-  assertEqual(f.images, [], "the Hammer repair cannot introduce a gift into the apprentices' passages");
+  assertEqual(f.images.map(image => image.texture.key), ["almanac-icon-sabotage-wrench"], "the third phrase puts the apprentices’ wrench in Wren’s hands");
   assertEqual(f.word().word, "the forge chokes and slows", "the unmodified opposite branch reaches its original fourth phrase");
-  f.scene.showForgeKeepsake("bellows-hammer", 300);
   const first = f.images[0];
   f.scene.showForgeKeepsake("master-key", 960);
   assert(!first.scene, "a later different relic safely replaces the attached former hand prop");
   assertEqual(f.scene.keepsakeSprite.texture.key, "almanac-icon-master-key", "the second fork can still show its own original keepsake");
+});
+
+await suite("Forge handoff: the same fallen Heart waits on the floor and then rests in Wren’s hand", () => {
+  for (const reduced of [true, false]) {
+    const f = fixture(reduced);
+    f.scene.layGolemHeart(1318);
+    f.scene.layGolemHeart(1472);
+    assertEqual(f.images.length, 1, "a repeated response cannot spawn a second Heart");
+    const heart = f.images[0]!;
+    assertEqual([heart.x, heart.y, f.save.satchel.length], [1318, 844, 0],
+      "the dropped Heart waits where the last guard fell without granting anything");
+    f.scene.showForgeKeepsake("golem-heart", heart.x);
+    if (!reduced) f.finishTween(f.tweens.find(t => t.targets === heart));
+    assert(f.scene.keepsakeSprite === heart && heart.parent === f.scene.wrenContainer &&
+      !f.scene.fallenHeart && f.images.length === 1, "the actual floor prop becomes the hand prop");
+    f.scene.clearForgeKeepsake();
+    assert(!heart.scene, "the pickup leaves when the next scene starts");
+    f.scene.layGolemHeart(340);
+    f.scene.clearForgeKeepsake();
+    assert(!f.images.at(-1)!.scene, "interrupting the reading also clears the unclaimed prop");
+  }
 });

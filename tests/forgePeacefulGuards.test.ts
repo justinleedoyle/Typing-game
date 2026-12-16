@@ -5,10 +5,10 @@ import { assert, assertEqual, suite } from "./_assert";
 const url = new URL("../src/scenes/ClockworkForgeScene.ts", import.meta.url);
 const source = ts.createSourceFile(url.pathname, readFileSync(url, "utf8"), ts.ScriptTarget.Latest, true);
 const sceneClass = source.statements.find(ts.isClassDeclaration)!;
-const methods = ["showPeacefulGuards", "clearPeacefulGuards", "drawGolemInto", "startFork2PeacefulBranch", "showPeacefulOrderAnswer", "afterFork2", "staticGolemWordPosition", "gregorTutorialMove", "gregorTutorialCommand", "showTutorialMoveAnswer", "showTutorialCommandAnswer", "catwalkCueX", "catwalkWrenX", "dismissBellowsWorkstation", "clearForgeKeepsake"];
+const methods = ["showPeacefulGuards", "clearPeacefulGuards", "drawGolemInto", "startFork2PeacefulBranch", "orderGuards", "showPeacefulOrderAnswer", "afterFork2", "staticGolemWordPosition", "gregorTutorialMove", "gregorTutorialCommand", "showTutorialMoveAnswer", "showTutorialCommandAnswer", "catwalkCueX", "catwalkWrenX", "dismissBellowsWorkstation", "clearForgeKeepsake"];
 const constants = source.statements.filter(ts.isVariableStatement).flatMap(statement =>
   statement.declarationList.declarations.filter(declaration =>
-    ["CATWALK_Y", "FLOOR_Y", "GOLEM_SPRITE_HEIGHT", "FOUNDRY_GROUND_Y", "CATWALK_SURFACE_Y", "TUTORIAL_GOLEM_GROUND_Y", "TUTORIAL_GOLEM_Y"].includes(declaration.name.getText(source)))
+    ["CATWALK_Y", "FLOOR_Y", "FLOOR_SLOTS", "GOLEM_SPRITE_HEIGHT", "FOUNDRY_GROUND_Y", "CATWALK_SURFACE_Y", "TUTORIAL_GOLEM_GROUND_Y", "TUTORIAL_GOLEM_Y"].includes(declaration.name.getText(source)))
     .map(declaration => `const ${declaration.getText(source)};`)).join("\n");
 const create = sceneClass.members.find(member => member.name?.getText(source) === "create")!;
 let shutdown: ts.ArrowFunction | undefined;
@@ -36,13 +36,14 @@ function fixture(reduced = false) {
   let flashes = 0;
   let companions = 0;
   const save = { satchel: [] as string[], realms: {} as Record<string, { cleared: boolean; choices: Record<string, string> }> };
-  const Forge = new Function("addLocalGroundShadow", "applySceneActorLighting", "reducedFlashes", "reducedMotion", "PALETTE_HEX", "Phaser", compiled + "; return Forge;")(
+  const Forge = new Function("addLocalGroundShadow", "applySceneActorLighting", "reducedFlashes", "reducedMotion", "PALETTE_HEX", "Phaser", "Keeper", compiled + "; return Forge;")(
     () => ({}), (_scene: unknown, image: any) => { image.lit = true; }, () => reduced, () => reduced, { brass: 0xbc9f5b },
     { Math: { Clamp: (value: number, min: number, max: number) => Math.min(max, Math.max(min, value)) } },
+    class { respond() {} },
   );
   const scene = new Forge();
   Object.assign(scene, {
-    peacefulGuards: [],
+    peacefulGuards: [], wrenContainer: { x: 860 }, settleStep() {},
     add: {
       container(x: number, y: number) {
         const body = { x, y, depth: 0, children: [] as any[], alive: true,
@@ -109,7 +110,7 @@ await suite("Forge peaceful order: guards remain through the actual held respons
       f.target()[completion]();
       assert(f.bodies.every(body => body.alive), "the held stilling acknowledgment keeps its subjects visible");
       assertEqual(f.save.satchel, [], "the original Continue gate still precedes the reward");
-      assertEqual(f.flashes(), completion === "onSpellComplete" && !reduced ? 1 : 0, "flash preference and original command effect remain intact");
+      assertEqual(f.flashes(), 0, "both key paths keep the response on the guards and the lock");
       f.continue();
       assertEqual(f.save.satchel, ["master-key"], "Continue earns exactly the original Master Key");
       assertEqual(f.save.realms["clockwork-forge"].choices.fork2, "peaceful", "the durable branch choice is preserved");
@@ -136,7 +137,7 @@ await suite("Forge peaceful guards: actual scene shutdown clears actors before a
 await suite("Forge Gregor lesson: both native static commands stay outside Wren's hood", () => {
   const f = fixture();
   const targets: any[] = [];
-  const golem = { container: { x: 1340, y: 368 } };
+  const golem = { container: { x: 1340, y: 368 }, keeper: { respond() {} } };
   Object.assign(f.scene, {
     scale: { width: 1920, height: 1080 },
     spawnStaticGolem(x: number, y: number, _boss: boolean, ground: number) {
@@ -160,7 +161,7 @@ await suite("Forge Gregor lesson: both native static commands stay outside Wren'
   });
   // Physical Caps Lock yields capitals with shiftKey=false. It takes the
   // ordinary completion path, not a spell-specific one.
-  targets[1].onComplete();
+  targets[1].onSettled(); targets[1].onComplete();
   assertEqual([answers, targets.length], [1, 2], "capitalized TURN always advances rather than replaying the same lesson");
   assertEqual(lore.realms["clockwork-forge"].choices["almanacLore-golem-keepers-code"], "learned", "both keyboards earn the same lore");
   const wrenX = f.scene.catwalkWrenX(2);
@@ -173,7 +174,7 @@ await suite("Forge Gregor lesson: both native static commands stay outside Wren'
   }
 });
 
-const workstationMethods = ["forgeWorkstationTexture", "drawForgeWorkstation", "drawApprenticeCue", "drawStandDownCue", "drawFightCue", "showFork1ChoiceCues", "showFork2ChoiceCues", "getForgeChoiceCue", "setForgeChoiceCue", "dismissForgeChoiceCue", "dismissBellowsWorkstation", "pulseForgeChoiceCue", "startFornBranch", "startCabalBranch", "afterFork1"];
+const workstationMethods = ["forgeWorkstationTexture", "drawForgeWorkstation", "drawApprenticeCue", "drawStandDownCue", "showFork1ChoiceCues", "showFork2ChoiceCues", "dismissForgeChoiceCue", "dismissBellowsWorkstation", "startFornBranch", "startCabalBranch", "afterFork1"];
 const workstationConstants = source.statements.filter(ts.isVariableStatement).flatMap(statement =>
   statement.declarationList.declarations.filter(declaration =>
     ["FLOOR_Y", "GOLEM_SPRITE_HEIGHT", "FOUNDRY_GROUND_Y", "FORGE_BELLOWS", "FORN_PASSAGES", "CABAL_PASSAGES"].includes(declaration.name.getText(source)))
@@ -259,7 +260,7 @@ await suite("Forge painted machinery: alpha padding never moves the metal base o
     f.scene.showFork2ChoiceCues();
     const painted = f.bodies.filter(body => body.list.length);
     assertEqual(painted.length, 3, "each real workstation has one painted subject");
-    assertEqual(f.bodies.filter(body => !body.list.length).length, 1, "the fight word retains an owner without an invented weapon emblem");
+    assertEqual(f.bodies.filter(body => !body.list.length).length, 0, "the guard choice no longer creates an empty word owner");
     for (const body of painted) {
       const prop = body.list[0];
       assertEqual(body.y + prop.y, 866, "the trimmed metal base shares Wren's exact ground");
@@ -270,16 +271,15 @@ await suite("Forge painted machinery: alpha padding never moves the metal base o
     assertEqual(f.textures.get("forge-valve-workstation-floor-trimmed").height, 8, "transparent padding and negligible haze are cropped from the floor footprint");
     assertEqual(f.copies[0].slice(1), [3, 2, 5, 8, 0, 0, 5, 8], "the actual renderer copies only the visible footprint, preserving aspect ratio");
     f.scene.showFork1ChoiceCues(); f.scene.showFork2ChoiceCues();
-    assertEqual(f.bodies.length, 4, "re-entering the current choice does not duplicate machinery");
+    assertEqual(f.bodies.length, 3, "re-entering the current choice does not duplicate machinery");
     assertEqual(f.scans(), 3, "trimmed texture scans are cached once per asset");
     for (const tween of f.tweens) {
       assert(!("x" in tween) && !("y" in tween) && !("scale" in tween) && !("scaleX" in tween), "entrances fade without moving or breathing the fixed base");
     }
     assertEqual(f.tweens.length, reduced ? 0 : 3, "reduced motion presents the settled machine immediately");
     const valve = f.scene.apprenticeCue;
-    f.scene.pulseForgeChoiceCue(valve);
     assertEqual([valve.x, valve.y, valve.scaleX, valve.scaleY], [1280, 784, 1, 1], "typing feedback leaves the old source anchor and floor fixed");
-    assertEqual(f.impacts.length, 1, "the familiar typing feedback remains available");
+    assertEqual(f.impacts.length, 0, "standing machinery is silent");
   }
 });
 

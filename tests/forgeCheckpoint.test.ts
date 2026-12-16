@@ -16,12 +16,12 @@ import { OFFENSIVE_ONE_SHOTS, isSingleTargetOneShot, pickHardestEnemy } from "..
 const url = new URL("../src/scenes/ClockworkForgeScene.ts", import.meta.url);
 const source = ts.createSourceFile(url.pathname, readFileSync(url, "utf8"), ts.ScriptTarget.Latest, true);
 const owner = source.statements.find(ts.isClassDeclaration)!;
-const names = ["init", "checkpoint", "savedStageData", "hasSavedPassage", "restoreForgeStage", "resumeForge",
+const names = ["init", "checkpoint", "settleStep", "savedStageData", "hasSavedPassage", "restoreForgeStage", "resumeForge",
   "startAct1Arrival", "startCatwalkBeats", "showCatwalkAnswer", "startGregorConversation", "gregorStep2",
   "gregorTutorialMove", "showTutorialMoveAnswer", "gregorTutorialCommand", "showTutorialCommandAnswer",
   "startTutorialGolemFight", "beginTutorialGolemFight", "startAct2", "startWave1", "startFornEncounter", "startWave2",
-  "storyChoice", "settleForgeFork", "onKeyDown", "startFork1", "startFornBranch", "startCabalBranch", "afterFork1", "startAct3", "startBossPhase1", "startBossPhase2",
-  "startBossPhase3", "bossDefeated", "startFork2", "startFork2PeacefulBranch", "showPeacefulOrderAnswer",
+  "storyChoice", "settleForgeFork", "onKeyDown", "startFork1", "startFornBranch", "startCabalBranch", "stageValveWork", "afterFork1", "startAct3", "startBossPhase1", "startBossPhase2",
+  "startBossPhase3", "bossWord", "bossDefeated", "startFork2", "startFork2PeacefulBranch", "orderGuards", "showPeacefulOrderAnswer",
   "startFork2FightBranch", "showFightAnswer", "afterFork2", "startCompanionGate", "settleSongbird", "answerSongbird", "showSongbirdAnswer",
   "perchSongbirdOnWren", "startTrueNamePassage", "deliverTrueNamePassage", "startEnding", "commitFork",
   "runPassageChain", "showFornEmptyHands", "beginCombatWave", "applyOneShot", "catwalkCueX", "catwalkEntranceWrenX", "catwalkWrenX", "catwalkWordPosition"];
@@ -36,13 +36,15 @@ const body = (x = 0, y = 0) => ({ x, y, scene: true, alpha: 1, texture: { key: "
   setAlpha(value: number) { this.alpha = value; return this; }, setScale() { return this; },
   once: noop, destroy() { this.scene = false; }, getAt: () => ({ setVisible: noop }),
 });
+let trills = 0;
 const bindings = {
-  spellLetter, isPuristToggleKey: () => false, playClack: noop,
+  lightMaker: () => noop,
+  PRESENTATION_CHANGED: "chapter-presentation-changed", spellLetter, isPuristToggleKey: () => false, playClack: noop,
   checkpointIndex, forgePassageIndex, forgeStep, rememberCompanionDecision, rememberRealmFork, resolveCompanionDecision, resolveRealmFork, OFFENSIVE_ONE_SHOTS,
   reducedMotion: () => true, reducedFlashes: () => true,
   Phaser: { GameObjects: { Events: { DESTROY: "destroy" } }, Math: { Clamp: (n: number, a: number, b: number) => Math.max(a, Math.min(b, n)) } },
   PALETTE_HEX: { ember: 1, brass: 2 }, playPortalArrivalWake: noop, playWrenFocus: noop, setWrenPose: (sprite: any, pose: string) => { sprite.pose = pose; }, playWrenAction: noop,
-  playBodyImpact: noop, playActorAttention: noop, playBodyTypePulse: noop, playClaimLine: noop, playChime: noop, addIdleBreath: noop,
+  playBodyImpact: noop, playActorAttention: noop, playBodyTypePulse: noop, playClaimLine: noop, playChime: noop, playBrassTrill: () => trills++, addIdleBreath: noop,
   playWaveSting: noop, playQuietLordIntrusion: noop, flashQuietLordFragment: noop,
   stageTrueNameSeal: () => body(960, 762), dismissTrueNameSeal: noop,
   attachWordBodyAnchor: () => ({ destroy: noop }),
@@ -54,7 +56,7 @@ const wordUrl = new URL("../src/game/wordTarget.ts", import.meta.url);
 const wordSource = ts.createSourceFile(wordUrl.pathname, readFileSync(wordUrl, "utf8"), ts.ScriptTarget.Latest, true);
 const wordOwner = wordSource.statements.find(node => ts.isClassDeclaration(node) && node.name?.text === "TextWordTarget") as ts.ClassDeclaration;
 const wordCode = ts.transpileModule(`class NativeWord {
-  ${["remaining", "rawRemaining", "caseSensitive", "isComplete", "moveCursor", "advance", "onComplete"].map(name =>
+  ${["remaining", "rawRemaining", "caseSensitive", "isComplete", "moveCursor", "advance", "reverse", "onComplete"].map(name =>
     wordOwner.members.find(member => member.name?.getText(wordSource) === name)!.getText(wordSource)).join("\n")}
 }`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
 const NativeWord = new Function("playWordCompleteBurst", "PALETTE_HEX", `${wordCode}; return NativeWord;`)(noop, { brass: 1 });
@@ -89,7 +91,7 @@ function fixture(initial = fresh(), revisit = false, backend?: SaveBackend) {
   const frames = new Map([["forn", { width: 509, height: 640 }], ["forn-empty-hands", { width: 1118, height: 1407 }]]);
   const makeWord = (options: any) => { word = options; words.push(options); return options; };
   Object.assign(scene, {
-    clearForgeKeepsake: noop, scale: { width: 1920, height: 1080 },
+    events: { on: noop, off: noop }, clearForgeKeepsake: noop, scale: { width: 1920, height: 1080 },
     textures: { exists: (key: string) => frames.has(key), get: (key: string) => ({ getSourceImage: () => frames.get(key) }),
       createCanvas(key: string, width: number, height: number) { frames.set(key, { width, height }); return { context: { drawImage: noop }, refresh: noop }; } },
     wrenContainer: body(522, 460), wrenSprite: body(),
@@ -111,7 +113,7 @@ function fixture(initial = fresh(), revisit = false, backend?: SaveBackend) {
     forgePassageWordPosition: () => ({ x: 600, y: 440 }), forgeForkWordPosition: () => ({ x: 600, y: 440 }),
     forgeChoiceWordPosition: () => ({ x: 600, y: 440 }), staticGolemWordPosition: () => ({ x: 1530, y: 300 }),
     time: { delayedCall: (_delay: number, next: () => void) => timers.push(next) },
-    spawnStaticGolem: (x: number, y: number) => { props.push("tutorial-golem"); return { container: body(x, y), sprite: body() }; },
+    spawnStaticGolem: (x: number, y: number) => { props.push("tutorial-golem"); return { container: body(x, y), sprite: body(), keeper: { respond: noop } }; },
     spawnAdvancingGolem: (x: number, y: number, command: string) => ({ container: body(x, y), command }),
     watchForWaveClear: (next: () => void) => { clearWave = next; },
     showGregorSprite() { this.gregorSprite = body(); props.push("gregor"); }, hideGregorSprite: noop,
@@ -119,9 +121,9 @@ function fixture(initial = fresh(), revisit = false, backend?: SaveBackend) {
     showFork1ChoiceCues() { this.apprenticeCue = body(); props.push("bellows", "valve"); },
     showApprenticeSprite: noop, hideApprenticeSprite: noop,
     showFork2ChoiceCues() { this.standDownCue = body(); this.fightCue = body(); props.push("console", "fight-cue"); },
-    showPeacefulGuards: () => props.push("peaceful-guards"), clearPeacefulGuards: noop,
+    peacefulGuards: [], showPeacefulGuards: () => props.push("peaceful-guards"), clearPeacefulGuards: noop,
     spawnBossVisual() { this.bossContainer = body(1160, 686); this.bossSprite = body(); props.push("boss"); },
-    flashGolemCommanded: () => props.push("commanded"),
+    layGolemHeart: (x: number) => { scene.fallenHeart = body(x, 844); },
     showForgeKeepsake: (id: string, _fromX: number, restored = false) => gifts.push({ id, restored }),
     showSongbirdCompanion() { this.songbirdCompanion = body(1280, 470); props.push("songbird"); },
     pulseSongbirdCompanion: noop, dismissSongbirdCompanion: noop,
@@ -136,6 +138,7 @@ function fixture(initial = fresh(), revisit = false, backend?: SaveBackend) {
     quietLordIntrusionAnchor: () => ({ x: 0, y: 0 }),
   });
   scene.init({ store, revisit });
+  scene.commandGolem = { show: (v: number) => props.push("command:" + v) };
   if (scene.resumeCheckpoint) stats.restoreCheckpoint(scene.resumeCheckpoint.data);
   scene.typingInput = { getStats: () => stats, unregister: noop };
   scene.combat = resolveCombatLoadout(revisit ? [] : scene.combatSatchel, "clockwork-forge");
@@ -189,6 +192,8 @@ await suite("Forge checkpoints: native repair phrases and held Hammer acknowledg
     assertEqual(!!f.gate(), reading, "a completed phrase resumes its existing response; an unfinished phrase restarts directly");
     assertEqual(f.gifts.filter(gift => gift.id === "bellows-hammer").length, branch === "forn" && (index > 2 || (index === 2 && reading)) ? 1 : 0,
       "only progress at or after the real gift phrase restores the Hammer");
+    assertEqual(f.gifts.filter(gift => gift.id === "sabotage-wrench").length, branch === "cabal" && (index > 2 || (index === 2 && reading)) ? 1 : 0,
+      "only the apprentices’ handoff and later phrases restore their wrench");
     if (branch === "forn") assertEqual(f.scene.fornSprite.texture.key, index > 2 || (index === 2 && reading) ? "forn-empty-hands-frame" : "forn",
       "only the actual gift and later repair checkpoints restore empty-handed Forn");
     assert(f.gifts.every(gift => gift.restored), "restoration settles the hand prop without replaying its transfer");
@@ -222,15 +227,22 @@ await suite("Forge checkpoints: boss word boundaries preserve capitals and both 
       f.scene.resumeForge();
       const word = f.untilWord();
       assertEqual(word.word, words[index], "the saved boss phrase is reconstructed exactly");
+      assert(word.y >= 276 && word.y + 48 < 398, "the command sits above the painted pressure gauge and below the caption");
       assertEqual(word.caseSensitive ?? false, step !== "boss1", "capital and mixed-case gates still require Shift");
       assert(f.props.includes("boss"), "each resumed phase reconstructs its boss body before its word");
-      if (step !== "boss1") assert(f.props.includes("commanded"), "later phases restore the commanded boss appearance");
+      const count = (step === "boss1" ? 0 : step === "boss2" ? 3 : 6) + index;
+      assert(f.props.includes("command:" + count), "the right crown, gears and lanterns resume with the boss");
+      word.onProgress(1, word.word.length);
+      assertEqual(f.props.at(-1), "command:" + (count + 1 / word.word.length), "the first key moves the correct mechanism");
+      word.onProgress(0, word.word.length);
+      assertEqual(f.props.at(-1), "command:" + count, "correction preserves all earlier words");
       if (step === "boss3") {
         assert(objective.includes("Command " + (index + 1) + " of 2") && objective.includes("stand in lowercase, a space, then DOWN in capitals"),
           "a restored command gives the exact remaining count and capitalization");
-        word.onSettled();
-        assertEqual([objective, f.captions.at(-1)], ["", ""], "typing stops being requested during the banner exit");
       }
+      word.onSettled();
+      if (step === "boss3") assertEqual([objective, f.captions.at(-1)], ["", ""], "typing stops being requested during the banner exit");
+      const accepted = structuredClone(f.store.get().checkpoint);
       word.onComplete();
       if (step === "boss3" && index === 0) {
         assert(!objective && !f.captions.at(-1)?.includes("Once more"), "an echo cannot request a word before it is playable");
@@ -242,6 +254,7 @@ await suite("Forge checkpoints: boss word boundaries preserve capitals and both 
         assert(f.scene.band.interlude, "the last word in a phase hands the painting to the golem before its next command");
       }
       const cp = f.store.get().checkpoint!;
+      assertEqual(accepted, cp, "the accepted last key already persisted the next boundary during the exit");
       assertEqual(cp.step, index + 1 < words.length ? step : step === "boss1" ? "boss2" : step === "boss2" ? "boss3" : "boss-defeated", "word completion saves the next boundary before its timer");
       if (index + 1 < words.length) assertEqual(cp.data.index, index + 1, "the completed boss word will not be reoffered");
       const resumed = await f.reload(); resumed.scene.resumeForge();
@@ -255,9 +268,9 @@ await suite("Forge checkpoints: the earned Hammer handoff restores empty-handed 
   const f = fixture(); f.scene.startFork1();
   f.choose("help smith forn");
   f.continue();
-  for (let index = 0; index < 2; index++) { f.word().onComplete(); f.continue(); }
+  for (let index = 0; index < 2; index++) { f.word().onSettled(); f.word().onComplete(); f.continue(); }
   assertEqual([f.word().word, f.scene.fornSprite.texture.key], ["forn gives you his hammer", "forn"], "the original chosen route keeps the Hammer with Forn until the gift is complete");
-  f.word().onComplete();
+  f.word().onSettled(); f.word().onComplete();
   assertEqual(f.scene.fornSprite.texture.key, "forn-empty-hands-frame", "the completed native gift phrase empties the smith's painted glove");
   assertEqual(f.store.get().satchel, [], "the visible gift still precedes the original saved reward");
   const held = await f.reload(); held.scene.resumeForge();
@@ -268,7 +281,7 @@ await suite("Forge checkpoints: the earned Hammer handoff restores empty-handed 
   const pending = await held.reload(); pending.scene.resumeForge();
   assertEqual(pending.captions.at(-1), "The old smith presses the hammer into your hands without a word.", "the earned pending final-phrase checkpoint restores its prior handoff context");
   assert(pending.word()?.word === "the forge breathes again" && !pending.gate(), "restoring narrative context leaves the same target live without adding another reading gate");
-  held.word().onComplete();
+  held.word().onSettled(); held.word().onComplete();
   const fourth = await held.reload(); fourth.scene.resumeForge();
   assert(fourth.gate() && fourth.scene.fornSprite.texture.key === "forn-empty-hands-frame", "the earned fourth response retains the received-item pose too");
   fourth.continue();
@@ -338,8 +351,10 @@ await suite("Forge choices: one final keystroke wins through the visual exit and
     assertEqual([exits.length, input.getStats().getCombo()], [1, label.length], "no second completion or false typo");
     await new Promise(resolve => setTimeout(resolve, 0));
     assertEqual(f.persisted()?.checkpoint, cp, "the device gets the checkpoint without a flush or the visual exit");
+    trills = 0;
     const resumed = fixture(structuredClone(f.persisted()!));
     resumed.scene.resumeForge();
+    assertEqual(trills, 0, "restoring a landing never replays the trill");
     assertEqual([resumed.store.get().checkpoint?.step, resumed.store.get().realms["clockwork-forge"]!.choices[fork]],
       [next, value], "reload restores only the selected branch");
     assertEqual(resumed.store.get().satchel, value === "accepted" ? ["brass-songbird"] : [],
@@ -351,6 +366,7 @@ await suite("Forge choices: one final keystroke wins through the visual exit and
         "no duplicate flight, stray typo or early Continue while the bird is landing");
       landings[0]!(); landings[0]!();
     }
+    assertEqual(trills, value === "accepted" ? 1 : 0, "the live landing answers once, even with repeated callbacks");
     loser.opts.onSettled(); loser.opts.onComplete();
     assert(!scene.pendingChoice, "the response releases typing and retired choices stay retired");
     assert(f.store.get().checkpoint === cp, "the visual exit never replaces the saved choice");
@@ -360,7 +376,7 @@ await suite("Forge choices: one final keystroke wins through the visual exit and
   }
 });
 
-await suite("Forge checkpoints: the real final character saves each held repair response before its320ms visual exit", async () => {
+await suite("Forge checkpoints: the real final character saves each held repair response before its 320ms visual exit", async () => {
   for (const branch of ["forn", "cabal"] as const) {
     const f = fixture(), input = new TypingInputController(f.store), nativeWords: any[] = [], exits: any[] = [];
     f.scene.typingInput = input;
@@ -491,6 +507,8 @@ await suite("Forge checkpoints: peaceful console response and true-name completi
   f.scene.fork1Choice = "forn"; f.scene.fork2Choice = "peaceful";
   f.scene.startFork2PeacefulBranch();
   assertEqual([f.word().word, f.word().caseSensitive], ["STAND DOWN", true], "the final peaceful order stays exact and capitalized");
+  f.word().onClaim({ spell: true, alt: false }); f.word().onSettled();
+  assertEqual(f.store.get().checkpoint!.step, "peaceful-answer", "the accepted order survives its exit");
   f.word().onSpellComplete();
   assertEqual(f.store.get().checkpoint!.step, "peaceful-answer", "the command acknowledgment is durable before its reward Continue");
   const resumed = await f.reload(); resumed.scene.resumeForge();
@@ -502,7 +520,7 @@ await suite("Forge checkpoints: peaceful console response and true-name completi
   const nameSave = fresh(); nameSave.checkpoint = { scene: "ClockworkForgeScene", step: "true-name", data: { index: 2, combatSatchel: "" } };
   const final = fixture(nameSave); final.scene.resumeForge();
   assertEqual(final.word().word, "its makers are remembered.", "the final true-name phrase resumes at its real index");
-  final.word().onComplete();
+  final.word().onSettled(); final.word().onComplete();
   const complete = await final.reload(); complete.scene.resumeForge();
   assertEqual(complete.store.get().checkpoint!.step, "ending", "the completed true-name boundary continues through its original final transition");
   complete.tick();
@@ -547,7 +565,7 @@ await suite("Forge checkpoints: songbird acceptance and refusal resume through t
     assert(resumed.gate() && !resumed.word(), "reload retains the acknowledgment or true-name introduction instead of reoffering the companion");
     if (accepted) {
       assertEqual([resumed.scene.songbirdCompanion.x, resumed.scene.songbirdCompanion.y],
-        [resumed.scene.wrenContainer.x + 52, resumed.scene.wrenContainer.y - 148], "the accepted companion is reconstructed on Wren's actual shoulder");
+        [resumed.scene.wrenContainer.x + 35, resumed.scene.wrenContainer.y - 144], "the accepted companion is reconstructed on Wren's actual shoulder");
       resumed.continue();
       assertEqual(resumed.store.get().checkpoint!.step, "true-name-intro", "the original companion Continue leads to the final passage introduction");
     } else assert(!resumed.props.includes("songbird"), "a declined companion does not reappear in the final passage");
@@ -566,3 +584,35 @@ await suite("Forge checkpoints: revisits and completed realms cannot replace ano
 });
 
 await Promise.all(stores.map(store => store.flush()));
+
+await suite("Forge corrections: the last Backspace reopens a story pair, preserving single targets", () => {
+  const save = fresh();
+  save.realms["clockwork-forge"]!.choices = { fork1: "forn", fork2: "peaceful" };
+  const f = fixture(save), scene = f.scene;
+  const input = scene.typingInput = new TypingInputController(f.store);
+  scene.reading = { handleKey: () => false };
+  const key = (letter: string) => scene.onKeyDown({ key: letter, preventDefault: noop });
+  const make = (options: any) => {
+    const target = nativeWord(options);
+    target.visibleWord = () => ({
+      typed: target.word.slice(0, target.cursor), remaining: target.remaining(), choice: options.choice,
+    });
+    return target;
+  };
+  scene.makeSongbirdWord = make;
+  scene.startCompanionGate();
+  const prefix = "leave it";
+  for (const letter of prefix) key(letter);
+  for (const _ of prefix.slice(1)) key("Backspace");
+  assert(input.hasClaim(), "one remaining letter keeps the selected story intact");
+  key("Backspace");
+  assertEqual([input.hasClaim(), input.visibleWords().length], [false, 2], "one erase per letter is enough to change paths");
+  key("w");
+  assertEqual(input.visibleWords()[0]?.remaining, "histle softly", "the other story can begin immediately");
+  assertEqual(f.store.get().satchel, [], "no companion is awarded during a preview");
+  scene.clearActiveTargets();
+  scene.registerActiveTarget(make({ word: "step" }));
+  key("s");
+  key("Backspace");
+  assert(input.hasClaim(), "a single object stays targeted through a correction");
+});

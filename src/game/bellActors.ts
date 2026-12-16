@@ -1,32 +1,10 @@
 import type Phaser from "phaser";
 import { reducedFlashes } from "./presentation";
-import { honey, part, pearl, trace, wash } from "./bellWater";
+import { onPainting, part, trace, wash } from "./paintingLight";
+import { honey, pearl } from "./bellWater";
 
 type Sprite = Phaser.GameObjects.Image;
 type Ink = Phaser.GameObjects.Graphics;
-
-/** Keep the drawing in texture pixels even when a painted character turns,
- * breathes, settles onto the floor or leaves. One layer per living actor. */
-function onPainting(scene: Phaser.Scene, actor: Sprite, name: string): Ink {
-  const ink = scene.add.graphics().setName(name);
-  const follow = () => {
-    const sx = actor.scaleX * (actor.flipX ? -1 : 1);
-    const sy = actor.scaleY;
-    const x = -actor.displayOriginX * sx, y = -actor.displayOriginY * sy;
-    const c = Math.cos(actor.rotation), s = Math.sin(actor.rotation);
-    ink.setPosition(actor.x + c * x - s * y, actor.y + s * x + c * y)
-      .setScale(sx, sy).setRotation(actor.rotation)
-      .setAlpha(actor.alpha * (reducedFlashes(scene) ? .56 : 1)).setVisible(actor.visible);
-    if (ink.depth !== actor.depth + .01) ink.setDepth(actor.depth + .01);
-  };
-  follow();
-  scene.events.on("postupdate", follow);
-  actor.once("destroy", () => {
-    scene.events.off("postupdate", follow);
-    ink.destroy();
-  });
-  return ink;
-}
 
 export function lightOlin(scene: Phaser.Scene, actor: Sprite) {
   const g = onPainting(scene, actor, "olin-medallion");

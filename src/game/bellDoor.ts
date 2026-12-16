@@ -1,6 +1,7 @@
 import type Phaser from "phaser";
 import { reducedFlashes } from "./presentation";
-import { honey, part, pearl, shoal, trace, wash } from "./bellWater";
+import { part, trace, wash } from "./paintingLight";
+import { honey, pearl, shoal } from "./bellWater";
 
 type Ink = Phaser.GameObjects.Graphics;
 

@@ -33,8 +33,8 @@ export function touchInstructions(text: string, reading = false, browsing = fals
   // Once the keyboard is visible, the normal typed shortcuts are enough.
   if (browsing) {
     text = text
-      .replace(/^Turn the page or type a realm name to jump to its chapter\./, "Use Next or tap Show keys to type a realm name.")
-      .replace(/^Type a realm name, then a title\./, "Tap Show keys to type a realm name. Repeat for a title.")
+      .replace(/^Turn the page or type a realm name to jump to its chapter\./, "Use Next or tap Show keys and type contents to find a chapter.")
+      .replace(/^Type a realm name, then a title\./, "Tap Show keys and type a realm below. In its chapter, do the same for a discovery.")
       .replace("Type overview to return to the first page.", "Tap Show keys, then type overview to go back.");
   }
   return text

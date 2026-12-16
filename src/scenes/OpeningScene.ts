@@ -160,7 +160,7 @@ export class OpeningScene extends Phaser.Scene {
       onLeave: () => {
         this.scene.start("TitleScene");
       },
-      leaveHint: "Choose Continue on the title screen to pick up where you left off in the study.",
+      leaveHint: "If you leave, choose Continue on the title screen to return to the study.",
     });
     const { width } = this.scale;
 

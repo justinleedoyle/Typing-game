@@ -348,10 +348,10 @@ export class WinterMountainScene extends Phaser.Scene {
         ? "Tap ⌫ to undo a letter or Release to start the word over."
         : "Type lift. Tap ⌫ to undo a letter.";
     }
-    if (this.waveActive || this.coldDecayTimer) {
+    if (display.presentation !== "story" && (this.waveActive || this.coldDecayTimer)) {
       display.status = `${this.candles}\u00a0${this.candles === 1 ? "candle" : "candles"}`;
     }
-    if (this.waveActive) {
+    if (display.presentation !== "story" && this.waveActive) {
       const stats = this.typingInput.getStats();
       // Keep each value beside its label when the phone header wraps.
       display.status += ` ♥\u00a0${stats.getHeart()}% Soul\u00a0${stats.getSoul()}`;
@@ -799,6 +799,7 @@ export class WinterMountainScene extends Phaser.Scene {
     this.readThen(() => {
       this.waveActive = true;
       this.spawnBoss(0);
+      this.band.interlude = "The old wolf steps through the snow.";
       this.time.delayedCall(1300, () => this.releaseBossWard());
     });
   }
@@ -1029,6 +1030,7 @@ export class WinterMountainScene extends Phaser.Scene {
       this.checkpoint("heldur", { index: 0, intro: true });
       this.dismissRiverCue();
       this.trailTransitionPending = true;
+      this.band.interlude = "Beyond the boughs, the trail opens.";
       const generation = this.trailGeneration;
       this.resetWrenToWinterStage();
       this.time.delayedCall(900, () => {
@@ -1375,6 +1377,7 @@ export class WinterMountainScene extends Phaser.Scene {
       }
     });
     playChime();
+    this.band.interlude = "Heldur fades into the snow.";
     this.time.delayedCall(800, () => this.fadeOutHeldur());
     this.time.delayedCall(1400, () => this.startColdDecay());
   }
@@ -2192,6 +2195,7 @@ export class WinterMountainScene extends Phaser.Scene {
     if (!boss || boss.isDefeated() || boss.target) return;
     this.checkpoint("boss");
     boss.knockBack(260, 2600);
+    this.band.interlude = "Snow swirls around the Pack-Leader.";
     // Snow-drift sensory beat: 2s of falling snow obscures words briefly
     this.triggerSnowDrift(() => {
       this.narration.say("winter_boss_rise");
@@ -2308,6 +2312,7 @@ export class WinterMountainScene extends Phaser.Scene {
         this.onBossDefeated();
       } else {
         this.checkpoint(this.waveIndex === 0 ? "fox" : "fork1");
+        this.band.interlude = this.waveIndex === 0 ? "The wolf slips away." : "The path ahead is clear.";
         this.time.delayedCall(900, () => this.onWaveCleared());
       }
       return;
@@ -2391,6 +2396,7 @@ export class WinterMountainScene extends Phaser.Scene {
     this.showFoxCompanion({ x: 1250, y: WINTER_WREN_STAGE_Y, startX: 1250, height: 118, shadowWidth: 96 });
     this.narration.say(approach === "light" ? "winter_fox_offer_light" : "winter_fox_give_space");
     this.band.setObjective("Give her a moment.");
+    this.band.interlude = this.narration.currentText();
     this.foxCareStage = new WinterFoxCareStage(this, { wren: this.wrenContainer, sprite: this.wrenSprite, fox: this.foxCompanion! });
     this.foxCareStage.present(approach, restored, () => {
       if (generation !== this.foxCareGeneration || this.foxDecided) return;
@@ -3079,6 +3085,7 @@ export class WinterMountainScene extends Phaser.Scene {
         this.clearActiveTargets();
         this.ambientHandle?.cue(action === "seat" ? "wood" : action === "brace" ? "stone" : action === "duck" ? "bough" : "snow");
         this.moveReturnFox(action);
+        if (phase === "return") this.band.interlude = "Wren follows the trail home.";
         stage.perform(action, response);
       },
     }, { kind: "snow", color: PALETTE_HEX.frost, sourceOffsetY: -55 });
@@ -3551,8 +3558,10 @@ export class WinterMountainScene extends Phaser.Scene {
     }
     if (accepted) {
       this.showFoxCompanion();
-      this.setNarrator("At your whisper, the snow-fox comes closer.");
+      const approach = "At your whisper, the snow-fox comes closer.";
+      this.setNarrator(approach);
       this.band.setObjective("The snow-fox comes closer.");
+      this.band.interlude = approach;
       this.settleFoxByWren(() => {
         this.setNarrator("She settles beside your boots. She is coming with you.");
         this.band.setObjective("The snow-fox joins you; the true name waits.");
@@ -3821,6 +3830,7 @@ export class WinterMountainScene extends Phaser.Scene {
         this.band.setObjective("");
         this.passageTransitionPending = true;
         if (checkpointStep === "true-name") {
+          this.band.interlude = "The mountain grows still.";
           if (winterReturnPending(this.store.get().realms["winter-mountain"]?.choices ?? {})) {
             this.checkpoint("return-trail", { returnRouteVersion: 1, index: 0, reading: false });
           } else this.checkpoint("ending");

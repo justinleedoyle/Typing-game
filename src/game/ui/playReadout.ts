@@ -4,6 +4,14 @@ import type { NarrationManager } from "../narrationManager";
 import type { ChapterReading } from "./chapterReading";
 import type { ConsoleBand } from "./consoleBand";
 
+export interface PauseActions {
+  labels: readonly string[];
+  selected: number;
+  busy: boolean;
+  choose: (row: number) => void;
+  reviewSaves?: () => void;
+}
+
 export interface PlayReadout {
   caption?: string;
   speaker?: string;
@@ -17,7 +25,8 @@ export interface PlayReadout {
   presentation?: "story" | "browse";
   status?: string;
   timing?: { color: "blue" | "amber"; ready: boolean; boundary: boolean; until?: number };
-  arrows?: "page" | "shelf" | "menu";
+  arrows?: "page" | "shelf";
+  pause?: PauseActions;
   pageTurns?: { previous: boolean; next: boolean };
   movingScrolls?: boolean;
   selected?: string;
@@ -25,12 +34,13 @@ export interface PlayReadout {
   automatic?: boolean;
   back?: string;
 }
-export type TouchLayout = "keys" | "story" | "browse";
+export type TouchLayout = "keys" | "story" | "browse" | "pause";
 
 /** An empty list alone never means it's safe to take away the keyboard.
  * Enemies and scrolls may appear between frames. Retain a reading layout
  * through its own brief transition, only until the scene asks for input. */
 export function touchLayout(display: PlayReadout, continuingStory: boolean, showBrowseKeys: boolean): TouchLayout {
+  if (display.pause) return "pause";
   if (display.reading) return "story";
   if (display.back === "Release" || display.timing || display.movingScrolls) return "keys";
   if (display.presentation === "browse") return showBrowseKeys ? "keys" : "browse";
@@ -53,11 +63,17 @@ export function chapterReadout(
   band?: ConsoleBand,
 ): PlayReadout {
   const held = reading?.prompt();
+  const words = held ? [] : input?.visibleWords();
+  // Only the scene can declare a pause in play. An empty word list may
+  // also be a breath between two live enemies or a moment before a scroll.
+  if (band?.interlude && !held && !words?.length && !input?.hasPendingInput()) {
+    return { caption: band.interlude, presentation: "story", back: "Pause" };
+  }
   return {
     caption: narration.currentText(),
     speaker: narration.speaker(),
     task: band?.currentTask(),
-    words: held ? [] : input?.visibleWords(),
+    words,
     reading: held,
     presentation: band?.returningToLibrary ? "story" : undefined,
     back: input?.hasPendingInput() ? "Release" : "Pause",

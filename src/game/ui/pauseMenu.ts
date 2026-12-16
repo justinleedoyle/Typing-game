@@ -2,6 +2,7 @@ import Phaser from "phaser";
 import { CloudSaveError, SaveConflictError, SaveReloadRequiredError, type AudioLevel, type Difficulty, type SaveState, type SaveStore } from "../saveState";
 import { setAudioLevel } from "../../audio/context";
 import { installPresentation, PRESENTATION_CHANGED, rememberLocalSaveNotice, localSaveNotice } from "../presentation";
+import type { PlayReadout } from "./playReadout";
 import { SERIF } from "../palette";
 import { UI_CSS, UI_HEX } from "./uiTheme";
 import { SceneRunGuard } from "../sceneRunGuard";
@@ -24,6 +25,7 @@ const KEY = "ChapterPauseMenu";
 const AUDIO: AudioLevel[] = ["off", "quiet", "medium", "loud"];
 const DIFFICULTY: Difficulty[] = ["forgiving", "standard", "purist"];
 const ROW_COUNT = 7;
+const SHORTCUTS = "↑ / ↓ choose · Enter select · ← / → adjust · Esc resume";
 
 class ChapterPauseMenu extends Phaser.Scene {
   private readonly run = new SceneRunGuard();
@@ -31,6 +33,7 @@ class ChapterPauseMenu extends Phaser.Scene {
   private selected = 0;
   private busy = false;
   private canResolve = false;
+  private labels: string[] = [];
   private rows: Phaser.GameObjects.Text[] = [];
   private message!: Phaser.GameObjects.Text;
   private saveHint!: Phaser.GameObjects.Text;
@@ -66,17 +69,23 @@ class ChapterPauseMenu extends Phaser.Scene {
       row.on("pointerdown", () => { if (!this.busy) { this.selected = i; this.activate(1); } });
       this.rows.push(row);
     }
-    this.message = this.add.text(960, 810,
-      "↑ / ↓ choose · Enter select · ← / → adjust · Esc resume", {
-        fontFamily: SERIF, fontSize: "22px", color: UI_CSS.cream,
-        align: "center", wordWrap: { width: 900 },
-      }).setOrigin(0.5);
+    this.message = this.add.text(960, 810, SHORTCUTS, {
+      fontFamily: SERIF, fontSize: "22px", color: UI_CSS.cream,
+      align: "center", wordWrap: { width: 900 },
+    }).setOrigin(0.5);
     this.saveHint = this.add.text(960, 885, "", {
       fontFamily: SERIF, fontSize: "20px", color: UI_CSS.brass,
       align: "center", wordWrap: { width: 900 },
     }).setOrigin(0.5);
+    // Leave the paused painting in place under the touch menu. Switching
+    // back to hardware controls restores the original canvas menu.
+    const moveMenu = (screenKeys: boolean) => {
+      this.cameras.main.visible = !screenKeys;
+      this.config.owner.events.emit("almanac-screen-keys", screenKeys);
+    };
+    this.events.on("almanac-screen-keys", moveMenu);
     const onKey = (event: KeyboardEvent) => {
-      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.ctrlKey || event.metaKey || event.altKey || event.key === "Tab") return;
       event.preventDefault();
       // Resuming makes the owner active before Phaser finishes this queued
       // event. Consume it across scenes so Escape cannot immediately re-pause
@@ -95,22 +104,35 @@ class ChapterPauseMenu extends Phaser.Scene {
     };
     this.input.keyboard?.on("keydown", onKey);
     this.events.once("shutdown", () => {
+      this.events.off("almanac-screen-keys", moveMenu);
       this.run.end();
       this.input.keyboard?.off("keydown", onKey);
     });
     this.message.on("pointerdown", () => { if (this.canResolve) this.chooseSave(); });
     this.render();
   }
-  playReadout() {
+  playReadout(): PlayReadout {
+    const message = this.message.text;
     return {
-      caption: this.message.text.replace(" · Esc resume", "")
-        .replace("Press T or click here", "Tap T")
+      caption: message === SHORTCUTS ? "" : message.split("\nPress T or click here")[0]
         .replace("press Esc to keep playing", "tap Resume to keep playing"),
       task: this.saveHint.text,
-      selected: this.rows[this.selected]?.text.replace(/^›\s*/, ""),
-      arrows: "menu" as const, back: "Resume", large: this.config.store.get().textScale === "large",
+      selected: this.labels[this.selected],
+      pause: {
+        labels: this.labels, selected: this.selected, busy: this.busy,
+        choose: this.chooseRow, reviewSaves: this.canResolve ? this.reviewSaves : undefined,
+      },
+      back: this.labels[0], large: this.config.store.get().textScale === "large",
     };
   }
+  private readonly chooseRow = (row: number) => {
+    if (this.busy || !this.sys.isActive() || !this.labels[row]) return;
+    this.selected = row;
+    this.activate(1);
+  };
+  private readonly reviewSaves = () => {
+    if (!this.busy && this.canResolve && this.sys.isActive()) this.chooseSave();
+  };
   private chooseSave(): void {
     acknowledgeGameInterruption(this.config.owner.game);
     this.config.owner.scene.resume();
@@ -124,11 +146,11 @@ class ChapterPauseMenu extends Phaser.Scene {
     this.saveHint.setText(needsRetry
       ? "Saving needs attention. Resume retries saving; Save & return checks it before leaving."
       : (typeof hint === "function" ? hint(s) : hint) ?? "Leaving saves the latest chapter checkpoint. An unfinished fight restarts safely.");
-    const labels = [needsRetry ? "Retry save & resume" : "Resume", this.config.leaveLabel ?? (this.config.owner.scene.key === "OpeningScene" ? "Save & return to title" : "Save & return to library"),
+    this.labels = [needsRetry ? "Retry save & resume" : "Resume", this.config.leaveLabel ?? (this.config.owner.scene.key === "OpeningScene" ? "Save & return to title" : "Save & return to library"),
       `Difficulty: ${difficultyLabel(s.difficulty)}`, `Sound: ${s.audioLevel}`, `Dialogue text: ${s.textScale}`,
       `Reduced decorative motion: ${s.reducedMotion ? "on" : "off"}`,
       `Reduced flashes: ${s.reducedFlashes ? "on" : "off"}`];
-    this.rows.forEach((row, i) => row.setText(`${i === this.selected ? "›  " : ""}${labels[i]}`)
+    this.rows.forEach((row, i) => row.setText(`${i === this.selected ? "›  " : ""}${this.labels[i]}`)
       .setColor(i === this.selected ? UI_CSS.brass : UI_CSS.cream));
   }
   private activate(direction: number): void {

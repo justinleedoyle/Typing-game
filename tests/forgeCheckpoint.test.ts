@@ -237,6 +237,10 @@ await suite("Forge checkpoints: boss word boundaries preserve capitals and both 
         f.tick();
         assert(objective.includes("Command 2 of 2") && !objective.includes("twice"), "the final live command agrees with the echo");
       }
+      if (index + 1 === words.length && step !== "boss3") {
+        f.tick();
+        assert(f.scene.band.interlude, "the last word in a phase hands the painting to the golem before its next command");
+      }
       const cp = f.store.get().checkpoint!;
       assertEqual(cp.step, index + 1 < words.length ? step : step === "boss1" ? "boss2" : step === "boss2" ? "boss3" : "boss-defeated", "word completion saves the next boundary before its timer");
       if (index + 1 < words.length) assertEqual(cp.data.index, index + 1, "the completed boss word will not be reoffered");

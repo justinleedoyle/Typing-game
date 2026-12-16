@@ -33,7 +33,7 @@ function story() {
   const rings = [1, 1, 1].map(alpha => ({ alpha, setAlpha(value: number) { this.alpha = value; return this; } }));
   Object.assign(h, {
     checkpoint() {},
-    beatPhase: "off", beatLocked: true, beatRing: rings[0], offbeatRing: rings[1], rhythmLabel: rings[2],
+    beatPhase: "off", beatLocked: true, echoDim: { setAlpha() {} }, beatRing: rings[0], offbeatRing: rings[1], rhythmLabel: rings[2],
     scale: { width: 1920, height: 1080 },
     band: { setObjective: (text: string) => tasks.push(text) },
     tweens: { killTweensOf() {}, add() {} },

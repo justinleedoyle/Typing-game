@@ -2225,7 +2225,7 @@ export class HauntedWoodScene extends Phaser.Scene {
     this.clearActiveTargets();
     this.fadeOutForkCue(this.groveLightCue, { durationMs: 800 });
     this.groveLightCue = null;
-    this.band.setObjective("The wood's name is sealed. Read its final memory.");
+    this.band.setObjective("The wood’s name is sealed.");
     const ghostKing = this.ghostKingBody;
     const fragmentX = ghostKing?.scene ? ghostKing.x : this.scale.width / 2;
     const fragmentY = ghostKing?.scene
@@ -2235,6 +2235,7 @@ export class HauntedWoodScene extends Phaser.Scene {
     if (!reducedFlashes(this)) this.cameras.main.flash(500, 220, 230, 210, false);
     this.fadeGhostKingBody();
     this.narration.say("wood_ghost_king_defeated");
+    this.band.interlude = this.narration.currentText();
     // Almanac lore page 5 — the Wood's true name, stamped when the realm's
     // true-name passage resolves.
     this.store.update((s) => {
@@ -2276,6 +2277,7 @@ export class HauntedWoodScene extends Phaser.Scene {
     }
     if (this.fork2Choice !== "bargain") {
       // Gate not met — skip straight to ending
+      this.band.interlude = "The wood’s name is sealed.";
       this.time.delayedCall(400, () => this.startEnding());
       return;
     }
@@ -2756,7 +2758,10 @@ export class HauntedWoodScene extends Phaser.Scene {
     };
     const boundary = next[this.checkpointStep];
     if (boundary) this.checkpoint(boundary);
-    if (onCleared) this.time.delayedCall(1000, onCleared);
+    if (onCleared) {
+      this.band.interlude = "The last spirit fades into the trees.";
+      this.time.delayedCall(1000, onCleared);
+    }
   }
 
   // ─── Mist roll mechanic ───────────────────────────────────────────────────

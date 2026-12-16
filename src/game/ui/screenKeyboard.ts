@@ -1,6 +1,6 @@
 import type Phaser from "phaser";
 import { touchInstructions, chooseScreenKeys, LETTER_ROWS, NUMBER_ROWS, screenKeysChosen, sendStroke, standaloneKeyActivation, suggestScreenKeys, TypewriterKeys } from "../../mobileInput";
-import { touchLayout, type PlayReadout, type ReadableScene, type TouchLayout } from "./playReadout";
+import { touchLayout, type PauseActions, type PlayReadout, type ReadableScene, type TouchLayout } from "./playReadout";
 import { reducedMotion } from "../presentation";
 import { WOOD_DIRECTION_PUNCTUATION } from "../wordBank";
 import type { VisibleWord } from "../typingInput";
@@ -36,6 +36,53 @@ function wordLabel(word: VisibleWord) {
   return node;
 }
 
+// The pause scene owns every action, including save retries. Keep the
+// same buttons mounted while a setting changes so focus stays in place.
+function makePauseOptions(hint: HTMLElement) {
+  const list = el("div", "pause-options");
+  const review = el("button", "pause-review", "Review saved journeys");
+  const title = el("h2", "", "A moment by the fire");
+  list.append(review, title);
+  let previous: PauseActions | undefined;
+  const rows: HTMLButtonElement[] = [];
+  function update(menu?: PauseActions) {
+    if (previous === menu || (menu && previous?.labels === menu.labels && previous.busy === menu.busy &&
+        previous.reviewSaves === menu.reviewSaves)) return;
+    const moved = previous && menu && previous.selected !== menu.selected;
+    previous = menu;
+    if (!menu) {
+      review.onclick = null;
+      if (list.contains(hint)) list.before(hint);
+      return;
+    }
+    review.hidden = !menu.reviewSaves;
+    review.disabled = menu.busy;
+    review.onclick = menu.reviewSaves ?? null;
+    // The first action, Resume, is always pinned below the scrolling list.
+    for (let i = 1; i < menu.labels.length; i++) {
+      const row = rows[i] ??= el("button", "pause-row");
+      if (!row.parentNode) {
+        row.type = "button";
+        row.append(el("span"), el("strong"));
+        row.onclick = () => previous?.choose(i);
+        list.append(row);
+      }
+      const [name, value] = menu.labels[i].split(": ");
+      row.setAttribute("aria-label", menu.labels[i]);
+      setKeyText(row.children[0] as HTMLElement, name);
+      setKeyText(row.children[1] as HTMLElement, value);
+      row.disabled = menu.busy;
+      row.classList.toggle("chosen", i === menu.selected);
+      if (i === 1) {
+        row.classList.add("leave");
+        if (row.nextSibling !== hint) row.after(hint);
+      }
+    }
+    if (moved && menu.selected) rows[menu.selected].scrollIntoView({ block: "nearest" });
+  }
+  return { list, update };
+}
+
 function makeReadout(toggle: HTMLButtonElement) {
   const panel = el("section", "prompt-desk");
   panel.setAttribute("aria-label", "Current page");
@@ -58,7 +105,8 @@ function makeReadout(toggle: HTMLButtonElement) {
   const words = el("div", "inscriptions");
   copy.setAttribute("aria-live", "polite");
   copy.setAttribute("aria-atomic", "true");
-  copy.append(speaker, caption, task);
+  const options = makePauseOptions(task);
+  copy.append(speaker, caption, task, options.list);
   for (const scroll of [copy, words]) {
     scroll.addEventListener("scroll", () =>
       scroll.classList.toggle("more", scroll.scrollHeight > scroll.clientHeight + scroll.scrollTop + 4), { passive: true });
@@ -92,6 +140,12 @@ function makeReadout(toggle: HTMLButtonElement) {
   };
   return { panel, replay, bookmark, destroy: () => overflow.disconnect(), update(scene: string, display: PlayReadout, keys: TypewriterKeys, mode: TouchLayout) {
     setKeyText(where, CHAPTERS[scene]);
+    options.update(display.pause);
+    if (copy.getAttribute("aria-live") !== (display.pause ? "off" : "polite")) {
+      copy.setAttribute("aria-live", display.pause ? "off" : "polite");
+      if (display.pause) caption.setAttribute("role", "status");
+      else caption.removeAttribute("role");
+    }
     setKeyText(status, display.status);
     panel.classList.toggle("large", Boolean(display.large));
     panel.classList.toggle("book", scene === "AlmanacScene");
@@ -105,7 +159,7 @@ function makeReadout(toggle: HTMLButtonElement) {
     setKeyText(task, instruction);
     const copyKey = [scene, display.speaker, copyText, instruction, display.reading, display.large].join("|");
     if (lastCopy !== copyKey) {
-      if (turn || !copyText) copy.scrollTop = 0;
+      if (turn || (!copyText && !display.pause)) copy.scrollTop = 0;
       lastCopy = copyKey;
       refreshOverflow(copy);
     }
@@ -235,7 +289,7 @@ export function installScreenKeyboard(game: Phaser.Game) {
     return node;
   };
   function renderKeys() {
-    const confirm = data.arrows === "menu" || (current === "SettingsScene" && !!data.selected);
+    const confirm = current === "SettingsScene" && !!data.selected;
     const turns = data.pageTurns;
     const layout = [mode, data.presentation, data.automatic, confirm, data.arrows, turns?.previous, turns?.next,
       state.numbers, state.shift, state.caps, state.alt, data.reading, data.back].join("|");
@@ -244,9 +298,8 @@ export function installScreenKeyboard(game: Phaser.Game) {
     const reader = mode !== "keys";
     strip.setAttribute("aria-label", reader ? "Reading controls" : "On-screen keyboard");
     hide.hidden = mode === "story" || (data.presentation === "browse" && data.back === "Release");
-    setKeyText(hide, mode === "browse" ? "Show keys" : "Hide keys");
-    const nav = data.arrows === "menu" ? ["ArrowLeft", "ArrowUp", "ArrowDown", "ArrowRight"]
-      : data.arrows ? ["ArrowLeft", "ArrowRight"] : [];
+    setKeyText(hide, mode === "browse" ? "Show keys" : mode === "pause" ? "Use physical keys" : "Hide keys");
+    const nav = data.arrows ? ["ArrowLeft", "ArrowRight"] : [];
     strip.classList.toggle("page-turns", !!turns);
     strip.classList.toggle("with-nav", !!nav.length);
     const controls: string[] = [];
@@ -307,12 +360,17 @@ export function installScreenKeyboard(game: Phaser.Game) {
   // When a reader tabs to a control, the browser should activate that
   // button once. The game's hardware shortcuts still work everywhere else.
   const keyboardButton = (event: KeyboardEvent) => {
+    // After switching from Tab to the game's arrow navigation, Enter
+    // must follow the highlighted row, even if a different button had focus.
+    if (mode === "pause" && event.key.startsWith("Arrow") && event.target instanceof HTMLButtonElement) {
+      event.target.blur();
+    }
     if (event.key !== " " && event.key !== "Enter") return;
     event.stopPropagation();
     if (event.repeat) event.preventDefault();
   };
   strip.addEventListener("keydown", keyboardButton);
-  hide.addEventListener("keydown", keyboardButton);
+  readout.panel.addEventListener("keydown", keyboardButton);
   show.addEventListener("keydown", keyboardButton);
   const pressed = new Map<number, HTMLButtonElement>();
   // Touch compatibility clicks can report detail 0 even after a matched
@@ -391,7 +449,9 @@ export function installScreenKeyboard(game: Phaser.Game) {
     if (changed || nextMode !== mode) {
       // The last row reuses Enter and Escape. Do not leave focus on a
       // repurposed reading button that could consume the next typed space.
-      if (strip.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
+      if (strip.contains(document.activeElement) || readout.panel.contains(document.activeElement)) {
+        (document.activeElement as HTMLElement).blur();
+      }
       mode = nextMode;
       active.events.emit("almanac-story-view", mode === "story");
       state.reset();

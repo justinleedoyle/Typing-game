@@ -244,6 +244,7 @@ await suite("Sky encounters: restart uses entry resources and preserves complete
   assertEqual(restored.scene.usedOneShots, ["toll-strike"], "only charges spent before the pending encounter remain spent");
   assertEqual(restored.scene.phraseSpawns.map((phrase: any) => [phrase.durationMs, phrase.delayMs]), [[12500, 0], [12500, 2400]], "pending temple keeps its native durations and stagger");
   restored.scene.usedOneShots.push("jam-foe"); restored.scene.onTempleCleared();
+  assertEqual(restored.scene.band.interlude, "The gate opens.", "a completed trial stops asking for the previous scroll");
   assertEqual(restored.store.get().checkpoint?.data.usedOneShots, "toll-strike,jam-foe", "a cleared encounter commits charge consumption at its next safe boundary");
   await restored.flush();
 });

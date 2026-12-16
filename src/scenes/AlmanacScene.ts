@@ -300,10 +300,13 @@ export class AlmanacScene extends Phaser.Scene {
     });
 
     this.refreshBookPage();
-    this.add.text(this.scale.width / 2, 976,
+    const shortcuts = this.add.text(this.scale.width / 2, 976,
       "Type contents: chapters & discoveries · ← / → or Page Up / Down: pages · Esc: cancel typing, then close", {
         fontFamily: SERIF, fontSize: "22px", color: UI_CSS.cream,
       }).setOrigin(0.5).setDepth(32);
+    const showShortcuts = (screenKeys: boolean) => shortcuts.setVisible(!screenKeys);
+    this.events.on("almanac-screen-keys", showShortcuts);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.events.off("almanac-screen-keys", showShortcuts));
     this.playBookEntryWake();
   }
 
@@ -563,7 +566,8 @@ export class AlmanacScene extends Phaser.Scene {
         large ? 34 : 30, PAGE_TEXT_WIDTH - 24, 44);
       const discoveries = this.pageStack.filter((entry, at) => entry.kind === "lore" && entry.realmId === realmId && this.canReadPage(at)).length;
       const location = `page ${index + 1} · ${discoveries} ${discoveries === 1 ? "discovery" : "discoveries"}`;
-      lines.push(`${REALM_LORE[realmId].title} · ${location}`);
+      const name = REALM_CONTENTS_COMMANDS[realmId].replace(/\b[a-z]/g, letter => letter.toUpperCase());
+      lines.push(`${name} · ${location}`);
       this.addPageText(LEFT_PAGE_X, TOP_TEXT_Y + 238 + row * 80,
         location, {
           fontSize: large ? "22px" : "20px", fontStyle: "italic", color: PAGE_INK_DIM,

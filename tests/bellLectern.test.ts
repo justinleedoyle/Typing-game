@@ -100,7 +100,7 @@ function fixture(reduced = false) {
     checkpoint() {},
     store: { get: () => save, update: (edit: (state: typeof save) => void) => edit(save) },
     scale: { width: 1920, height: 1080 }, breath: { reset: noop },
-    beatRing: prop(0, 0), offbeatRing: prop(0, 0), rhythmLabel: prop(0, 0),
+    echoDim: prop(0, 0), beatRing: prop(0, 0), offbeatRing: prop(0, 0), rhythmLabel: prop(0, 0),
     load: { image: (key: string) => loaded.push(key) },
     add: { container: prop, image(x: number, y: number, key: string) { const image = prop(x, y, key); images.push(image); return image; } },
     tweens: { add(options: any) { tweens.push(options); }, killTweensOf(body: any) { for (const tween of tweens) if (tween.targets === body) tween.cancelled = true; } },

@@ -529,11 +529,14 @@
    Almanac pages and playable targets always keep their full width. */
 [data-reader=story] #app {
   display: grid;
+  /* Without explicit tracks WebKit can use the unscaled canvas height
+     here and silently clip the bottom of the scene on a wide tablet. */
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
   container-type: size;
 }
 [data-reader=story] #app canvas {
-  width: min(100%, 198cqh) !important;
+  width: min(100%, 190cqh) !important;
   height: min(100%, 73cqw) !important;
   margin: 0 !important;
   object-fit: cover;
@@ -622,6 +625,10 @@
 [data-reader=browse] .prompt-desk { --gutter: clamp(12px, 4vw, 42px); }
 [data-reader=browse] .prompt-top { column-gap: 6px; font-size: clamp(13px, 1.96dvh, 18px); }
 [data-reader=browse] .keyboard-switch { color: #ffdfa6; min-height: 38px; font-size: max(14px, .91em); }
+@media (min-width: 700px) and (min-height: 700px) {
+  .with-keys .keyboard-switch, .open-keys { min-height: 44px; padding-inline: 14px; font-size: 16px; }
+  [data-reader=browse] .prompt-desk:not(.book) { width: min(100%, 32em); }
+}
 [data-reader=browse] .inscriptions { font-size: .88em; padding-top: 9px; }
 [data-reader=browse] .reader-copy .instruction { color: #d9c9b0; }
 [data-reader=browse] .book .inscriptions { display: none; }
@@ -692,6 +699,7 @@
 [data-reader] .typewriter [data-key=Enter],
 [data-reader=browse] .typewriter [data-key=ArrowRight] { flex: 1.38; }
 [data-reader] .typewriter [data-key=Enter],
+[data-reader=pause] .typewriter [data-key=Escape],
 [data-reader=browse] .typewriter [data-key=ArrowRight]:enabled {
   font-weight: 700;
   color: #312012;
@@ -760,4 +768,73 @@
   [data-reader] .typewriter { padding-inline: 7px; }
   [data-reader] .typewriter .type-key { font-size: clamp(14px, 1.92vw, 20px); }
   [data-reader] .prompt-top { font-size: clamp(13px, 1.95vw, 17px); }
+}
+
+/* Pause sits over the current painting. Only the options scroll, leaving
+   Resume and the input switch reachable even in a short landscape window. */
+.pause-options { display: none; }
+.with-keys[data-reader=pause] {
+  --sheet: min(100%, 570px);
+  --edge: max(0px, (100% - 755px) / 2);
+  grid-template-areas: "." "copy" "keys" ".";
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: var(--edge) minmax(0, 1fr) var(--foot) var(--edge);
+}
+[data-reader=pause] #app { grid-area: 1 / 1 / -1 / -1; pointer-events: none; }
+[data-reader=pause] #app::after { background: #0c09137a; box-shadow: none; }
+[data-reader=pause] :is(.prompt-desk, .typewriter) {
+  position: relative;
+  width: var(--sheet);
+  border: 1px solid #bd945f96;
+  background: #191620f7;
+}
+[data-reader=pause] .prompt-desk {
+  --gutter: clamp(14px, 5vw, 35px);
+  border-radius: 13px 13px 0 0;
+  border-bottom: none;
+  font-size: clamp(17px, 2.4dvh, 21px);
+  padding-top: 6px;
+  background: radial-gradient(at 50% 14%, #392931f5, #191620f7 76%);
+}
+[data-reader=pause] .prompt-desk.large { font-size: clamp(19px, 2.7dvh, 24px); }
+[data-reader=pause] .prompt-top { padding-bottom: 6px; }
+[data-reader=pause] .keyboard-switch { min-height: 44px; font-size: clamp(13px, 3.75vw, 16px); }
+[data-reader=pause] .current { display: none; }
+[data-reader=pause] .reader-copy { align-content: start; }
+[data-reader=pause] .line:not(:empty) { color: #ffdc95; margin: .4em 0; }
+[data-reader=pause] .pause-options { display: grid; gap: clamp(6px, 1dvh, 10px); }
+.pause-options h2 {
+  margin: .15em 0 .35em;
+  color: #ffe2ab;
+  font-size: 1.35em;
+  font-weight: 500;
+  text-align: center;
+}
+.pause-options button {
+  font: inherit;
+  min-height: clamp(46px, 6.7dvh, 60px);
+  padding: 8px .7em;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5em;
+  cursor: pointer;
+  touch-action: manipulation;
+  border: 1px solid #a7845355;
+  border-radius: 6px;
+  background: #ffefd508;
+  color: #f7ebd2;
+  text-align: left;
+}
+.pause-options button[hidden] { display: none; }
+.pause-options .chosen, .pause-options button:active { border-color: #e2b265; background: #f5cc8317; }
+.pause-options strong { flex: none; color: #ffda8e; font-weight: 600; text-transform: capitalize; }
+.pause-options strong:empty { display: none; }
+.pause-options .leave, .pause-options .pause-review { justify-content: center; color: #f7dca9; border-color: #be9b65; }
+[data-reader=pause] .reader-copy .instruction { margin-block: 0 .4em; color: #e1d2bf; text-align: center; }
+[data-reader=pause] .typewriter { border-radius: 0 0 13px 13px; border-top: none; }
+[data-reader=pause] .typewriter [data-key=Escape]:only-child { max-width: 310px; }
+@media (max-height: 600px) {
+  [data-reader=pause] .pause-options h2 { display: none; }
+  [data-reader=pause] .prompt-top { padding-block: 0 4px; }
 }

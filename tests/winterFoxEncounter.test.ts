@@ -74,7 +74,7 @@ function fixture(initial: SaveState = emptySave(), reopened?: SaveStore) {
       getTypingBuffer: () => "", handleChar: (key: string) => keys.push(key) },
     wrenContainer: display(960, 842), wrenSprite: display(), scene: { isActive: () => true },
     chapterMenu: undefined, reading: { handleKey: () => false },
-    narration: { say: (line: string) => captions.push(line), bottom: () => 300 },
+    narration: { say: (line: string) => captions.push(line), bottom: () => 300, currentText: () => captions.at(-1) },
     setNarrator: (text: string) => captions.push(text),
     band: { setObjective: (text: string) => tasks.push(text) },
     clearFireflyLantern: noop, clearHeldPelt: noop, clearReturnStage: noop, resetWrenToWinterStage: noop,
@@ -184,6 +184,7 @@ await suite("Winter fox care: final approach character is durable before any sta
     choice.onComplete();
     assertEqual(f.stageInstances.at(-1)!.presented.map(value => [value.approach, value.restored]), [[approach, false]], "normal completion starts the original visual staging path");
     assertEqual([f.active(), f.scene.foxCareTransitionPending, f.waves], [[], true, []], "no live reassurance or wolf arrives during staging");
+    assertEqual(f.scene.band.interlude, f.captions.at(-1), "the fox approach has its own line with no keyboard to cover it");
     assertEqual(f.tasks.at(-1), "Give her a moment.", "nothing invites typing before the fox reaches Wren");
     f.settleStage();
     assertEqual(f.tasks.at(-1), "Reassure her or move on.", "the invitation and the two live answers appear together");

@@ -83,7 +83,10 @@ await suite("The painted courtyard has room for the Quiet Lord between the wall 
   const layout = () => touchLayout(f.scene.playReadout(), false, false);
   f.scene.waveQueue = [];
   assertEqual(layout(), "keys", "a temporary lull in wall play retains the keyboard");
+  f.scene.band.interlude = "The fox darts through the shadows. They scatter.";
+  assertEqual([layout(), f.scene.playReadout().status], ["story", undefined], "a companion has the stage once the last enemy is gone");
   f.scene.runNextWave();
+  assertEqual(f.scene.playReadout().caption, "The wall holds.", "the fox does not repeat on the Lord’s arrival");
   assertEqual([layout(), f.scene.playReadout().task, f.scene.playReadout().status], ["story", "", undefined],
     "the arrival clears both the old wall goal and candles");
   f.tick(1000); f.tick(1800); f.tick(600);

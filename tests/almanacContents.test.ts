@@ -194,7 +194,11 @@ await suite("Almanac contents: empty and partial books expose only the original 
 await suite("Almanac direct reading: every earned chapter and discovery keeps its original page number and sequential neighbors", async () => {
   const f = fixture(fullSave()), sequence = JSON.stringify(f.book.pageStack), before = journey(f.store.get());
   for (const realmId of REALM_ORDER) {
-    f.type("contents"); f.type(REALM_CONTENTS_COMMANDS[realmId]);
+    f.type("contents");
+    const lines = f.book.playReadout().caption.toLowerCase().split("\n");
+    assert(lines.some((line: string) => line.startsWith(REALM_CONTENTS_COMMANDS[realmId] + " · page ")),
+      "the index shows the exact words to type, even for chapters with longer literary titles");
+    f.type(REALM_CONTENTS_COMMANDS[realmId]);
     const summary = f.book.currentPage;
     assertEqual(f.book.pageStack[summary], { kind: "realm", realmId }, "each short typed realm name opens its existing chapter");
     const discoveries = f.book.pageStack.map((entry: any, index: number) => ({ ...entry, index })).filter((entry: any) => entry.kind === "lore" && entry.realmId === realmId);

@@ -86,7 +86,7 @@ function fixture(initial = emptySave(), revisit = false) {
     narration: { say(text: string) { captions.push(text); }, clear() { captions.push(""); }, replay: noop },
     reading: { show(next: () => void) { assert(!gate, "a checkpoint cannot overwrite an unread story card"); gate = next; } },
     setNarrator(text: string) { captions.push(text); },
-    rhythmLabel: node(), beatRing: node(), offbeatRing: node(),
+    rhythmLabel: node(), echoDim: node(), beatRing: node(), offbeatRing: node(),
     beatClock: { tempo: 2000, running: false, setTempo(ms: number) { this.tempo = ms; },
       start() { this.running = true; }, stop() { this.running = false; }, onNextBeat(run: () => void) { beats.push(run); } },
     time: { delayedCall(ms: number, run: () => void) { timers.push({ ms, run }); } },
@@ -461,6 +461,7 @@ await suite("Bell checkpoints: choir and Warden completion boundaries skip defea
     f.scene.setNarrator("Start every word on the pulse.");
     f.scene.showChoirCleared(index);
     assertEqual(f.captions.at(-1), "", "no obsolete timing rule stays above a cleared choir");
+    assertEqual(f.scene.band.interlude, f.tasks.at(-1), "after each choir the departure line gets the whole painting");
     assert(!f.tasks.at(-1)!.includes("pulse"), "the departure names the next scene without asking for another timed word");
     const resumed = await f.reload(); resumed.scene.resumeBell();
     assertEqual(resumed.events.filter(event => event.startsWith("ghost:")).length, 0, "clear handoff does not rebuild defeated choir actors");
@@ -474,7 +475,9 @@ await suite("Bell checkpoints: choir and Warden completion boundaries skip defea
   resumed.next();
   assertEqual([resumed.store.get().checkpoint!.step, resumed.scene.beatClock.tempo, resumed.scene.beatLocked], ["warden2", 1000, true], "the next original phase retains its faster metered rule");
   assertEqual(resumed.captions.at(-1), "sunken_warden_phase2", "the full authored timing lesson still waits for Continue");
+  assertEqual(resumed.scene.beatPhase, "free", "a resumed Warden lesson has no rhythm flash behind the reading");
   resumed.next();
+  assertEqual(resumed.scene.beatPhase, "on", "the blue pulse returns with the words");
   assertEqual(resumed.captions.at(-1), "The tide rises. The tempo doubles.", "active play frees the space previously filled by the lesson");
   assertEqual(resumed.tasks.at(-1), "Start on blue. Wait for blue at each hyphen.", "one short instruction covers both timing gates");
   assertEqual(resumed.scene.activeTargets.map((target: any) => target.word),
@@ -490,6 +493,10 @@ await suite("Bell checkpoints: choir and Warden completion boundaries skip defea
     "the phone shows one timing rule, three targets and the actual pulse after the reading pause");
   resumed.scene.setHyphenRetry(true);
   assertEqual(resumed.scene.playReadout().task, "Missed the hyphen. Restart this word on blue.", "small screens keep the reason beside the word");
+  for (const word of [...resumed.scene.activeTargets]) word.onComplete();
+  assertEqual([resumed.scene.beatPhase, resumed.scene.beatLocked, resumed.scene.beatClock.running],
+    ["free", false, true], "a fragment has no pulse or timing penalty and the clock keeps its place");
+  assertEqual(resumed.scene.playReadout().presentation, "story", "the fragment has the whole stage");
   resumed.scene.setStoryObjective("Keep walking");
   assert(!resumed.scene.retryHyphen, "the rhythm lesson cannot follow Wren into a story passage");
   const defeat = fixture(chosen("chant", null)); defeat.scene.onWardenDefeated(node());

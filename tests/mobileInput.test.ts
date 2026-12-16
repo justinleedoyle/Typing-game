@@ -1,7 +1,7 @@
 import { touchInstructions, LETTER_ROWS, NUMBER_ROWS, TypewriterKeys, sendStroke, spellLetter, standaloneKeyActivation } from "../src/mobileInput";
 import { TypingInputController, type WordTarget } from "../src/game/typingInput";
 import { TextWordTarget } from "../src/game/wordTarget";
-import { touchLayout, type PlayReadout } from "../src/game/ui/playReadout";
+import { chapterReadout, touchLayout, type PlayReadout } from "../src/game/ui/playReadout";
 import { assert, assertEqual, suite } from "./_assert";
 
 await suite("On-screen typewriter covers letters, case, spell modifiers, arrows, spaces, and punctuation", () => {
@@ -192,7 +192,7 @@ await suite("A touch reading stop makes room for its artwork until play resumes"
   for (const view of [
     { presentation: "story", words: [{ typed: "", remaining: "endure" }] },
     { words: [{ typed: "", remaining: "Wren" }] }, { status: "1 candle" }, { back: "Release" },
-    { arrows: "menu" }, { movingScrolls: true }, { task: "Type the phrase." },
+    { selected: "Sound" }, { movingScrolls: true }, { task: "Type the phrase." },
     { timing: { ready: false, color: "blue", boundary: true } },
   ] satisfies PlayReadout[]) {
     assertEqual(afterLine(view), "keys", "active play, menus and first letters are never hidden");
@@ -205,6 +205,38 @@ await suite("Browse with page controls, reveal the keyboard for shortcuts, and r
     assertEqual(touchLayout(view, false, false), "browse", "reading does not require typing");
     assertEqual(touchLayout(view, false, true), "keys", "Show keys opens the full keyboard");
     assertEqual(touchLayout({ ...view, back: "Release" }, false, false), "keys", "a hardware prefix also reveals Release");
-    assertEqual(touchLayout({ arrows: "menu" }, false, false), "keys", "a pause menu keeps normal navigation");
   }
+});
+
+await suite("Pause has direct actions even when it interrupts typing or a page turn", () => {
+  const pause = { labels: ["Resume", "Save & return"], selected: 0, busy: false, choose() {} };
+  for (const busy of [true, false]) {
+    const view = { pause: { ...pause, busy }, back: "Resume" };
+    for (const wasReading of [true, false]) {
+      assertEqual(touchLayout(view, wasReading, true), "pause", "pause never needs the alphabet");
+    }
+  }
+});
+
+await suite("Only a scripted interlude can take over from an empty combat keyboard", () => {
+  type Args = Parameters<typeof chapterReadout>;
+  let typing = false, pending = false, reading = false;
+  const input = {
+    hasPendingInput: () => pending,
+    visibleWords: () => typing ? [{ typed: "", remaining: "snow" }] : [],
+  } as unknown as Args[0];
+  const narration = { currentText: () => "Type the word.", speaker: () => "Runa" } as Args[1];
+  const book = { prompt: () => reading ? "continue" : undefined } as Args[2];
+  const band = { currentTask: () => "Finish the word.", interlude: "The gate opens." } as Args[3];
+  const ui = () => chapterReadout(input, narration, book, band);
+  assertEqual(ui(), { caption: "The gate opens.", presentation: "story", back: "Pause" }, "the last typing instruction yields to the painting");
+  pending = true;
+  assertEqual(ui().back, "Release", "a partial word can always be released");
+  pending = false; typing = true;
+  assertEqual(touchLayout(ui(), true, false), "keys", "live targets immediately restore the keyboard");
+  reading = true;
+  assertEqual(ui().reading, "continue", "a held line keeps its own advance action");
+  reading = typing = false;
+  band!.interlude = undefined;
+  assertEqual(touchLayout(ui(), false, false), "keys", "a normal wait never hides the next letter");
 });

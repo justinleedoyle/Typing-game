@@ -1793,10 +1793,11 @@ export class SkyIslandScene extends Phaser.Scene {
     if (success) this.scrollsSaved += 1;
     this.templePhrasesRemaining -= 1;
     if (this.templePhrasesRemaining <= 0) {
-      this.band.setObjective(this.scrollsSaved
+      const result = this.scrollsSaved
         ? this.scrollsSaved + (this.scrollsSaved === 1 ? " scroll saved. " : " scrolls saved. ") + "The gate opens."
-        : "The wind took the scrolls. The gate still opens.");
-      this.onTempleCleared();
+        : "The wind took the scrolls. The gate still opens.";
+      this.band.setObjective(result);
+      this.onTempleCleared(result);
     } else if (!this.activePhrases.some(p => p.isReady())) {
       this.band.setObjective("Watch for the next scroll.");
     }
@@ -1835,12 +1836,13 @@ export class SkyIslandScene extends Phaser.Scene {
     });
   }
 
-  private onTempleCleared(): void {
+  private onTempleCleared(result = "The gate opens."): void {
     this.checkpoint("temple-cleared", { index: this.templeIndex });
     this.setTempleBeamsActive(false);
     this.activePhrases = [];
     const nextIdx = this.templeIndex + 1;
 
+    this.band.interlude = result;
     // Between Temple 3 and 4: Scholar Etta side encounter
     if (this.templeIndex === 2) {
       this.time.delayedCall(1200, () => this.startEttaEncounter(nextIdx));
@@ -3262,7 +3264,9 @@ export class SkyIslandScene extends Phaser.Scene {
             }
           });
           this.checkpoint("ending");
-          this.band.setObjective("The island's name is sealed. Return to the portal.");
+          const sealed = "The island’s name is sealed.";
+          this.band.setObjective(sealed);
+          this.band.interlude = sealed;
           this.time.delayedCall(800, () => this.startEnding());
         },
       });
@@ -3673,6 +3677,7 @@ export class SkyIslandScene extends Phaser.Scene {
       if (this.templeIndex === -1) {
         // First encounter
         this.checkpoint("first-spirits", { reading: true });
+        this.band.interlude = "Light spills from the lanterns.";
         this.time.delayedCall(1600, () => this.onFirstEncounterCleared());
       } else {
         this.checkpoint("temple-cleared", { index: this.templeIndex });

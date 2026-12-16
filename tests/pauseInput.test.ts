@@ -39,7 +39,9 @@ class TestCloudSaveError extends Error {}
 class TestSaveConflictError extends Error {}
 class TestSaveReloadRequiredError extends Error {}
 let localSaveNotices = 0;
-const Pause = compile(`class Pause { ${resume.getText(pauseSource)} ${leave.getText(pauseSource)} ${chooseSave.getText(pauseSource)} }`, "Pause", {
+const touchMenu = pauseClass.members.filter(member => ["playReadout", "chooseRow", "reviewSaves"].includes(member.name?.getText(pauseSource) ?? ""))
+  .map(member => member.getText(pauseSource)).join("\n");
+const Pause = compile(`class Pause { ${touchMenu} ${resume.getText(pauseSource)} ${leave.getText(pauseSource)} ${chooseSave.getText(pauseSource)} }`, "Pause", { SHORTCUTS: "Keyboard controls",
   acknowledgeGameInterruption, KEY: "ChapterPauseMenu", CloudSaveError: TestCloudSaveError, SaveConflictError: TestSaveConflictError, SaveReloadRequiredError: TestSaveReloadRequiredError, rememberLocalSaveNotice() { localSaveNotices++; },
 });
 const install = pauseSource.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === "installChapterMenu")!;
@@ -542,4 +544,34 @@ await suite("pause input: opening guards, repeats, modifiers and typing cancella
   typing.dispatch("Escape", "pause-first");
   assert(typing.state.ownerActive && !typing.state.pauseActive, "the next deliberate Escape cleanly resumes that menu");
   assertEqual(typing.state.launches, 1, "the resume event never reopens the newly paused chapter");
+});
+
+
+await suite("Pause touch controls share the keyboard actions and keep save review explicit", () => {
+  const f = fixture();
+  let title = 0, choices: number[] = [];
+  f.owner.scene.start = (name: string) => { if (name === "TitleScene") title++; };
+  Object.assign(f.pause, {
+    sys: { isActive: () => f.state.pauseActive }, labels: ["Resume", "Save", "Difficulty: Standard"],
+    saveHint: text("Your place is saved."), message: text("Keyboard controls"),
+    activate: () => choices.push(f.pause.selected),
+  });
+  f.pause.config.store.get = () => ({ textScale: "large" });
+  const page = f.pause.playReadout();
+  assertEqual([page.caption, page.back, page.large, !!page.pause.reviewSaves], ["", "Resume", true, false], "no arrow-key instructions or spurious review action");
+  page.pause.choose(2);
+  f.pause.busy = true;
+  page.pause.choose(1);
+  f.pause.busy = false;
+  page.pause.choose(7);
+  assertEqual(choices, [2], "one tap changes one setting and no stale or busy tap can leave");
+  f.pause.canResolve = true;
+  f.pause.message.setText("Both journeys are preserved.\nPress T or click here to review saved journeys at the title.");
+  const conflict = f.pause.playReadout();
+  assertEqual(conflict.caption, "Both journeys are preserved.", "the reason remains visible without a missing T key");
+  conflict.pause.reviewSaves();
+  assertEqual(title, 1, "the touch action opens saved journeys");
+  page.pause.choose(2);
+  assertEqual(choices, [2], "buttons cannot trigger a stopped menu");
+  f.menu.destroy();
 });

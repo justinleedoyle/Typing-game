@@ -1260,6 +1260,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
     this.beginCombatWave();
     this.time.delayedCall(800, () => this.watchForWaveClear(() => {
       this.checkpoint("act2");
+      this.band.interlude = "The golem turns aside.";
       this.time.delayedCall(800, () => this.startAct2());
     }));
   }
@@ -1288,6 +1289,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
     this.band.setObjective("Training complete. Press Enter or Space to descend to the foundry.");
     this.readThen(() => {
       this.band.setObjective("Training complete. Descending to the foundry.");
+      this.band.interlude = this.narration.currentText();
       this.time.delayedCall(460, () => this.descendWrenToFoundry(() => {
         this.time.delayedCall(260, () => this.startWave1());
       }));
@@ -1929,6 +1931,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
     let phaseIdx = startIndex;
     const nextWord = (): void => {
       if (phaseIdx >= BOSS_PHASE1_WORDS.length) {
+        this.band.interlude = "A glint of brass shines through the iron.";
         this.time.delayedCall(1000, () => this.startBossPhase2());
         return;
       }
@@ -1976,6 +1979,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
     let phaseIdx = startIndex;
     const nextWord = (): void => {
       if (phaseIdx >= BOSS_PHASE2_WORDS.length) {
+        this.band.interlude = "The golem waits for its true name.";
         this.time.delayedCall(1000, () => this.startBossPhase3());
         return;
       }
@@ -2472,7 +2476,9 @@ export class ClockworkForgeScene extends Phaser.Scene {
         }
       });
       this.checkpoint("ending");
-      this.band.setObjective("The forge's name is sealed. Return to the portal.");
+      const sealed = "The forge’s name is sealed.";
+      this.band.setObjective(sealed);
+      this.band.interlude = sealed;
       this.time.delayedCall(1000, () => this.startEnding());
     }, "none", seal, "true-name");
   }

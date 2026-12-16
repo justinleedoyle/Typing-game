@@ -4,7 +4,7 @@ import { installChapterMenu } from "../game/ui/pauseMenu";
 import { realmExitHint } from "../game/ui/navigationPolicy";
 import { rememberRealmFork, resolveRealmFork, resolveCompanionDecision, rememberCompanionDecision, type RealmFork } from "../game/realmChoices";
 import { ChapterReading } from "../game/ui/chapterReading";
-import { decorativeTween, reducedFlashes, reducedMotion } from "../game/presentation";
+import { decorativeTween, reducedFlashes, reducedMotion, tuckAwayForStory } from "../game/presentation";
 import Phaser from "phaser";
 import { stageRealmFooting } from "../game/realmFooting";
 import { applySceneActorLighting } from "../game/actorLighting";
@@ -265,7 +265,7 @@ export class SunkenBellScene extends Phaser.Scene {
 
   playReadout(): PlayReadout {
     const display = chapterReadout(this.typingInput, this.narration, this.reading, this.band);
-    if (this.breathActive) display.status = `Air ${Math.round(this.breath.getFraction() * 100)}%`;
+    if (this.breathActive && display.presentation !== "story") display.status = `Air ${Math.round(this.breath.getFraction() * 100)}%`;
     if (this.rhythmPracticeActive && this.rhythmPracticeCoach?.text) display.task = this.rhythmPracticeCoach.text;
     if (this.beatPhase !== "free" && !display.reading && display.words?.length) {
       // The Warden has already introduced the faster tempo on a reading
@@ -570,6 +570,7 @@ export class SunkenBellScene extends Phaser.Scene {
       .setDepth(1500)
       .setAlpha(0);
 
+    tuckAwayForStory(this, this.breathBar, this.breathLabel);
     this.beatClock = new BeatClock(this, {
       tempoMs: 2000,
       audio: false,
@@ -1546,6 +1547,7 @@ export class SunkenBellScene extends Phaser.Scene {
     const advance = (): void => {
       this.checkpoint("descent", { index });
       if (index >= DESCENT_LANTERN_WORDS.length) {
+        this.band.interlude = "One by one, the lanterns light the way down.";
         this.time.delayedCall(320, () => {
           setWrenPose(this.wrenSprite, "swim", WREN_X < this.wrenContainer.x);
           this.swimWrenToX(WREN_X, WREN_Y, () => {
@@ -2112,6 +2114,7 @@ export class SunkenBellScene extends Phaser.Scene {
     ];
     this.narration.clear();
     this.setStoryObjective(captions[index]!);
+    this.band.interlude = captions[index];
     this.time.delayedCall(1200, () => {
       if (index === 0) this.startAct2();
       else if (index === 1) this.startAntiphon();
@@ -2743,6 +2746,9 @@ export class SunkenBellScene extends Phaser.Scene {
           if (remaining === 0) {
             this.clearActiveTargets();
             this.checkpoint("warden1-cleared");
+            const response = "The last word sinks into the water.";
+            this.setStoryObjective(response);
+            this.band.interlude = response;
             this.time.delayedCall(800, () => this.showWardenPhase1Cleared(wardenSprite));
           }
         },
@@ -2753,6 +2759,7 @@ export class SunkenBellScene extends Phaser.Scene {
 
   private showWardenPhase1Cleared(wardenSprite: Phaser.GameObjects.Image): void {
     this.checkpoint("warden1-cleared");
+    this.setStoryObjective("The Warden stirs.");
     this.setNarrator("Its eyes open.");
     this.flashWardenAwake(wardenSprite, false);
     this.readThen(() => this.startWardenPhase2(wardenSprite));
@@ -2768,7 +2775,9 @@ export class SunkenBellScene extends Phaser.Scene {
 
   private startWardenPhase2(wardenSprite: Phaser.GameObjects.Image): void {
     this.checkpoint("warden2");
-    this.beatPhase = "on";
+    // The clock keeps its tempo through both pages, but the pulse and
+    // echo belong to the words. This also covers a direct checkpoint load.
+    this.setStoryObjective("");
     // Double tempo — the tide rises and the world speeds up. The window
     // tightens with it (tempo-scaled: ~175ms now).
     this.beatClock.setTempo(1000);
@@ -2787,6 +2796,7 @@ export class SunkenBellScene extends Phaser.Scene {
     this.readThen(() => {
       // The full rhythm lesson has its own reading pause. Leave room for
       // all three phrases and the live timing cue once the words appear.
+      this.beatPhase = "on";
       this.setNarrator("The tide rises. The tempo doubles.");
       phrases.forEach((word, i) => {
         const pos = this.wardenWordPosition(wardenSprite, word, i, phrases.length);
@@ -2801,8 +2811,9 @@ export class SunkenBellScene extends Phaser.Scene {
             if (remaining === 0) {
               this.clearActiveTargets();
               this.checkpoint("warden3");
-              // Phase 3's passage flows freely mid-word again — de-sync off.
-              this.beatLocked = false;
+              const response = "The Warden’s eyes grow brighter.";
+              this.setStoryObjective(response);
+              this.band.interlude = response;
               // Brighten the warden's eyes
               this.flashWardenAwake(wardenSprite, true);
               // Scratched fragment ~~Ag~~ — second letter pair of the
@@ -3419,6 +3430,7 @@ export class SunkenBellScene extends Phaser.Scene {
           this.clearActiveTargets();
           playChime();
           this.checkpoint("ending");
+          this.band.interlude = "The bell’s name is sealed.";
           this.time.delayedCall(600, () => this.startEnding());
         },
       });
@@ -4720,6 +4732,8 @@ export class SunkenBellScene extends Phaser.Scene {
     this.band.setObjective(text);
     this.tweens.killTweensOf(this.beatRing);
     this.tweens.killTweensOf(this.offbeatRing);
+    this.tweens.killTweensOf(this.echoDim);
+    this.echoDim.setAlpha(0);
     this.beatRing.setAlpha(0);
     this.offbeatRing.setAlpha(0);
     this.rhythmTrack?.setAlpha(0);

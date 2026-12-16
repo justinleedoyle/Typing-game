@@ -72,7 +72,7 @@ function encounter(tempo: number, phase: "on" | "off" | "free", reducedFlashes =
 }
 
 await suite("Bell rhythm cue: the neutral resting ring remains findable between exact timed invitations", () => {
-  const f = encounter(2000, "on");
+  const f = encounter(2000, "on", false);
   const track: any = { x: 0, y: 0, alpha: 1, depth: 0,
     setPosition(x: number, y: number) { this.x = x; this.y = y; return this; },
     setDepth(depth: number) { this.depth = depth; return this; },
@@ -90,7 +90,10 @@ await suite("Bell rhythm cue: the neutral resting ring remains findable between 
   assertEqual(f.pulses.find(pulse => pulse.ring === f.blue)!.duration, 350, "discoverability cannot lengthen the original acceptance pulse");
   assert(!f.pulses.some(pulse => pulse.ring === track), "the location marker cannot fade out or inherit the timing pulse's scale");
   f.harness.band.setObjective = noop;
+  assertEqual(f.dim.alpha, 1, "the combat echo was active at the end of the word");
   f.harness.setStoryObjective("Continue when ready.");
+  f.harness.onBeatTick();
+  assertEqual(f.dim.alpha, 0, "the story removes a live echo and the clock cannot put it back");
   assertEqual([track.alpha, f.blue.alpha, f.orange.alpha], [0, 0, 0], "ordinary story phases remove both the resting location and timed invitation");
 });
 

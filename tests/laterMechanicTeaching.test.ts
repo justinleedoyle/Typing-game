@@ -730,7 +730,7 @@ await suite("Sky crossing beams: hazards leave story scenes and return for movin
   s.startTemple = Gate.prototype.startTemple;
   s.startSealedScrollTemple = actualMethod(sky, "startSealedScrollTemple").prototype.startSealedScrollTemple;
   s.startEttaEncounter = actualMethod(sky, "startEttaEncounter").prototype.startEttaEncounter;
-  s.onTempleCleared = actualMethod(sky, "onTempleCleared").prototype.onTempleCleared;
+  s.onTempleCleared = actualMethod(sky, "onTempleCleared", { SEALED_SCROLL_TEMPLE_IDX: 2 }).prototype.onTempleCleared;
   s.update = actualMethod(sky, "update", {
     blurAmountAt: () => 0.75, LANTERN_BLUR_XS: [480, 960, 1440], LANTERN_BLUR_RADIUS: 130,
   }).prototype.update;

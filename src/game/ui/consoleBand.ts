@@ -179,6 +179,8 @@ export class ConsoleBand {
   /** A realm stamp and the walk back out of a memory have no more
    * typing. Each new visit creates its own band. */
   returningToLibrary = false;
+  /** A scripted beat with no answer yet. Replaced by the next task or line. */
+  interlude?: string;
   /** World Y of the band's top edge — scenes keep the action above this. */
   readonly bandTopY: number;
   /** Absolute screen anchor for the HeartSoulHud (right-aligned, plate off). */
@@ -302,6 +304,7 @@ export class ConsoleBand {
       this.objectiveValue = "";
       if (!this.noticeActive) this.renderObjective("task", "");
     }
+    if (reading) this.interlude = undefined;
     this.readingActive = reading;
     this.updateReadoutVisibility();
   }
@@ -358,6 +361,7 @@ export class ConsoleBand {
   }
 
   setObjective(text: string): void {
+    this.interlude = undefined;
     const trimmed = text.trim();
     const changed = trimmed !== this.objectiveValue;
     this.objectiveValue = trimmed;

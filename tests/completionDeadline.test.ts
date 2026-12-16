@@ -337,7 +337,7 @@ await suite("Sky expiry: actual last scroll misses hand fresh input to the libra
   const Sky = methods("../src/scenes/SkyIslandScene.ts", [
     "onPhraseResolved", "onTempleCleared", "startFork1", "lockChoice", "settleForkChoice",
   ], { playWrenHurt() {}, reducedMotion: () => true, ETTA_CHOICE_WORD_LIFT: 244,
-    TEMPLE_PHRASE_CONFIGS: Array.from({ length: 5 }, () => ({})) });
+    SEALED_SCROLL_TEMPLE_IDX: 2, TEMPLE_PHRASE_CONFIGS: Array.from({ length: 5 }, () => ({})) });
   const input = new TypingInputController();
   const callbacks: Array<() => void> = [];
   const checkpoints: Array<{ step: string; data: Record<string, unknown> }> = [];

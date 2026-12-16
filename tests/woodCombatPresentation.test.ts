@@ -123,7 +123,7 @@ await suite("Wood vertical arrivals: all four compass ghosts land on screen and 
   let advanced = 0;
   Object.assign(s, {
     scale: { width: 1920, height: 1080 }, ghosts: [], activeTargets: [], combat: { advanceMult: 1 },
-    ensureCompassDrawn() {}, drawGhostInto() {}, onWaveCleared: () => { advanced += 1; },
+    band: {}, ensureCompassDrawn() {}, drawGhostInto() {}, onWaveCleared: () => { advanced += 1; },
     typingInput: { register: (target: Target) => registered.add(target), unregister: (target: Target) => registered.delete(target) },
     add: { container: (x: number, y: number) => ({ x, y, alpha: 0, scene: true, scaleX: 1, scaleY: 1,
       setAlpha(alpha: number) { this.alpha = alpha; }, setScale(x: number, y = x) { this.scaleX = x; this.scaleY = y; }, destroy() {} }) },
@@ -154,6 +154,7 @@ await suite("Wood vertical arrivals: all four compass ghosts land on screen and 
     if (index < 3) assertEqual(timers.filter(timer => timer.ms === 1000).length, 0, "three defeats cannot incorrectly finish a four-ghost wave");
   }
   assertEqual(registered.size, 0, "all four typed defeats detach their answers");
+  assert(s.band.interlude?.includes("spirit fades"), "the finished wave releases the ward keyboard during the scripted wait");
   const completion = timers.filter(timer => timer.ms === 1000);
   assertEqual(completion.length, 1, "fourth defeat schedules the existing continuation once");
   completion[0].next();

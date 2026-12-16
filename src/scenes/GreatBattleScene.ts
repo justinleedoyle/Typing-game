@@ -592,7 +592,7 @@ export class GreatBattleScene extends Phaser.Scene {
     } else if (this.watchingLord) {
       display.presentation = "story";
       display.task = "";
-    } else if (this.candleGroup) {
+    } else if (this.candleGroup && display.presentation !== "story") {
       display.status = this.candles === 1 ? "1 candle" : `${this.candles} candles`;
     }
     display.large = this.store.get().textScale === "large";
@@ -2331,7 +2331,9 @@ export class GreatBattleScene extends Phaser.Scene {
 
     if (this.waveQueue.length === 0) {
       this.watchingLord = true;
+      this.band.interlude = "The wall holds.";
       this.time.delayedCall(1000, () => {
+        this.band.interlude = undefined;
         this.narration.say("finale_phase1_lord_arrives");
         this.time.delayedCall(1800, () => this.transitionToPhase2());
       });
@@ -2998,6 +3000,7 @@ export class GreatBattleScene extends Phaser.Scene {
 
     if (satchel.includes(waveDef.companionId)) {
       this.showCompanionCameo(waveDef);
+      this.band.interlude = waveDef.companionLine;
       this.band.showNotice(waveDef.companionLine, {
         label: "ally",
         itemId: waveDef.companionId,

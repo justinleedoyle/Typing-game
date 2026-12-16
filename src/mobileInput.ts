@@ -28,8 +28,15 @@ export function standaloneKeyActivation(event: {
 }
 
 /** Captions are shared with the hardware game. These are the equivalent
- * gestures for the one-letter Shift key and the locking Caps key. */
-export function touchInstructions(text: string, reading = false): string {
+ * gestures and control labels for the current touch layout. */
+export function touchInstructions(text: string, reading = false, browsing = false): string {
+  // Once the keyboard is visible, the normal typed shortcuts are enough.
+  if (browsing) {
+    text = text
+      .replace(/^Turn the page or type a realm name to jump to its chapter\./, "Use Next or tap Show keys to type a realm name.")
+      .replace(/^Type a realm name, then a title\./, "Tap Show keys to type a realm name. Repeat for a title.")
+      .replace("Type overview to return to the first page.", "Tap Show keys, then type overview to go back.");
+  }
   return text
     .replace(/\bBackspace\b/g, "⌫")
     .replace("Watch the blue rhythm ring below. Start a word as it opens, then finish its letters freely.",

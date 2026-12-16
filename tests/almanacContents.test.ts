@@ -7,6 +7,7 @@ import { drawRealmGlyph, REALM_GLYPHS } from "../src/game/ui/realmGlyph";
 import { RELICS } from "../src/game/relics";
 import { emptySave, SaveStore, type SaveState } from "../src/game/saveState";
 import { TypingInputController, type WordTarget } from "../src/game/typingInput";
+import { touchInstructions } from "../src/mobileInput";
 import { navigationAction } from "../src/game/ui/navigationPolicy";
 
 // The actual book, page-link implementation and typing controller run together.
@@ -135,6 +136,9 @@ await suite("Almanac contents: empty and partial books expose only the original 
   assertEqual(empty.book.playReadout().words.map((w: any) => w.remaining), ["contents"], "Close has its own on-screen key");
   empty.type("contents");
   assert(empty.book.contentsOpen, "the visible typed command opens the in-book index");
+  const emptyIndex = empty.book.playReadout().caption;
+  assert(touchInstructions(emptyIndex, false, true).includes("Show keys, then type overview"), "a hidden keyboard has a way back to the first page");
+  assertEqual(touchInstructions(emptyIndex), emptyIndex, "no Show keys hint while typing");
   assertEqual([empty.book.pageStack.length, empty.book.directTargets.length], [1, 0], "early stamps and unknown ids cannot unlock an uncleared realm");
   assert(empty.displays.some(display => display.text === "No realm chapters stamped yet."), "empty contents explains why no chapter can be opened");
   empty.book.openPage(1); assert(empty.book.contentsOpen && empty.book.currentPage === 0, "an invalid direct destination cannot leave the safe index");
@@ -145,6 +149,9 @@ await suite("Almanac contents: empty and partial books expose only the original 
   state.almanacLore = ["the-hundred-quiet-years", "the-firefly-trail", "the-huntress-song", "the-wounded-foxs-name", "scholar-ettas-last-volume", "unknown-page"];
   const f = fixture(state), before = journey(f.store.get());
   assertEqual(f.book.playReadout().pageTurns, { previous: false, next: true }, "only the next spread is available from overview");
+  const overview = f.book.playReadout().caption;
+  assert(touchInstructions(overview, false, true).startsWith("Use Next or tap Show keys"), "the reader offers both navigation methods");
+  assertEqual(touchInstructions(overview), overview, "the typing layout already has keys");
   assertEqual(f.book.pageStack.map((entry: any) => entry.loreId ?? entry.realmId ?? entry.kind),
     ["overview", "winter-mountain", "the-hundred-quiet-years", "the-firefly-trail"], "existing Winter choice filters and cleared-realm gate retain their exact page order");
   assertEqual(f.book.directTargets.map((target: WordTarget) => target.remaining()), ["winter mountain"], "the overview links only a stamped chapter");
@@ -163,6 +170,9 @@ await suite("Almanac contents: empty and partial books expose only the original 
   f.key("Escape");
   assertEqual([readout().back, readout().pageTurns.next], ["Close", true], "releasing the command restores page turns");
   f.type("contents"); assertEqual(f.book.directTargets.map((target: WordTarget) => target.remaining()), ["winter mountain"], "only the earned realm gets a typed index link");
+  const index = touchInstructions(readout().caption, false, true);
+  assert(index.includes("Show keys") && index.includes("Winter Mountain · page 2 · 2 discoveries"), "the key hint preserves the index and page locations");
+  assertEqual(touchInstructions(readout().caption), readout().caption, "the open keyboard keeps ordinary title instructions");
   assert(readout().caption.includes("Winter Mountain · page 2 · 2 discoveries"),
     "the reading pane pairs the correct named chapter with its page and discovery count");
   f.type("winter mountain"); assertEqual(f.book.currentPage, 1, "the realm command directly opens the original summary spread");

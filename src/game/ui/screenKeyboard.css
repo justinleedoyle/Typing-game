@@ -690,8 +690,9 @@
   background: #251e25;
 }
 [data-reader] .typewriter [data-key=Enter],
-[data-reader=browse] .typewriter [data-key=ArrowRight] {
-  flex: 1.38;
+[data-reader=browse] .typewriter [data-key=ArrowRight] { flex: 1.38; }
+[data-reader] .typewriter [data-key=Enter],
+[data-reader=browse] .typewriter [data-key=ArrowRight]:enabled {
   font-weight: 700;
   color: #312012;
   background: linear-gradient(174deg, #ffecb9 0%, #f5d28d 58%, #e0ad5b);

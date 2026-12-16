@@ -71,6 +71,16 @@ function makeReadout(toggle: HTMLButtonElement) {
   const overflow = new ResizeObserver(() => { refreshOverflow(copy); refreshOverflow(words); });
   overflow.observe(copy); overflow.observe(words);
   let lastWords = "", lastCopy = "", lastFill = "";
+  // A keyboard changes both the line wrapping and the height of the page.
+  // Measure before changing the layout and restore after the key rows settle.
+  const bookmark = () => {
+    const distance = copy.scrollHeight - copy.clientHeight;
+    const fraction = distance > 0 ? copy.scrollTop / distance : 0;
+    return () => {
+      copy.scrollTop = fraction * (copy.scrollHeight - copy.clientHeight);
+      refreshOverflow(copy);
+    };
+  };
   const replay = () => {
     copy.scrollTop = 0;
     // A replay repeats identical text. Give it a visible response even in
@@ -80,13 +90,14 @@ function makeReadout(toggle: HTMLButtonElement) {
       copy.animate([{ opacity: .65, transform: "translateY(3px)" }, { opacity: 1, transform: "none" }], 220);
     }
   };
-  return { panel, replay, destroy: () => overflow.disconnect(), update(scene: string, display: PlayReadout, keys: TypewriterKeys) {
+  return { panel, replay, bookmark, destroy: () => overflow.disconnect(), update(scene: string, display: PlayReadout, keys: TypewriterKeys, mode: TouchLayout) {
     setKeyText(where, CHAPTERS[scene]);
     setKeyText(status, display.status);
     panel.classList.toggle("large", Boolean(display.large));
     panel.classList.toggle("book", scene === "AlmanacScene");
     panel.classList.toggle("moving-scrolls", !!display.movingScrolls);
-    const copyText = touchInstructions(display.caption ?? "", !!display.reading);
+    const browsing = mode === "browse";
+    const copyText = touchInstructions(display.caption ?? "", !!display.reading, browsing && scene === "AlmanacScene");
     const turn = caption.textContent !== copyText;
     setKeyText(speaker, display.speaker);
     setKeyText(caption, copyText);
@@ -115,7 +126,7 @@ function makeReadout(toggle: HTMLButtonElement) {
     setKeyText(timing, cue ? (cue.ready ? ring + (cue.boundary ? " · hyphen now" : " · start now")
       : "Wait for " + ring.toLowerCase() + (cue.boundary ? " · hyphen" : "")) : "");
     const caseCue = keys.caseCue(display.words ?? []);
-    const nextWords = JSON.stringify([display.reading, display.words, display.revisits, display.movingScrolls, caseCue, cue?.ready]);
+    const nextWords = JSON.stringify([browsing, display.reading, display.words, display.revisits, display.movingScrolls, caseCue, cue?.ready]);
     if (lastWords === nextWords) return;
     lastWords = nextWords;
     const position = words.scrollTop;
@@ -132,7 +143,8 @@ function makeReadout(toggle: HTMLButtonElement) {
       if (actions.length) {
         const choosing = actions.length > 1 && actions.every(w => w.choice);
         words.classList.toggle("story-choices", choosing);
-        const prompt = cue && !cue.ready ? "Next" : caseCue || (choosing ? "Type one" : "Type");
+        const prompt = browsing ? "Show keys, then type"
+          : cue && !cue.ready ? "Next" : caseCue || (choosing ? "Type one" : "Type");
         // A long single passage already has its own typing instruction.
         // Reserve the full line for its first letters on short phones.
         if (!display.movingScrolls && (actions.length > 1 || actions[0].matchCase || actions[0].typed.length + actions[0].remaining.length < 44)) {
@@ -240,7 +252,9 @@ export function installScreenKeyboard(game: Phaser.Game) {
     const controls: string[] = [];
     if (reader && !data.automatic) {
       controls.push("Escape");
-      if (mode === "browse") controls.push(...nav);
+      // A one-page Almanac only needs Close. Keep the arrows in place
+      // at either end of a longer book so the other direction stays put.
+      if (mode === "browse" && (!turns || turns.previous || turns.next)) controls.push(...nav);
       if (data.reading === "replay") controls.push("r");
       if (data.reading) controls.push("Enter");
     }
@@ -371,6 +385,9 @@ export function installScreenKeyboard(game: Phaser.Game) {
     if (changed || next.presentation !== "browse" || data.back === "Release" ||
         next.status !== data.status || next.speaker !== data.speaker) showBrowseKeys = false;
     const nextMode = touchLayout(next, !changed && mode === "story", showBrowseKeys);
+    const restorePlace = !changed && nextMode !== mode && next.presentation === "browse"
+      && next.status === data.status && next.speaker === data.speaker && next.caption === data.caption
+      ? readout.bookmark() : undefined;
     if (changed || nextMode !== mode) {
       // The last row reuses Enter and Escape. Do not leave focus on a
       // repurposed reading button that could consume the next typed space.
@@ -394,7 +411,8 @@ export function installScreenKeyboard(game: Phaser.Game) {
     strip.classList.toggle("hyphen-ready", Boolean(data.timing?.boundary && data.timing.ready));
     if (strip.inert !== !!data.automatic) strip.inert = !!data.automatic;
     renderKeys();
-    readout.update(name, data, state);
+    readout.update(name, data, state, mode);
+    restorePlace?.();
   };
   const resize = () => { suggested = suggestScreenKeys(); useKeys = screenKeysChosen(); draw(); };
   show.hidden = readout.panel.hidden = strip.hidden = true;

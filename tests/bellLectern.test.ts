@@ -78,6 +78,7 @@ function fixture(reduced = false) {
       destroy() { if (!this.scene) return; this.scene = false; for (const child of this.children) child.destroy?.(); for (const callback of callbacks.splice(0)) callback(); },
     };
   }
+  const marks: number[] = [];
   const globals: Record<string, unknown> = {
     // Artwork failure lifecycle is covered by assetLoadRecovery.test; this fixture isolates staging.
     beginAssetLoad: noop, assetLoadBlocked: () => false,
@@ -89,7 +90,7 @@ function fixture(reduced = false) {
     attachWordBodyAnchor: (_scene: unknown, body: any, _target: unknown, options: any) => {
       const anchor = { body, options, destroyed: false, destroy() { this.destroyed = true; } }; anchors.push(anchor); return anchor;
     },
-    playWrenFocus: noop, playClaimLine: noop, playBodyTypePulse: noop, playBodyImpact: noop,
+    listenToSpeaker: noop, lightLectern: () => (f: number) => marks.push(f),
     playActorAttention: (_scene: unknown, body: any) => attention.push(body),
     playChime: () => { rewards += 1; },
   };
@@ -117,6 +118,7 @@ function fixture(reduced = false) {
   scene.init({ store: scene.store });
   return { scene, images, targets, tweens, anchors, loaded, save, captions, tasks, attention,
     doors: () => doors, rewards: () => rewards, gate: () => next,
+    marks,
     continue() { assert(next, "the earned memory remains held for native Continue"); const callback = next!; next = undefined; callback(); },
   };
 }
@@ -143,7 +145,8 @@ await suite("Bell lectern: actual alpha fit plants the accepted stone and keeps 
     assert(target.y + 32 < top, "the target plate clears the actual painted pages");
     assert(target.x + 130 < f.scene.wrenContainer.x - 90, "the complete readable target clears Wren's hood");
     assertEqual(f.anchors[0].body, cue, "the existing readable tether still belongs to the physical stand");
-    target.onClaim(); target.onAdvance();
+    target.onClaim(); target.onProgress(2, 7); target.onProgress(1, 7); target.onProgress(0, 7);
+    assertEqual(f.marks, [2/7, 1/7, 0], "ink follows the live cursor in both directions, without granting lore");
     assert(!f.attention.includes(cue), "reading never scales the solid stone");
     assert(f.tweens.filter(tween => tween.targets === cue).every(tween => !["x", "y", "scaleX", "scaleY", "repeat"].some(key => key in tween)), "appearance and feedback cannot bob, slide or breathe the planted lectern");
     assertEqual([cue.x, cue.y, image.x, image.y], [700, 750, 0, 72], "interaction feedback preserves the floor position");

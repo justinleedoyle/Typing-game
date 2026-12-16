@@ -2,6 +2,7 @@ import { attachWrenHeldPropFixture } from "./_wrenHeldProp";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
 import { assert, assertEqual, suite } from "./_assert";
+import { NaveLight } from "../src/game/bellDoor";
 import { bellIndex } from "../src/game/bellCheckpoint";
 import { isOffBeat, isOnBeat } from "../src/game/beatGate";
 
@@ -23,11 +24,11 @@ const code = ts.transpileModule(`${constants}\nclass Harness { static nave = NAV
   compilerOptions: { target: ts.ScriptTarget.ES2022 },
 }).outputText;
 const noop = () => {};
-const Harness = new Function("attachWrenHeldProp", "bellIndex", "reducedFlashes", "reducedMotion", "PALETTE_HEX", "Phaser",
+const Harness = new Function("NaveLight", "attachWrenHeldProp", "bellIndex", "reducedFlashes", "reducedMotion", "PALETTE_HEX", "Phaser",
   "applySceneActorLighting", "playWrenFocus", "playWrenAction", "playBodyImpact", "playDamageThud", "BELL_BURST_COLOR",
   "setWrenPose", "isPuristToggleKey", "playClack", "satchelIconFor", "playBellToll", "addLocalGroundShadow",
   `${code}; return Harness;`)(
-  attachWrenHeldPropFixture, bellIndex, (scene: { reducedFlashes: boolean }) => scene.reducedFlashes,
+  NaveLight, attachWrenHeldPropFixture, bellIndex, (scene: { reducedFlashes: boolean }) => scene.reducedFlashes,
   (scene: { reducedMotion: boolean }) => scene.reducedMotion,
   { frost: 0xabcdef, ember: 0xfedcba },
   { Math: { Clamp: (value: number, min: number, max: number) => Math.max(min, Math.min(value, max)) } },
@@ -204,7 +205,10 @@ class DoorPart {
   setData(key: string, value: unknown) { this.data[key] = value; return this; }
   getData(key: string) { return this.data[key]; }
   getByName(name: string) { return this.children.find(child => child.name === name) ?? null; }
-  add(child: DoorPart) { this.children.push(child); return this; }
+  active = true;
+  clear() { return this; } fillEllipse() { return this; }
+  strokeEllipse() { return this; }
+  add(child: DoorPart | DoorPart[]) { this.children.push(...[child].flat()); return this; }
   getIndex(child: DoorPart) { return this.children.indexOf(child); }
   addAt(child: DoorPart, index: number) { this.children.splice(index, 0, child); return this; }
   destroy() { this.children.forEach(child => child.destroy()); this.scene = null; }
@@ -227,7 +231,7 @@ function doorFixture(reducedMotion = false) {
   wren.add(wrenSprite);
   Object.assign(bell, {
     checkpoint() {},
-    reducedMotion, scale: { width: 1920, height: 1080 }, wrenContainer: wren, wrenSprite, fork1Choice: null,
+    data: { get: () => undefined }, reducedMotion, scale: { width: 1920, height: 1080 }, wrenContainer: wren, wrenSprite, fork1Choice: null,
     doorChantCue: null, doorForceCue: null, doorwayStage: null, doorwayPassagePending: false, doorwayPassageToken: 0,
     add: {
       container: (x: number, y: number) => new DoorPart(x, y), graphics: () => new DoorPart(),

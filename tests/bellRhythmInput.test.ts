@@ -216,6 +216,8 @@ await suite("Bell choir labels: ordinary and split ghosts opt into their existin
   for (const [index, restX] of [240, 1680, 480, 1440, 720].entries()) {
     bell.spawnGhost(-100, restX, 700 + index * 10, "sorrow", index * 350, 13000, index === 4);
     const config = configs.at(-1)!;
+    assertEqual(config.wrenX, restX < 960 ? 884 : 1036, "the approaching shroud stops at the near side of Wren’s cloak");
+    assert(config.wordAnchorY <= 580, "a passing hood stays below the words even in the lowest lane");
     assertEqual(config.wordAnchorX, restX, "the Bell alone pins each answer to its existing horizontal approach lane");
     assertEqual([config.restX, config.advanceMs, config.entranceDelayMs, config.word],
       [restX, 13000, index * 350, "sorrow"], "the ordinary body, deadline, stagger and answer are unchanged");
@@ -225,6 +227,7 @@ await suite("Bell choir labels: ordinary and split ghosts opt into their existin
       bell.spawnSplitGhost({ word, restX: parentX + dx, restY: 740 }, parentX);
     }
     const children = configs.slice(-2);
+    assert(children.every(child => child.wordAnchorY <= 580), "the two split labels clear all approaching ghosts");
     assertEqual(children.map((child) => child.wordAnchorX), [660, 780], "near-Wren splits retain two separate visible answer lanes");
     assertEqual(children.map((child) => [child.word, child.restX, child.restY, child.advanceMs]),
       [["ebb", 660, 740, 5000], ["drift", 780, 740, 5000]], "the authored split bodies and five-second deadlines are unchanged");

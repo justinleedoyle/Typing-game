@@ -24,6 +24,7 @@ interface FakeTarget {
   alpha: number;
   depth: number;
   onComplete: () => void;
+  onProgress: (cursor: number, length: number) => void;
   isComplete(): boolean;
   destroy(): void;
   setVisualAlpha(value: number): void;
@@ -38,10 +39,12 @@ function encounter(holdIntro = false) {
   const harness = new Harness();
   const captions: string[] = [];
   const tasks: string[] = [];
+  const light: number[] = [];
   let continueIntro: (() => void) | undefined;
   let defeats = 0;
   Object.assign(harness, {
     checkpoint() {},
+    wardenLight: { speak: (progress: number) => light.push(progress) },
     activeTargets: [] as FakeTarget[], typingInput: { register() {} },
     setNarrator: (text: string) => captions.push(text), playWardenStagePulse() {},
     band: { setObjective: (text: string) => tasks.push(text) },
@@ -49,10 +52,10 @@ function encounter(holdIntro = false) {
     readThen: (next: () => void) => { continueIntro = next; },
     wardenWordPosition: () => ({ x: 0, y: 0 }),
     beatClock: { onNextBeat: (run: () => void) => beats.push(run) },
-    makeWardenWord(_sprite: unknown, opts: { word: string; onComplete: () => void }) {
+    makeWardenWord(_sprite: unknown, opts: Pick<FakeTarget, "word" | "onComplete" | "onProgress">) {
       const target: FakeTarget = {
         word: opts.word, complete: false, destroyed: false, alpha: 0, depth: 0,
-        onComplete: opts.onComplete,
+        onComplete: opts.onComplete, onProgress: opts.onProgress,
         isComplete() { return this.complete; },
         destroy() { this.destroyed = true; },
         setVisualAlpha(value: number) { this.alpha = value; },
@@ -87,7 +90,7 @@ function encounter(holdIntro = false) {
   harness.startWardenPhase3({});
   const start = () => { continueIntro!(); beat(0); };
   if (!holdIntro) start();
-  return { spawned, advanceTo, beat, finish, defeats: () => defeats,
+  return { spawned, light, advanceTo, beat, finish, defeats: () => defeats,
     pending: () => beats.length, active: () => harness.activeTargets as FakeTarget[],
     captions, tasks, start };
 }
@@ -164,6 +167,29 @@ await suite("Bell Warden: late success preserves sentence checkpoints and reache
     fight.beat((index + 1) * 1000);
   }
   fight.advanceTo(11000);
+  assertEqual(fight.light.at(-1), 8, "the final spoken word settles the light before defeat");
   assertEqual(fight.defeats(), 1, "final delayed animation cannot trigger a second defeat");
   assertEqual(fight.pending(), 0, "completed passage has no stale beat callbacks");
+});
+
+await suite("Bell Warden: light follows partial words, a missed beat and the saved sentence", () => {
+  const fight = encounter();
+  for (let i = 0; i < 5; i++) {
+    fight.finish(i * 1000 + 810);
+    fight.beat((i + 1) * 1000);
+  }
+  const stale = fight.spawned.at(-1)!.target;
+  assertEqual(stale.word, "drink", "second sentence is in progress");
+  stale.onProgress(3, 5);
+  stale.onProgress(1, 5);
+  assertEqual(fight.light.slice(-2), [5.6, 5.2], "partial seal follows Backspace");
+  fight.beat(6000);
+  assertEqual(fight.light.at(-1), 4, "missing a word restores exactly the first sentence");
+  const count = fight.light.length;
+  stale.onProgress(5, 5);
+  stale.onComplete();
+  assertEqual(fight.light.length, count, "no late character or exit tween can finish the old seal");
+  fight.beat(7000);
+  fight.spawned.at(-1)!.target.onProgress(1, 1);
+  assertEqual(fight.light.at(-1), 5, "the next live attempt owns the seal");
 });

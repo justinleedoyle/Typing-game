@@ -47,6 +47,7 @@ for (const name of ["playChime", "playWaveSting", "playWrenAction", "playWrenFoc
   "playBodyTypePulse", "playActorAttention", "playPortalArrivalWake", "addLocalGroundShadow", "addContainerWake",
   "playDamageThud", "fadeOutStagedSprite", "playQuietLordIntrusion", "flashQuietLordFragment",
   "playRealmReturnDeparture", "playRealmClearResonance"]) globals[name] = noop;
+globals.lightLectern = () => noop;
 globals.attachWordBodyAnchor = () => ({ destroy() {} });
 const Bell = new Function(...Object.keys(globals), `${code}; return Bell;`)(...Object.values(globals));
 
@@ -152,6 +153,22 @@ function chosen(fork1: string | null, fork2: string | null): SaveState {
   return save;
 }
 
+await suite("Bell checkpoints: the tongue stays in hand across reload until the satchel acknowledgment", async () => {
+  const f = fixture(chosen("chant", "claim-tongue"));
+  f.scene.checkpoint("claim-tongue", { index: 1, reading: true });
+  const held = await f.reload(); held.scene.resumeBell();
+  const tongue = held.scene.heldTongue;
+  assert(held.hasGate() && tongue?.lit && tongue.parentContainer === held.scene.wrenContainer,
+    "the last letter has already moved the clapper from the bell to the lit hand");
+  assertEqual([held.scene.bellTongueCue, held.store.get().satchel], [null, []], "no second clapper at the bell or in the bag");
+  held.next();
+  assertEqual([tongue.scene, held.scene.heldTongue, held.store.get().satchel],
+    [false, undefined, ["bells-tongue"]], "Continue stows the held item once");
+  const stowed = await held.reload(); stowed.scene.resumeBell();
+  assert(!stowed.scene.heldTongue && !stowed.scene.bellTongueCue, "the stowed prop stays off stage");
+  assertEqual(stowed.store.get().satchel, ["bells-tongue"], "reopening the reward never duplicates it");
+});
+
 await suite("Bell checkpoints: schema helper and finite air restoration retain exact stakes", () => {
   for (const step of BELL_STEPS) assertEqual(bellStep(step), step, "every stable phase is recognized");
   assertEqual([bellStep("future"), bellIndex(-4, 4), bellIndex(99, 4), bellIndex(1.5, 4), bellIndex("2", 4)],
@@ -239,7 +256,7 @@ await suite("Bell checkpoints: lantern indices and Olin response gates resume wi
   const pose = () => [resumed.scene.wrenContainer.x, resumed.scene.wrenContainer.y, resumed.scene.wrenSprite.pose, resumed.scene.wrenSprite.left];
   assertEqual(pose(), [567, 687, "swim", true], "restoring a lamp restores Wren beside its rim without replaying a stroke");
   resumed.scene.swimWrenTowardDescentLantern(1);
-  assertEqual(pose(), [953, 737, "swim", false], "the middle lantern is lower and to the right");
+  assertEqual(pose(), [917, 737, "swim", false], "the lower middle lantern clears the edge of the fallen bell");
   resumed.scene.swimWrenTowardDescentLantern(2);
   assertEqual(pose(), [1353, 687, "swim", false], "the last stroke rises to the far lantern");
   assertEqual([resumed.scene.activeTargets[0].word, resumed.scene.descentLanterns[0].lit], ["glow", true], "the next lantern and completed light are reconstructed");

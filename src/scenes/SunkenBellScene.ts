@@ -34,6 +34,9 @@ import {
 import { tripMostAdvancedFoe } from "../game/companionTrip";
 import { isPuristToggleKey, togglePuristMode } from "../game/purist";
 import type { SaveCheckpoint, SaveStore } from "../game/saveState";
+import { NaveLight } from "../game/bellDoor";
+import { CathedralWater, hangLantern, honey, pearl, trace, wash } from "../game/bellWater";
+import { aurlandBindings, lightLectern, lightOlin, quietGhost, WardenLight } from "../game/bellActors";
 import { bellIndex, bellStep, type BellStep } from "../game/bellCheckpoint";
 import { TypingInputController } from "../game/typingInput";
 import { MovingWordEnemy } from "../game/movingWordEnemy";
@@ -49,19 +52,15 @@ import {
   attachWordBodyAnchor,
   playBodyContactCue,
   playBodyImpact,
-  playBodyTypePulse,
   playClaimLine,
   playActorAttention,
   playMeterPulse,
   playPortalArrivalWake,
-  playRealmClearResonance,
   playRealmReturnDeparture,
   playSceneEventPulse,
   stageContainerEntrance,
   stageAnchoredSprite,
   stageCompanionCameo,
-  stageTrueNameSeal,
-  dismissTrueNameSeal,
   type WordBodyAnchorHandle,
 } from "../game/livingScene";
 import { pickAdaptiveWords, SUNKEN_BELL_WORD_BANK } from "../game/wordBank";
@@ -72,7 +71,6 @@ import {
   flashWrenMiss,
   makeWrenSprite,
   playWrenAction,
-  playWrenFocus,
   playWrenHurt,
   listenToSpeaker,
   preloadWren,
@@ -115,11 +113,13 @@ interface DescentLantern {
   body: Phaser.GameObjects.Graphics;
   flame: Phaser.GameObjects.Graphics;
   center: boolean;
+  light: (progress: number) => void;
 }
 
 // Choir ghosts are now the shared MovingWordEnemy. The splitting ghost is the
 // canonical use of the enemy's declarative `split` capability (ebb/drift children).
 
+const BELL_NAME = "the bell remembers. the deep listens. the kingdom holds.";
 const GHOST_KNOCKBACK_PAUSE_MS = 2000;
 const WREN_X = 960;
 const WREN_Y = 820;
@@ -157,7 +157,7 @@ const WARDEN_Y = 648;
 const DESCENT_LANTERN_WORDS = ["swim", "glow", "breathe"] as const;
 const DESCENT_LANTERN_POSITIONS = [
   { x: 400, y: 600 },
-  { x: 1120, y: 650 },
+  { x: 1084, y: 650 }, // Clear of the sloping rim below the middle pillar.
   { x: 1520, y: 600 },
 ] as const;
 
@@ -182,8 +182,11 @@ export class SunkenBellScene extends Phaser.Scene {
   private revisitMemoryWordAnchor: WordBodyAnchorHandle | null = null;
   private wrenContainer!: Phaser.GameObjects.Container;
   private wrenSprite!: Phaser.GameObjects.Image;
-  /** King Aurland's painted sprite — fades in when he's freed at fork 2 and is
-   *  faded/destroyed when the realm moves past the fork (or on shutdown). */
+  private doorLight?: NaveLight;
+  private water?: CathedralWater;
+  private wardenLight?: WardenLight;
+  private olinLight?: ReturnType<typeof lightOlin>;
+  private bindings?: ReturnType<typeof aurlandBindings>;
   private aurlandImage?: Phaser.GameObjects.Image;
   private aurlandToken?: Phaser.GameObjects.Image;
   private aurlandBindingPending = false;
@@ -198,6 +201,10 @@ export class SunkenBellScene extends Phaser.Scene {
   private doorwayPassagePending = false;
   private doorwayPassageToken = 0;
   private aurlandFateCue: Phaser.GameObjects.Container | null = null;
+  private heldTongue?: Phaser.GameObjects.Image;
+  private revealKing?: (fraction: number) => void;
+  private moveTongue?: (warmth: number, take: number) => void;
+  private swimFish?: (join: boolean, f: number) => void;
   private bellTongueCue: Phaser.GameObjects.Container | null = null;
   private bellKeeperLectern: Phaser.GameObjects.Container | null = null;
 
@@ -356,7 +363,7 @@ export class SunkenBellScene extends Phaser.Scene {
     this.load.image("bell-companion-glass-fish", glassFishSprite);
     this.load.image("bell-companion-snow-fox", snowFoxSprite);
     this.load.image("band-portrait-runa", runaPortrait);
-    preloadSatchelIcons(this, [...(this.store.get().satchel ?? []), "lock-bar"]);
+    preloadSatchelIcons(this, [...(this.store.get().satchel ?? []), "lock-bar", "bells-tongue"]);
     preloadWren(this, { profile: true, swim: true });
   }
 
@@ -374,6 +381,7 @@ export class SunkenBellScene extends Phaser.Scene {
       .setOrigin(0)
       .setDisplaySize(this.scale.width, this.scale.height)
       .setDepth(-100);
+    this.water = new CathedralWater(this);
     addAmbientDrift(this, {
       kind: "bubble",
       count: 42,
@@ -580,6 +588,15 @@ export class SunkenBellScene extends Phaser.Scene {
     this.input.keyboard?.on("keydown", this.onKeyDown, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.aurlandBindingPending = false;
+      this.water = undefined;
+      this.wardenLight = undefined;
+      this.olinLight = undefined;
+      this.bindings = undefined;
+      this.swimFish = undefined;
+      this.revealKing = undefined;
+      this.moveTongue = undefined;
+      this.heldTongue?.destroy();
+      this.heldTongue = undefined;
       this.clearRhythmPractice();
       this.clearBellKeeperLectern();
       this.reading.destroy();
@@ -692,6 +709,7 @@ export class SunkenBellScene extends Phaser.Scene {
       case "warden-defeated": {
         const warden = this.drawWarden();
         this.flashWardenAwake(warden, true);
+        this.wardenLight?.speak(8);
         this.onWardenDefeated(warden); break;
       }
       case "fork2": this.startFork2(); break;
@@ -733,6 +751,11 @@ export class SunkenBellScene extends Phaser.Scene {
       this.openCathedralDoor(door, true);
     }
     const ending = resolveRealmFork("sunken-bell", "fork2", state.realms["sunken-bell"], state.satchel);
+    if (ending === "free-aurland" || ending === "claim-tongue") {
+      const silent = ending === "claim-tongue";
+      if (this.doorLight) this.doorLight.memory(silent, 0);
+      else this.water?.name(BELL_NAME, BELL_NAME.length, silent);
+    }
     let narratorLine: string;
     let words: string[];
 
@@ -772,7 +795,7 @@ export class SunkenBellScene extends Phaser.Scene {
       }
       const word = words[idx];
       if (word === undefined) return;
-      this.showRevisitMemoryCue(idx, words.length);
+      const reflect = this.showRevisitMemoryCue(idx, words.length);
       const wordPos = this.revisitMemoryWordPosition(idx, words.length);
       const target = this.makeWord({
         scene: this,
@@ -780,13 +803,8 @@ export class SunkenBellScene extends Phaser.Scene {
         x: wordPos.x,
         y: wordPos.y,
         fontSize: 40,
-        onClaim: () => {
-          playWrenFocus(this.wrenSprite);
-          this.pulseRevisitMemoryCue(false);
-        },
+        onProgress: (c, n) => reflect(c / n),
         onComplete: () => {
-          playWrenAction(this.wrenSprite);
-          this.pulseRevisitMemoryCue(true);
           playChime();
           idx += 1;
           this.typingInput.unregister(target);
@@ -804,42 +822,30 @@ export class SunkenBellScene extends Phaser.Scene {
     advance();
   }
 
-  private showRevisitMemoryCue(idx: number, total: number): void {
+  private showRevisitMemoryCue(idx: number, total: number) {
     this.dismissRevisitMemoryCue(false);
     const pos = this.revisitMemoryCuePosition(idx, total);
     if (Math.abs(pos.x - this.wrenContainer.x) > 64) listenToSpeaker(this.wrenSprite, pos.x);
-    const cue = this.add.container(pos.x, pos.y).setDepth(-1).setAlpha(0);
+    const cue = this.add.container(pos.x, pos.y).setDepth(-.5);
     this.revisitMemoryCue = cue;
-
-    cue.add(addLocalGroundShadow(this, 126, 18, { y: 11, alpha: 0.16 }));
-
-    const echo = this.add.graphics();
-    echo.fillStyle(BELL_BURST_COLOR, 0.1);
-    echo.fillEllipse(0, 0, 120, 38);
-    echo.lineStyle(2, BELL_BURST_COLOR, 0.32);
-    echo.strokeEllipse(0, 0, 106, 30);
-    echo.lineStyle(1.5, 0xd7fbff, 0.36);
-    echo.beginPath();
-    echo.arc(0, -7, 26, Math.PI * 0.1, Math.PI * 0.9);
-    echo.strokePath();
-    echo.lineStyle(1, 0xd7fbff, 0.32);
-    echo.lineBetween(-26, -7, -20, 13);
-    echo.lineBetween(26, -7, 20, 13);
-    echo.lineBetween(-20, 13, 20, 13);
-    echo.fillStyle(0xd7fbff, 0.42);
-    echo.fillCircle(0, 16, 3.4);
-    echo.fillCircle(-40, 1, 2.6);
-    echo.fillCircle(40, 1, 2.6);
-    cue.add(echo);
-
-    this.tweens.add({
-      targets: cue,
-      alpha: 0.8,
-      y: pos.y - 5,
-      duration: 320,
-      ease: "Sine.easeOut",
-      onComplete: () => addIdleBreath(this, cue, { dy: -2, durationMs: 2700 }),
-    });
+    const g = this.add.graphics().setName("tide-memory");
+    cue.add(g);
+    const reflect = (f: number) => {
+      if (!cue.active) return;
+      const still = this.fork2Choice === "claim-tongue";
+      if (this.fork2Choice) this.doorLight?.memory(still, (idx + f) / total);
+      const color = still ? 0xb6cae5 : 0x84fee3;
+      g.clear().setAlpha(reducedFlashes(this) ? .66 : 1);
+      wash(g, 0, 0, 185, 36, color, .34 + .39 * f);
+      for (const dir of [-1, 1]) {
+        const y = still ? -1 : 1;
+        trace(g, [[0,0],[dir*18,y*1],[dir*47,y*6],[dir*73,y*5],[dir*92,0]], .23 + f * .77, color, 2, .75);
+        trace(g, [[dir*4,8],[dir*25,11],[dir*50,12]], f, pearl, 1.4, .62);
+      }
+      if (!still) wash(g, 0, -12 * f, 80, 74 * f, honey, .42 * f);
+    };
+    reflect(0);
+    return reflect;
   }
 
   private revisitMemoryCuePosition(idx: number, total: number): { x: number; y: number } {
@@ -885,23 +891,6 @@ export class SunkenBellScene extends Phaser.Scene {
     this.revisitMemoryWordAnchor = null;
   }
 
-  private pulseRevisitMemoryCue(completion: boolean): void {
-    if (!this.revisitMemoryCue?.scene) return;
-    playActorAttention(this, this.revisitMemoryCue, {
-      scale: completion ? 1.04 : 1.018,
-      durationMs: completion ? 260 : 170,
-    });
-    playBodyImpact(this, this.revisitMemoryCue, {
-      kind: "mote",
-      color: BELL_BURST_COLOR,
-      offsetY: -16,
-      depth: 10,
-      ringRadius: completion ? 42 : 26,
-      count: completion ? 8 : 5,
-      durationMs: completion ? 430 : 240,
-    });
-  }
-
   private dismissRevisitMemoryCue(animate = true): void {
     this.releaseRevisitMemoryWordAnchor();
     const cue = this.revisitMemoryCue;
@@ -911,14 +900,13 @@ export class SunkenBellScene extends Phaser.Scene {
     }
     this.revisitMemoryCue = null;
     this.tweens.killTweensOf(cue);
-    if (!animate) {
+    if (!animate || reducedMotion(this)) {
       cue.destroy();
       return;
     }
     this.tweens.add({
       targets: cue,
       alpha: 0,
-      y: cue.y + 14,
       duration: 220,
       ease: "Sine.easeIn",
       onComplete: () => cue.destroy(),
@@ -952,6 +940,7 @@ export class SunkenBellScene extends Phaser.Scene {
     // The clock retains its exact timing through untimed story passages, but
     // only the visible teaching/combat rhythm owns an audible toll.
     playBellToll();
+    if (this.beatPhase === "on") this.water?.toll(false, this.beatClock.getWindowMs());
     this.rhythmTrack?.setAlpha(0.38);
     this.rhythmLabel.setAlpha(0.9);
     this.pulseBeatRing();
@@ -998,6 +987,7 @@ export class SunkenBellScene extends Phaser.Scene {
   /** Half-beat "answer now" pulse for the antiphon wave — ember, so it reads
    *  as the response to the frost toll-ring rather than the toll itself. */
   private pulseOffbeatRing(): void {
+    this.water?.toll(true, this.beatClock.getWindowMs());
     const ring = this.offbeatRing;
     ring.clear();
     ring.lineStyle(3, PALETTE_HEX.ember, 1);
@@ -1578,12 +1568,14 @@ export class SunkenBellScene extends Phaser.Scene {
         x: wordPos.x,
         y: wordPos.y,
         fontSize: 36,
-        onClaim: () => {
-          this.swimWrenTowardDescentLantern(lanternIndex);
-          playWrenFocus(this.wrenSprite, {
-            faceLeft: wordPos.x < this.wrenContainer.x,
-          });
-          this.pulseDescentLantern(lantern, false);
+        onProgress: (cursor, length) => {
+          const progress = cursor / length;
+          this.swimWrenTowardDescentLantern(lanternIndex, false, progress);
+          lantern.light(progress);
+        },
+        onAdvance: () => {
+          if (lanternIndex === 0) this.water?.bubbles(this.wrenContainer.x, this.wrenContainer.y - 70, 2);
+          if (lanternIndex === 2) this.water?.bubbles(lantern.container.x, lantern.container.y + 10, 3);
         },
         onComplete: () => {
           playWrenAction(this.wrenSprite, {
@@ -1592,6 +1584,12 @@ export class SunkenBellScene extends Phaser.Scene {
           releaseLanternAnchor();
           this.soundscape?.cue("bell-lantern");
           this.lightDescentLantern(lantern);
+          if (Math.abs(lantern.container.x - this.wrenContainer.x) < 305) {
+            playActorAttention(this, this.wrenSprite, {
+              lightFrom: lantern.container.x < this.wrenContainer.x ? "left" : "right",
+              scale: 1, durationMs: 890, tint: 0xffeac0,
+            });
+          }
           this.clearActiveTargets();
           index += 1;
           this.checkpoint("descent", { index });
@@ -1608,21 +1606,30 @@ export class SunkenBellScene extends Phaser.Scene {
   private descentLanternWordPosition(index: number): { x: number; y: number } {
     const pos = DESCENT_LANTERN_POSITIONS[index];
     if (!pos) return { x: WREN_X, y: WREN_Y - 180 };
-    if (index === 1) return { x: pos.x, y: pos.y - 86 };
-    return { x: pos.x, y: pos.y - 60 };
+    // Leave the moving chain visible as it catches the light.
+    return { x: pos.x + (index === 2 ? 48 : 0), y: pos.y - (index === 1 ? 230 : 205) };
   }
 
   /** The reaching hand is 148px from center, 86px above the pose origin.
    * End at the brass rim, leaving the lit glass and its word unobstructed. */
-  private swimWrenTowardDescentLantern(index: number, restored = false): void {
+  private swimWrenTowardDescentLantern(index: number, restored = false, progress = 1): void {
     const light = DESCENT_LANTERN_POSITIONS[index];
     if (!light) return;
-    const left = index === 0;
-    setWrenPose(this.wrenSprite, "swim", left);
-    this.swimWrenToX(light.x + (left ? 167 : -167), light.y + 87, undefined, restored);
+    const previous = DESCENT_LANTERN_POSITIONS[index - 1];
+    const fromX = previous ? previous.x + (index === 1 ? 167 : -167) : WREN_X;
+    const fromY = previous ? previous.y + 87 : WREN_Y;
+    const toX = light.x + (index === 0 ? 167 : -167);
+    const toY = light.y + 87;
+    // Work from the last earned lamp, never the current tween position. A
+    // quick typist and someone editing mid-stroke reach the same handhold.
+    if (!progress && !index) setWrenPose(this.wrenSprite, "front");
+    else setWrenPose(this.wrenSprite, "swim", progress ? index === 0 : index === 1);
+    const f = reducedMotion(this) && progress < 1 ? 0 : progress;
+    this.swimWrenToX(fromX + (toX - fromX) * f, fromY + (toY - fromY) * f - 36 * Math.sin(f * Math.PI),
+      undefined, restored, true);
   }
 
-  private swimWrenToX(x: number, y: number, onComplete?: () => void, restored = false): void {
+  private swimWrenToX(x: number, y: number, onComplete?: () => void, restored = false, stroke = false): void {
     if (!this.wrenContainer?.scene) {
       onComplete?.();
       return;
@@ -1640,10 +1647,10 @@ export class SunkenBellScene extends Phaser.Scene {
     // Each new command owns exactly one arc. The previous swim can still
     // be underway for a fast typist or when the final lantern clears.
     const startY = actor.y;
-    const rise = Math.min(distance * .09, 47);
+    const rise = stroke ? 0 : Math.min(distance * .09, 47);
     this.tweens.add({
       targets: actor, x,
-      duration: Phaser.Math.Clamp(distance * 1.55, 320, 720),
+      duration: stroke ? Phaser.Math.Clamp(distance * 1.25, 120, 275) : Phaser.Math.Clamp(distance * 1.55, 320, 720),
       ease: "Sine.easeInOut",
       onUpdate: tween => {
         actor.y = Phaser.Math.Linear(startY, y, tween.progress) - rise * Math.sin(tween.progress * Math.PI);
@@ -1685,24 +1692,7 @@ export class SunkenBellScene extends Phaser.Scene {
       .setDepth(centerLantern ? 1 : -1)
       .setAlpha(0);
 
-    const tether = this.add.graphics();
-    const tetherDrop = centerLantern ? 176 : 148;
-    tether.lineStyle(3, 0x071a20, centerLantern ? 0.42 : 0.3);
-    tether.lineBetween(0, -tetherDrop, 0, -38);
-    tether.lineStyle(1.5, 0x3f6973, centerLantern ? 0.42 : 0.28);
-    tether.lineBetween(0, -tetherDrop, 0, -38);
-    tether.lineStyle(1, 0x6d9aa4, centerLantern ? 0.24 : 0.14);
-    for (let linkY = -tetherDrop + 18; linkY < -52; linkY += 24) {
-      tether.strokeEllipse(0, linkY, 8, 16);
-    }
-    tether.lineStyle(3, 0x071a20, centerLantern ? 0.36 : 0.24);
-    tether.lineBetween(-28, -tetherDrop - 8, 28, -tetherDrop - 8);
-    tether.lineStyle(2, 0x5a7f7d, centerLantern ? 0.34 : 0.22);
-    tether.lineBetween(-28, -tetherDrop - 8, 28, -tetherDrop - 8);
-    tether.strokeCircle(0, -tetherDrop - 2, 7);
-    tether.lineStyle(1.3, 0xa9c3bd, centerLantern ? 0.24 : 0.16);
-    tether.lineBetween(-22, -38, 22, -38);
-    container.add(tether);
+    const lightChain = hangLantern(this, container, index);
 
     const glow = addSoftLocalLight(this, 183, 204, 0xffc87a, .35).setAlpha(.08);
     // Light sinks through the water onto the same stone as the swimmer.
@@ -1743,37 +1733,22 @@ export class SunkenBellScene extends Phaser.Scene {
     this.tweens.add({
       targets: container,
       alpha: 0.84,
-      y: y - 8,
       duration: 420,
       delay: index * 120,
       ease: "Sine.easeOut",
-      onComplete: () => addIdleBreath(this, container, {
-        dy: -4,
-        durationMs: 2600 + index * 220,
-      }),
     });
-    return { container, glow, reflection, body, flame, center: centerLantern };
+    const light = (f: number) => {
+      if (!container.active) return;
+      glow.setAlpha(.28 + f * .62).setScale(.86 + f * .3);
+      flame.setAlpha(.26 + f * .74).setScale(.69 + f * .49, .58 + f * .7);
+      reflection.setAlpha(.9 * f).setScale(.54 + .46 * f, 1);
+      lightChain(f);
+    };
+    return { container, glow, reflection, body, flame, center: centerLantern, light };
   }
 
   private activateDescentLantern(lantern: DescentLantern): void {
-    this.tweens.killTweensOf([lantern.glow, lantern.flame]);
-    lantern.glow.setAlpha(0.56).setScale(1);
-    lantern.flame.setAlpha(0.42).setScale(1);
-    decorativeTween(this, this.tweens.add({
-      targets: [lantern.glow, lantern.flame],
-      scaleX: 1.06,
-      scaleY: 1.1,
-      alpha: 0.7,
-      duration: 820,
-      yoyo: true,
-      repeat: -1,
-      ease: "Sine.easeInOut",
-    }));
-    playActorAttention(this, lantern.container, {
-      tint: BELL_BURST_COLOR,
-      scale: 1.018,
-      durationMs: 220,
-    });
+    lantern.light(0);
   }
 
   private drawDescentLanternCage(
@@ -1844,9 +1819,7 @@ export class SunkenBellScene extends Phaser.Scene {
   private lightDescentLantern(lantern: DescentLantern): void {
     this.tweens.killTweensOf([lantern.glow, lantern.flame]);
     this.drawDescentLanternCage(lantern.body, true, lantern.center);
-    lantern.glow.setAlpha(0.9).setScale(1.16);
-    lantern.flame.setAlpha(1).setScale(1.18, 1.28);
-    lantern.reflection.setAlpha(.9);
+    lantern.light(1);
     decorativeTween(this, this.tweens.add({
       targets: [lantern.glow, lantern.flame],
       alpha: { from: 0.78, to: 1 },
@@ -1857,7 +1830,6 @@ export class SunkenBellScene extends Phaser.Scene {
       repeat: -1,
       ease: "Sine.easeInOut",
     }));
-    this.pulseDescentLantern(lantern, true);
   }
 
   private dismissDescentLanterns(): void {
@@ -1868,34 +1840,12 @@ export class SunkenBellScene extends Phaser.Scene {
       this.tweens.add({
         targets: lantern.container,
         alpha: 0,
-        y: lantern.container.y - 18,
         duration: 420,
         ease: "Sine.easeIn",
         onComplete: () => lantern.container.destroy(),
       });
     }
     this.descentLanterns = [];
-  }
-
-  private pulseDescentLantern(
-    lantern: DescentLantern,
-    completion: boolean,
-  ): void {
-    if (completion && Math.abs(lantern.container.x - this.wrenContainer.x) < 305) {
-      playActorAttention(this, this.wrenSprite, {
-        lightFrom: lantern.container.x < this.wrenContainer.x ? "left" : "right",
-        scale: 1, durationMs: 890, tint: 0xffeac0,
-      });
-    }
-    playBodyImpact(this, lantern.container, {
-      kind: "bubble",
-      color: BELL_BURST_COLOR,
-      offsetY: 2,
-      depth: 12,
-      ringRadius: completion ? 42 : 28,
-      count: completion ? 9 : 5,
-      durationMs: completion ? 460 : 260,
-    });
   }
 
   private attachDescentLanternWordAnchor(
@@ -1910,7 +1860,7 @@ export class SunkenBellScene extends Phaser.Scene {
         color: BELL_BURST_COLOR,
         alpha: 0.14,
         depth: 7,
-        sourceOffsetY: -22,
+        sourceOffsetY: lantern.center ? -182 : -154,
         targetOffsetY: 24,
       },
     );
@@ -1943,6 +1893,7 @@ export class SunkenBellScene extends Phaser.Scene {
 
   private showOlinExchange(index: number): void {
     this.checkpoint("olin", { index });
+    this.olinLight?.(index > 0 ? 1 : 0, 0, 0);
     if (index === 1) {
       this.setNarrator("when the blue ring opens, begin a word. its first letter follows the toll; the rest flows freely.", "Old Olin");
       this.readThen(() => this.showOlinExchange(2));
@@ -1958,6 +1909,7 @@ export class SunkenBellScene extends Phaser.Scene {
       const target = this.makeOlinWord({
         scene: this, word: index === 3 ? "teach me" : "wren",
         x: position.x, y: position.y, fontSize: 40,
+        onProgress: (c, n) => index === 3 ? this.olinLight?.(1, c / n, 0) : this.olinLight?.(c / n, 0, 0),
         onComplete: () => {
           this.clearActiveTargets();
           if (index === 3) this.onOlinTeachComplete();
@@ -1974,6 +1926,7 @@ export class SunkenBellScene extends Phaser.Scene {
 
   private onOlinTeachComplete(): void {
     this.checkpoint("olin-taught");
+    this.olinLight?.(1, 1, 0);
     playChime();
     playActorAttention(this, this.olinImage, {
       tint: BELL_BURST_COLOR,
@@ -1999,6 +1952,7 @@ export class SunkenBellScene extends Phaser.Scene {
     this.drawOlin();
     this.clearRhythmPractice();
     this.clearActiveTargets();
+    this.olinLight?.(1, 1, 0);
     this.rhythmPracticeActive = true;
     this.beatPhase = "on";
     this.beatLocked = false;
@@ -2013,6 +1967,7 @@ export class SunkenBellScene extends Phaser.Scene {
       }).setOrigin(0.5).setDepth(71);
     const target = this.makeOlinWord({
       scene: this, word: "tide", x: position.x, y: position.y, fontSize: 48,
+      onProgress: (c, n) => this.olinLight?.(1, 1, c / n),
       onComplete: () => {
         if (!this.rhythmPracticeActive || this.rhythmPracticeTarget !== target) return;
         this.clearRhythmPractice();
@@ -2030,6 +1985,7 @@ export class SunkenBellScene extends Phaser.Scene {
 
   private showRhythmPracticeComplete(): void {
     this.checkpoint("practice-done");
+    this.olinLight?.(1, 1, 1);
     this.setStoryObjective("Practice complete. Press Enter or Space to meet the tide-ghosts.");
     this.setNarrator("There. Your first letter followed the toll, and the rest found its own way. Now listen for it among the ghosts.", "Old Olin");
     this.readThen(() => this.beginRhythmEncounters());
@@ -2309,7 +2265,8 @@ export class SunkenBellScene extends Phaser.Scene {
       cueAnchor?.destroy();
       cueAnchor = null;
     };
-    if (resumeRead) { this.showBellKeeperRead(cue); return; }
+    const manuscript = lightLectern(this, cue);
+    if (resumeRead) { manuscript(1); this.showBellKeeperRead(cue); return; }
     let read = false;
     const target = this.makeWord({
       scene: this,
@@ -2317,38 +2274,12 @@ export class SunkenBellScene extends Phaser.Scene {
       x: cue.x,
       y: cue.y - 166,
       fontSize: 36,
-      burstColor: BELL_BURST_COLOR,
-      onClaim: () => {
-        playWrenFocus(this.wrenSprite);
-        playClaimLine(
-          this,
-          this.wrenContainer.x,
-          this.wrenContainer.y - 112,
-          cue.x,
-          cue.y - 76,
-          { color: BELL_BURST_COLOR, depth: 58 },
-        );
-      },
-      onAdvance: () =>
-        playBodyTypePulse(this, cue, {
-          kind: "bubble",
-          color: BELL_BURST_COLOR,
-          offsetY: -76,
-          depth: 58,
-          ringRadius: 24,
-        }),
+      onClaim: () => listenToSpeaker(this.wrenSprite, cue.x),
+      onProgress: (c, n) => manuscript(c / n),
       onComplete: () => {
         if (read || this.bellKeeperLectern !== cue || !cue.scene) return;
         read = true;
         releaseCueAnchor();
-        playBodyImpact(this, cue, {
-          kind: "bubble",
-          color: BELL_BURST_COLOR,
-          offsetY: -76,
-          depth: 58,
-          ringRadius: 48,
-          count: 10,
-        });
         this.clearActiveTargets();
         this.showBellKeeperRead(cue);
       },
@@ -2441,6 +2372,7 @@ export class SunkenBellScene extends Phaser.Scene {
     const chantTarget: TextWordTarget = this.makeBellForkWord(this.doorChantCue, {
       scene: this,
       word: "open slowly",
+      onProgress: (c, n) => this.doorLight?.preview(true, c / n),
       x: chantPos.x,
       y: chantPos.y,
       fontSize: 32,
@@ -2454,6 +2386,7 @@ export class SunkenBellScene extends Phaser.Scene {
     const forceTarget: TextWordTarget = this.makeBellForkWord(this.doorForceCue, {
       scene: this,
       word: "force them open",
+      onProgress: (c, n) => this.doorLight?.preview(false, c / n),
       x: forcePos.x,
       y: forcePos.y,
       fontSize: 32,
@@ -2469,7 +2402,6 @@ export class SunkenBellScene extends Phaser.Scene {
     this.fadeOutForkCue(this.doorForceCue);
     this.doorForceCue = null;
     this.setStoryObjective("Type each quiet chant as shown, including punctuation. No rhythm needed.");
-    // Beat-locked passage chain
     const phrases = [
       { word: "slow.", narrator: "The doors remember weight." },
       { word: "the doors remember weight.", narrator: "We knew them once." },
@@ -2505,6 +2437,7 @@ export class SunkenBellScene extends Phaser.Scene {
     this.doorChantCue = null;
     // The story choice preserves the full capitalized order. Rhythm belongs
     // to combat; caseSensitive still makes lowercase 'o' miss this target.
+    this.doorLight?.force(.1);
     this.setNarrator("The doors shudder. A single command will break the seal.");
     this.setStoryObjective("");
     this.readThen(() => {
@@ -2516,11 +2449,11 @@ export class SunkenBellScene extends Phaser.Scene {
       const openTarget = this.makeBellForkWord(this.doorForceCue, {
         scene: this,
         word: "OPEN",
+        onProgress: (c, n) => this.doorLight?.force(.1 + .16 * c / n),
         x: pos.x,
         y: pos.y,
         fontSize: 56,
         caseSensitive: true,
-        burstColor: BELL_BURST_COLOR,
         onComplete: () => {
           this.clearActiveTargets();
           if (!reducedMotion(this)) this.cameras.main.shake(240, 0.006);
@@ -2538,6 +2471,8 @@ export class SunkenBellScene extends Phaser.Scene {
     this.setStoryObjective("Type the breaking words as shown. No rhythm needed.");
     const forcePhrases = ["crash", "crack", "clear", "we pass"];
     let step = bellIndex(this.takeStageData("force-break").index, forcePhrases.length);
+    const strain = (partial: number) => this.doorLight?.force(.26 + .74 * (step + partial) / forcePhrases.length);
+    strain(0);
     const advance = (): void => {
       this.checkpoint("force-break", { index: step });
       if (step >= forcePhrases.length) {
@@ -2559,6 +2494,7 @@ export class SunkenBellScene extends Phaser.Scene {
         x: pos.x,
         y: pos.y,
         fontSize: 40,
+        onProgress: (c, n) => strain(c / n),
         onAdvance: (cursor, length) => {
           if (step === forcePhrases.length - 1 && cursor === length) {
             this.soundscape?.cue("bell-rubble");
@@ -2633,6 +2569,7 @@ export class SunkenBellScene extends Phaser.Scene {
     sprite.setScale(WARDEN_SPRITE_HEIGHT / sprite.height);
     applySceneActorLighting(this, sprite);
     addIdleBreath(this, sprite, { dy: -3, durationMs: 2800 });
+    this.wardenLight = new WardenLight(this, sprite);
     sprite.once(Phaser.GameObjects.Events.DESTROY, () => {
       if (!base.scene) return;
       this.tweens.killTweensOf(base);
@@ -2741,6 +2678,7 @@ export class SunkenBellScene extends Phaser.Scene {
         x: pos.x,
         y: pos.y,
         fontSize: 36,
+        onProgress: (c, n) => this.wardenLight?.seal(i, c / n),
         onComplete: () => {
           remaining -= 1;
           if (remaining === 0) {
@@ -2770,7 +2708,8 @@ export class SunkenBellScene extends Phaser.Scene {
     sprite: Phaser.GameObjects.Image,
     intense: boolean,
   ): void {
-    sprite.setTint(intense ? 0xc6f1ff : 0xa4dce8);
+    sprite.setTint(intense ? 0xe0f7ff : 0xd5edf4);
+    this.wardenLight?.wake(intense);
   }
 
   private startWardenPhase2(wardenSprite: Phaser.GameObjects.Image): void {
@@ -2806,6 +2745,7 @@ export class SunkenBellScene extends Phaser.Scene {
           x: pos.x,
           y: pos.y,
           fontSize: 34,
+          onProgress: (c, n) => this.wardenLight?.chain(i, c / n),
           onComplete: () => {
             remaining -= 1;
             if (remaining === 0) {
@@ -2877,6 +2817,7 @@ export class SunkenBellScene extends Phaser.Scene {
         settled = true;
         playChime();
         wordIndex += 1;
+        this.wardenLight?.speak(wordIndex);
         // The last word is settled even while its original next-toll defeat
         // transition is pending. Leaving in that gap must not repeat the verse.
         if (wordIndex >= words.length) this.checkpoint("warden-defeated");
@@ -2897,6 +2838,9 @@ export class SunkenBellScene extends Phaser.Scene {
         x: pos.x,
         y: pos.y,
         fontSize: 40,
+        onProgress: (c, n) => {
+          if (!settled && attempt === attemptGeneration) this.wardenLight?.speak(wordIndex + c / n);
+        },
         onComplete: () => {
           if (settleWord()) this.beatClock.onNextBeat(advanceWord);
         },
@@ -2922,6 +2866,7 @@ export class SunkenBellScene extends Phaser.Scene {
         attemptGeneration += 1;
         this.clearActiveTargets();
         wordIndex = sentenceCheckpoint;
+        this.wardenLight?.speak(wordIndex);
         // This toll is deliberately a rest, not an invisible new attempt.
         // Keep the HUD clear so the retry word and next-pulse cue can be read.
         this.band.setObjective(`Rest this toll. Next blue pulse: “${words[wordIndex]}” (${wordIndex + 1}/${words.length}).`);
@@ -3020,12 +2965,13 @@ export class SunkenBellScene extends Phaser.Scene {
       const freeTarget: TextWordTarget = this.makeBellForkWord(this.aurlandFateCue, {
         scene: this,
         word: "free king aurland",
+        onProgress: (c, n) => this.revealKing?.(c / n),
         x: freePos.x,
         y: freePos.y,
         fontSize: 30,
         frame: "banner",
         ...this.storyChoice(() => freeTarget, () => this.settleDoorOrFate("free-aurland"), () => this.startFork2FreeAurland()),
-      }, -52);
+      }, -230);
       const claimPos = this.bellPassageWordPosition(this.bellTongueCue, -48, {
         side: "right",
         long: true,
@@ -3033,6 +2979,7 @@ export class SunkenBellScene extends Phaser.Scene {
       const claimTarget: TextWordTarget = this.makeBellForkWord(this.bellTongueCue, {
         scene: this,
         word: "claim the tongue",
+        onProgress: (c, n) => this.moveTongue?.(c / n, 0),
         x: claimPos.x,
         y: claimPos.y,
         fontSize: 30,
@@ -3051,9 +2998,9 @@ export class SunkenBellScene extends Phaser.Scene {
     this.setStoryObjective("Unbind King Aurland. Type the words shown freely; the bell is quiet.");
     this.fadeOutForkCue(this.bellTongueCue);
     this.bellTongueCue = null;
-    // Triumphant beat: the freed king fades in, standing, while the passage is
-    // typed. Placed left-of-centre so he's clear of Wren (x=960) and the lower
-    // typing targets, and well below the narration band (y≈150).
+    // The figure in the recess and the emerging king are the same person.
+    this.fadeOutForkCue(this.aurlandFateCue, { durationMs: 0 });
+    this.aurlandFateCue = null;
     this.showAurland();
     this.setNarrator("The king's outline emerges inside the bell's old silence. Unmake the words that hold him.");
     const chain = [
@@ -3130,6 +3077,8 @@ export class SunkenBellScene extends Phaser.Scene {
       .setOrigin(0.5, 1);
     sprite.setScale(AURLAND_SPRITE_HEIGHT / sprite.height);
     this.aurlandImage = sprite;
+    this.bindings = aurlandBindings(this, sprite);
+    this.bindings(0);
     stageAnchoredSprite(this, sprite, {
       shadowWidth: 132,
       shadowHeight: 24,
@@ -3149,6 +3098,7 @@ export class SunkenBellScene extends Phaser.Scene {
     if (!sprite) return;
     this.clearAurlandWordAnchors();
     this.aurlandImage = undefined;
+    this.bindings = undefined;
     fadeOutStagedSprite(this, sprite, {
       durationMs: reducedMotion(this) ? 0 : 1000,
       ease: "Sine.easeOut",
@@ -3190,14 +3140,16 @@ export class SunkenBellScene extends Phaser.Scene {
     this.setStoryObjective("Take the bell's iron tongue. Type the words shown freely.");
     this.fadeOutForkCue(this.aurlandFateCue);
     this.aurlandFateCue = null;
+    this.moveTongue?.(1, 0);
     this.setNarrator("An iron clapper hangs beneath the silent bell. You reach for its warm metal.");
     const chain = [
       {
         word: "take it",
         narrator: "The clapper tears free. The bell will never toll again.",
         onComplete: () => {
-          this.fadeOutForkCue(this.bellTongueCue);
+          this.fadeOutForkCue(this.bellTongueCue, { durationMs: 0 });
           this.bellTongueCue = null;
+          this.receiveTongue();
         },
       },
     ];
@@ -3228,6 +3180,7 @@ export class SunkenBellScene extends Phaser.Scene {
       this.fadeOutForkCue(this.bellTongueCue);
       this.bellTongueCue = null;
       if (!this.aurlandImage?.scene) this.showAurland();
+      this.bindings?.(3);
       this.showAurlandToken();
       this.setNarrator("Aurland swims free. He presses a trident token into your hand before he goes.");
       this.setStoryObjective("Aurland's trident token is yours. Continue toward the surface.");
@@ -3241,6 +3194,8 @@ export class SunkenBellScene extends Phaser.Scene {
       this.aurlandFateCue = null;
       this.fadeOutForkCue(this.bellTongueCue);
       this.bellTongueCue = null;
+      this.heldTongue?.destroy();
+      this.heldTongue = undefined;
       this.setNarrator("The Bell's Tongue settles in your satchel, still warm from the deep.");
       this.setStoryObjective("Bell's Tongue is yours. Continue toward the surface.");
       this.readThen(() => this.startGlassFishGate());
@@ -3268,6 +3223,7 @@ export class SunkenBellScene extends Phaser.Scene {
         const takeTarget: TextWordTarget = this.makeGlassFishWord({
           scene: this,
           word: "take her with you",
+          onProgress: (c, n) => this.swimFish?.(true, c / n),
           x: takePos.x,
           y: takePos.y,
           fontSize: 30,
@@ -3282,6 +3238,7 @@ export class SunkenBellScene extends Phaser.Scene {
         const letGoTarget: TextWordTarget = this.makeGlassFishWord({
           scene: this,
           word: "let her go",
+          onProgress: (c, n) => this.swimFish?.(false, c / n),
           x: letGoPos.x,
           y: letGoPos.y,
           fontSize: 30,
@@ -3311,10 +3268,11 @@ export class SunkenBellScene extends Phaser.Scene {
     this.pendingChoice = null;
     if (accepted) {
       this.showGlassFishCompanion();
+      this.swimFish?.(true, 1);
       this.setNarrator("The glass-fish follows Wren toward the portal. Her light will travel with you.");
       this.setStoryObjective("The Glass-Fish joins Wren. Continue when you are ready to name the realm.");
     } else {
-      this.dismissGlassFishCompanion(1320, 640);
+      this.dismissGlassFishCompanion(1520, 563);
       this.setNarrator("You let the glass-fish go. Her light drifts back into the water.");
       this.setStoryObjective("The glass-fish stays in the deep. Continue when you are ready to name the realm.");
     }
@@ -3323,15 +3281,19 @@ export class SunkenBellScene extends Phaser.Scene {
 
   private showGlassFishCompanion(): void {
     if (this.glassFishCompanion?.scene) return;
-    this.glassFishCompanion = stageCompanionCameo(this, {
+    const together = resolveCompanionDecision("sunken-bell", this.store.get().realms["sunken-bell"], this.store.get().satchel) === "accepted";
+    const here = together ? 1104 : 1220;
+    const still = reducedMotion(this);
+    const fish = stageCompanionCameo(this, {
       textureKey: "bell-companion-glass-fish",
-      startX: 1340,
-      startY: 760,
-      x: 1190,
-      y: 720,
+      startX: still || together ? here : 1300,
+      startY: still || together ? 718 : 751,
+      x: here,
+      y: 718,
+      entranceMs: still ? 0 : 200, arrivalImpact: false,
       height: 96,
       depth: 43,
-      flipX: true,
+      flipX: false,
       shadowWidth: 76,
       shadowHeight: 12,
       shadowOffsetY: 22,
@@ -3348,18 +3310,28 @@ export class SunkenBellScene extends Phaser.Scene {
         alpha: 0.3,
       },
     });
-  }
-
-  private pulseGlassFishCompanion(): void {
-    playActorAttention(this, this.glassFishCompanion, {
-      scale: 1.04,
-      durationMs: 220,
-    });
+    this.glassFishCompanion = fish;
+    const sprite = fish.list.find(child => child instanceof Phaser.GameObjects.Image) as Phaser.GameObjects.Image;
+    const glow = addSoftLocalLight(this, 202, 143, 0x98ffd1, .5).setPosition(-8, -45);
+    fish.addAt(glow, 1);
+    this.swimFish = (join, f) => {
+      if (!fish.active) return;
+      const turn = !join && f > 0;
+      sprite.setFlipX(turn);
+      const motion = reducedMotion(this) && f < 1 ? 0 : f;
+      fish.x = 1220 + motion * (join ? -116 : 154);
+      sprite.y = (join ? -10 : -47) * motion;
+      glow.setPosition(turn ? 7 : -7, sprite.y - 43);
+      glow.setAlpha((.16 + .84 * f) * (reducedFlashes(this) ? .5 : 1));
+      sprite.setAlpha(1 - (turn ? .34 * f : 0));
+    };
+    this.swimFish(true, together ? 1 : 0);
   }
 
   private dismissGlassFishCompanion(x: number, y: number): void {
     this.clearGlassFishWordAnchors();
-    dismissCompanionCameo(this, this.glassFishCompanion, { x, y, durationMs: 720 });
+    this.swimFish = undefined;
+    dismissCompanionCameo(this, this.glassFishCompanion, { x, y, durationMs: reducedMotion(this) ? 0 : 720 });
     this.glassFishCompanion = null;
   }
 
@@ -3372,61 +3344,11 @@ export class SunkenBellScene extends Phaser.Scene {
     this.narration.say("sunken_truename_intro");
     this.setStoryObjective("Type the bell's true name, including spaces and punctuation. No rhythm needed.");
     this.readThen(() => {
-      const trueName = "the bell remembers. the deep listens. the kingdom holds.";
-      const sealY = this.scale.height / 2 + 118;
-      const seal = stageTrueNameSeal(this, {
-        color: BELL_BURST_COLOR,
-        kind: "bubble",
-        y: sealY,
-        depth: 42,
-      });
-      let sealAnchor: WordBodyAnchorHandle | null = null;
-      const releaseSealAnchor = (): void => {
-        sealAnchor?.destroy();
-        sealAnchor = null;
-      };
       const target = this.makeWord({
-        scene: this,
-        word: trueName,
-        x: this.scale.width / 2,
-        y: sealY - 118,
-        fontSize: 28,
-        burstColor: BELL_BURST_COLOR,
-        onClaim: () => {
-          playWrenFocus(this.wrenSprite);
-          playClaimLine(
-            this,
-            this.wrenContainer.x,
-            this.wrenContainer.y - 112,
-            seal.x,
-            seal.y - 8,
-            { color: BELL_BURST_COLOR, depth: 58 },
-          );
-          playActorAttention(this, seal, {
-            tint: BELL_BURST_COLOR,
-            scale: 1.024,
-            durationMs: 180,
-          });
-        },
-        onAdvance: () =>
-          playBodyTypePulse(this, seal, {
-            kind: "bubble",
-            color: BELL_BURST_COLOR,
-            offsetY: -8,
-            depth: 58,
-            ringRadius: 24,
-          }),
+        scene: this, word: BELL_NAME, x: this.scale.width / 2, y: 302, fontSize: 32,
+        onClaim: () => listenToSpeaker(this.wrenSprite, 1250),
+        onProgress: c => this.water?.name(BELL_NAME, c, this.fork2Choice === "claim-tongue"),
         onComplete: () => {
-          releaseSealAnchor();
-          playBodyImpact(this, seal, {
-            kind: "bubble",
-            color: BELL_BURST_COLOR,
-            offsetY: -8,
-            depth: 58,
-            ringRadius: 54,
-            count: 12,
-          });
-          dismissTrueNameSeal(this, seal);
           this.clearActiveTargets();
           playChime();
           this.checkpoint("ending");
@@ -3434,19 +3356,6 @@ export class SunkenBellScene extends Phaser.Scene {
           this.time.delayedCall(600, () => this.startEnding());
         },
       });
-      sealAnchor = attachWordBodyAnchor(
-        this,
-        seal,
-        () => ({ x: target.getAnchorX(), y: target.getAnchorY() }),
-        {
-          color: BELL_BURST_COLOR,
-          alpha: 0.2,
-          depth: 43,
-          sourceOffsetY: -12,
-          targetOffsetY: 24,
-        },
-      );
-      seal.once(Phaser.GameObjects.Events.DESTROY, releaseSealAnchor);
       this.registerActiveTarget(target);
     });
   }
@@ -3454,6 +3363,7 @@ export class SunkenBellScene extends Phaser.Scene {
   // ─── Ending ──────────────────────────────────────────────────────────────
 
   private startEnding(): void {
+    this.water?.name(BELL_NAME, BELL_NAME.length, this.fork2Choice === "claim-tongue");
     this.setStoryObjective("The Almanac records the Sunken Bell and the path you chose.");
     if (!this.revisit) this.store.update((s) => {
       if (this.fork1Choice) rememberRealmFork(s, "sunken-bell", "fork1", this.fork1Choice);
@@ -3492,38 +3402,15 @@ export class SunkenBellScene extends Phaser.Scene {
   private showAlmanacStamp(onDone: () => void): void {
     this.band.returningToLibrary = true;
     this.setNarrator("");
-    playRealmClearResonance(this, {
-      color: PALETTE_HEX.frost,
-      y: this.scale.height / 2 - 30,
-    });
     showAlmanacStampCard(this, "Sunken Bell", onDone, { realm: "sunken-bell", onReveal: playChime });
   }
 
   // ─── Ghost enemies ────────────────────────────────────────────────────────
 
-  /** UI-cohesion: every Bell word target gets the legibility outline by default
-   *  (TTT-style). Fork choices pass frame: "banner". */
+  /** The addressed body carries letter feedback. Keep the outline for
+   * readability without spraying a second set of sparks over the lettering. */
   private makeWord(opts: TextWordTargetOptions): TextWordTarget {
-    const onClaim = opts.onClaim;
-    const onAdvance = opts.onAdvance;
-    const onComplete = opts.onComplete;
-    return new TextWordTarget({
-      outline: true,
-      depth: 70,
-      ...opts,
-      onClaim: (mods) => {
-        if (opts.frame === "banner") playWrenFocus(this.wrenSprite);
-        onClaim?.(mods);
-      },
-      onAdvance: (cursor, wordLength) => {
-        this.playWrenTypingPulse();
-        onAdvance?.(cursor, wordLength);
-      },
-      onComplete: () => {
-        if (opts.frame === "banner") playWrenAction(this.wrenSprite);
-        onComplete();
-      },
-    });
+    return new TextWordTarget({ outline: true, depth: 70, burstColor: null, ...opts });
   }
 
   private registerActiveTarget(...targets: TextWordTarget[]): void {
@@ -3553,308 +3440,20 @@ export class SunkenBellScene extends Phaser.Scene {
     target.setVisualAlpha(1);
   }
 
-  private playWrenTypingPulse(): void {
-    playBodyTypePulse(this, this.wrenContainer, {
-      kind: "bubble",
-      color: BELL_BURST_COLOR,
-      offsetY: -108,
-      depth: 58,
-      ringRadius: 22,
-    });
-  }
-
-  private makeWardenWord(
-    wardenSprite: Phaser.GameObjects.Image,
-    opts: TextWordTargetOptions,
-  ): TextWordTarget {
-    const onClaim = opts.onClaim;
-    const onAdvance = opts.onAdvance;
-    const onComplete = opts.onComplete;
-    let anchor: WordBodyAnchorHandle | null = null;
-    const releaseAnchor = (): void => {
-      if (!anchor) return;
-      anchor.destroy();
-      const idx = this.bossWordAnchors.indexOf(anchor);
-      if (idx >= 0) this.bossWordAnchors.splice(idx, 1);
-      anchor = null;
-    };
-
-    const target = this.makeWord({
-      ...opts,
-      burstColor: opts.burstColor ?? BELL_BURST_COLOR,
-      onClaim: (mods) => {
-        playClaimLine(
-          this,
-          this.wrenContainer.x,
-          this.wrenContainer.y - 112,
-          wardenSprite.x,
-          wardenSprite.y - 70,
-          { color: BELL_BURST_COLOR, depth: 58 },
-        );
-        onClaim?.(mods);
-      },
-      onAdvance: (cursor, wordLength) => {
-        playBodyTypePulse(this, wardenSprite, {
-          kind: "bubble",
-          color: BELL_BURST_COLOR,
-          offsetY: -58,
-          depth: 58,
-          ringRadius: 30,
-        });
-        onAdvance?.(cursor, wordLength);
-      },
-      onComplete: () => {
-        releaseAnchor();
-        playBodyImpact(this, wardenSprite, {
-          kind: "bubble",
-          color: BELL_BURST_COLOR,
-          offsetY: -58,
-          depth: 58,
-          ringRadius: 58,
-          count: 14,
-        });
-        onComplete();
-      },
-    });
-
-    anchor = attachWordBodyAnchor(
-      this,
-      wardenSprite,
-      () => ({ x: target.getAnchorX(), y: target.getAnchorY() }),
-      {
-        color: BELL_BURST_COLOR,
-        alpha: 0.22,
-        depth: 44,
-        sourceOffsetY: -68,
-        targetOffsetY: 24,
-      },
-    );
-    this.bossWordAnchors.push(anchor);
-    return target;
+  private makeWardenWord(actor: Phaser.GameObjects.Image, opts: TextWordTargetOptions): TextWordTarget {
+    return this.makeAnchoredWord(actor, opts, this.bossWordAnchors, -68);
   }
 
   private makeOlinWord(opts: TextWordTargetOptions): TextWordTarget {
-    const olin = this.olinImage;
-    if (!olin) return this.makeWord(opts);
-
-    const onClaim = opts.onClaim;
-    const onAdvance = opts.onAdvance;
-    const onComplete = opts.onComplete;
-    let anchor: WordBodyAnchorHandle | null = null;
-    const releaseAnchor = (): void => {
-      if (!anchor) return;
-      anchor.destroy();
-      const idx = this.olinWordAnchors.indexOf(anchor);
-      if (idx >= 0) this.olinWordAnchors.splice(idx, 1);
-      anchor = null;
-    };
-
-    const target = this.makeWord({
-      ...opts,
-      burstColor: opts.burstColor ?? BELL_BURST_COLOR,
-      onClaim: (mods) => {
-        playClaimLine(
-          this,
-          this.wrenContainer.x,
-          this.wrenContainer.y - 112,
-          olin.x,
-          olin.y - 92,
-          { color: BELL_BURST_COLOR, depth: 58 },
-        );
-        playActorAttention(this, olin, {
-          tint: BELL_BURST_COLOR,
-          scale: 1.02,
-          durationMs: 180,
-        });
-        onClaim?.(mods);
-      },
-      onAdvance: (cursor, wordLength) => {
-        playBodyTypePulse(this, olin, {
-          kind: "bubble",
-          color: BELL_BURST_COLOR,
-          offsetY: -92,
-          depth: 58,
-          ringRadius: 22,
-        });
-        onAdvance?.(cursor, wordLength);
-      },
-      onComplete: () => {
-        releaseAnchor();
-        playBodyImpact(this, olin, {
-          kind: "bubble",
-          color: BELL_BURST_COLOR,
-          offsetY: -92,
-          depth: 58,
-          ringRadius: 42,
-          count: 10,
-        });
-        onComplete();
-      },
-    });
-
-    anchor = attachWordBodyAnchor(
-      this,
-      olin,
-      () => ({ x: target.getAnchorX(), y: target.getAnchorY() }),
-      {
-        color: BELL_BURST_COLOR,
-        alpha: 0.2,
-        depth: 44,
-        sourceOffsetY: -92,
-        targetOffsetY: 24,
-      },
-    );
-    this.olinWordAnchors.push(anchor);
-    olin.once(Phaser.GameObjects.Events.DESTROY, releaseAnchor);
-    return target;
+    return this.makeAnchoredWord(this.olinImage, opts, this.olinWordAnchors, -92);
   }
 
   private makeAurlandWord(opts: TextWordTargetOptions): TextWordTarget {
-    const aurland = this.aurlandImage;
-    if (!aurland) return this.makeWord(opts);
-
-    const onClaim = opts.onClaim;
-    const onAdvance = opts.onAdvance;
-    const onComplete = opts.onComplete;
-    let anchor: WordBodyAnchorHandle | null = null;
-    const releaseAnchor = (): void => {
-      if (!anchor) return;
-      anchor.destroy();
-      const idx = this.aurlandWordAnchors.indexOf(anchor);
-      if (idx >= 0) this.aurlandWordAnchors.splice(idx, 1);
-      anchor = null;
-    };
-
-    const target = this.makeWord({
-      ...opts,
-      burstColor: opts.burstColor ?? BELL_BURST_COLOR,
-      onClaim: (mods) => {
-        playClaimLine(
-          this,
-          this.wrenContainer.x,
-          this.wrenContainer.y - 112,
-          aurland.x,
-          aurland.y - 142,
-          { color: BELL_BURST_COLOR, depth: 58 },
-        );
-        playActorAttention(this, aurland, {
-          tint: BELL_BURST_COLOR,
-          scale: 1.02,
-          durationMs: 180,
-        });
-        onClaim?.(mods);
-      },
-      onAdvance: (cursor, wordLength) => {
-        playBodyTypePulse(this, aurland, {
-          kind: "bubble",
-          color: BELL_BURST_COLOR,
-          offsetY: -142,
-          depth: 58,
-          ringRadius: 28,
-        });
-        onAdvance?.(cursor, wordLength);
-      },
-      onComplete: () => {
-        releaseAnchor();
-        playBodyImpact(this, aurland, {
-          kind: "bubble",
-          color: BELL_BURST_COLOR,
-          offsetY: -142,
-          depth: 58,
-          ringRadius: 54,
-          count: 12,
-        });
-        onComplete();
-      },
-    });
-
-    anchor = attachWordBodyAnchor(
-      this,
-      aurland,
-      () => ({ x: target.getAnchorX(), y: target.getAnchorY() }),
-      {
-        color: BELL_BURST_COLOR,
-        alpha: 0.2,
-        depth: 44,
-        sourceOffsetY: -142,
-        targetOffsetY: 24,
-      },
-    );
-    this.aurlandWordAnchors.push(anchor);
-    aurland.once(Phaser.GameObjects.Events.DESTROY, releaseAnchor);
-    return target;
+    return this.makeAnchoredWord(this.aurlandImage, opts, this.aurlandWordAnchors, -352);
   }
 
   private makeGlassFishWord(opts: TextWordTargetOptions): TextWordTarget {
-    const body = this.glassFishCompanion;
-    if (!body?.scene) return this.makeWord(opts);
-
-    const onClaim = opts.onClaim;
-    const onAdvance = opts.onAdvance;
-    const onComplete = opts.onComplete;
-    let anchor: WordBodyAnchorHandle | null = null;
-    const releaseAnchor = (): void => {
-      if (!anchor) return;
-      anchor.destroy();
-      const idx = this.glassFishWordAnchors.indexOf(anchor);
-      if (idx >= 0) this.glassFishWordAnchors.splice(idx, 1);
-      anchor = null;
-    };
-
-    const target = this.makeWord({
-      ...opts,
-      burstColor: opts.burstColor ?? BELL_BURST_COLOR,
-      onClaim: (mods) => {
-        playClaimLine(
-          this,
-          this.wrenContainer.x,
-          this.wrenContainer.y - 112,
-          body.x,
-          body.y - 54,
-          { color: BELL_BURST_COLOR, depth: 58 },
-        );
-        this.pulseGlassFishCompanion();
-        onClaim?.(mods);
-      },
-      onAdvance: (cursor, wordLength) => {
-        playBodyTypePulse(this, body, {
-          kind: "bubble",
-          color: BELL_BURST_COLOR,
-          offsetY: -54,
-          depth: 58,
-          ringRadius: 24,
-        });
-        onAdvance?.(cursor, wordLength);
-      },
-      onComplete: () => {
-        releaseAnchor();
-        playBodyImpact(this, body, {
-          kind: "bubble",
-          color: BELL_BURST_COLOR,
-          offsetY: -54,
-          depth: 58,
-          ringRadius: 42,
-          count: 9,
-        });
-        onComplete();
-      },
-    });
-
-    anchor = attachWordBodyAnchor(
-      this,
-      body,
-      () => ({ x: target.getAnchorX(), y: target.getAnchorY() }),
-      {
-        color: BELL_BURST_COLOR,
-        alpha: 0.18,
-        depth: 44,
-        sourceOffsetY: -54,
-        targetOffsetY: 24,
-      },
-    );
-    this.glassFishWordAnchors.push(anchor);
-    body.once(Phaser.GameObjects.Events.DESTROY, releaseAnchor);
-    return target;
+    return this.makeAnchoredWord(this.glassFishCompanion, opts, this.glassFishWordAnchors, -54);
   }
 
   private makeBellForkWord(
@@ -3862,79 +3461,41 @@ export class SunkenBellScene extends Phaser.Scene {
     opts: TextWordTargetOptions,
     sourceOffsetY = -48,
   ): TextWordTarget {
+    return this.makeAnchoredWord(body, opts, this.forkChoiceWordAnchors, sourceOffsetY);
+  }
+
+  private makeAnchoredWord(
+    body: Phaser.GameObjects.Container | Phaser.GameObjects.Image | null | undefined,
+    opts: TextWordTargetOptions,
+    anchors: WordBodyAnchorHandle[],
+    sourceOffsetY: number,
+  ): TextWordTarget {
     if (!body?.scene) return this.makeWord(opts);
-
-    const onClaim = opts.onClaim;
-    const onAdvance = opts.onAdvance;
-    const onComplete = opts.onComplete;
-    let anchor: WordBodyAnchorHandle | null = null;
-    const releaseAnchor = (): void => {
-      if (!anchor) return;
-      anchor.destroy();
-      const idx = this.forkChoiceWordAnchors.indexOf(anchor);
-      if (idx >= 0) this.forkChoiceWordAnchors.splice(idx, 1);
-      anchor = null;
+    const release = () => {
+      body.off("destroy", release);
+      const index = anchors.indexOf(anchor);
+      if (index >= 0) anchors.splice(index, 1)[0]?.destroy();
     };
-
     const target = this.makeWord({
       ...opts,
-      burstColor: opts.burstColor ?? BELL_BURST_COLOR,
-      onClaim: (mods) => {
-        playClaimLine(
-          this,
-          this.wrenContainer.x,
-          this.wrenContainer.y - 112,
-          body.x,
-          body.y + sourceOffsetY,
-          { color: BELL_BURST_COLOR, depth: 58 },
-        );
-        playBodyTypePulse(this, body, {
-          kind: "bubble",
-          color: BELL_BURST_COLOR,
-          offsetY: sourceOffsetY,
-          depth: 58,
-          ringRadius: 24,
-        });
-        onClaim?.(mods);
+      onRelease: () => {
+        if (body !== this.olinImage) listenToSpeaker(this.wrenSprite, null);
+        opts.onRelease?.();
       },
-      onAdvance: (cursor, wordLength) => {
-        playBodyTypePulse(this, body, {
-          kind: "bubble",
-          color: BELL_BURST_COLOR,
-          offsetY: sourceOffsetY,
-          depth: 58,
-          ringRadius: 22,
-        });
-        onAdvance?.(cursor, wordLength);
+      onClaim: mods => {
+        listenToSpeaker(this.wrenSprite, body.x);
+        opts.onClaim?.(mods);
       },
       onComplete: () => {
-        releaseAnchor();
-        playBodyImpact(this, body, {
-          kind: "bubble",
-          color: BELL_BURST_COLOR,
-          offsetY: sourceOffsetY,
-          depth: 58,
-          ringRadius: 44,
-          count: 10,
-        });
-        onComplete();
+        release();
+        opts.onComplete();
       },
     });
-
-    anchor = attachWordBodyAnchor(
-      this,
-      body,
+    const anchor = attachWordBodyAnchor(this, body,
       () => ({ x: target.getAnchorX(), y: target.getAnchorY() }),
-      {
-        color: BELL_BURST_COLOR,
-        alpha: 0.18,
-        depth: 44,
-        sourceOffsetY,
-        targetOffsetY: 24,
-      },
-    );
-    this.forkChoiceWordAnchors.push(anchor);
-    body.once(Phaser.GameObjects.Events.DESTROY, releaseAnchor);
+      { color: BELL_BURST_COLOR, alpha: .19, depth: 44, sourceOffsetY, targetOffsetY: 24 });
+    anchors.push(anchor);
+    body.once("destroy", release);
     return target;
   }
 
@@ -3951,6 +3512,11 @@ export class SunkenBellScene extends Phaser.Scene {
         y: NAVE_DOOR.wordY,
       };
     }
+    // Aurland fills the old lateral word lane. The clapper crosses toward
+    // Wren's hand, so keep its single command over the starting position.
+    if (body?.scene && body === this.aurlandImage) return { x: body.x, y: 335 };
+    if (body?.scene && body === this.aurlandFateCue) return { x: body.x, y: 496 };
+    if (body?.scene && body === this.bellTongueCue) return { x: body.x, y: opts.long ? 496 : 588 };
     const sourceX = body?.scene ? body.x : width / 2;
     const sourceY = body?.scene ? body.y + sourceOffsetY : height - 460;
     const side =
@@ -4090,6 +3656,7 @@ export class SunkenBellScene extends Phaser.Scene {
       bar.fillCircle(x, -222, 2);
     }
     door.add(bar);
+    this.doorLight = new NaveLight(this, door, pairWidth, NAVE_DOOR.height);
     return door;
   }
 
@@ -4103,6 +3670,7 @@ export class SunkenBellScene extends Phaser.Scene {
     if (!assembly || !left || !right || !bar) return;
     if (stage.getData("door-open") && !immediate) return;
     stage.setData("door-open", true);
+    this.doorLight?.open(mode === "chant");
     if (immediate || reducedMotion(this)) {
       this.tweens.killTweensOf([left, right, bar]);
       left.setScale(0.08, 1);
@@ -4110,7 +3678,7 @@ export class SunkenBellScene extends Phaser.Scene {
       bar.setVisible(false);
       return;
     }
-    // Both routes settle inside the existing320ms word exit, before the held
+    // Both routes settle inside the existing 320ms word exit, before the held
     // open-door response. The stone surround and threshold never move.
     this.tweens.add({ targets: [left, right], scaleX: 0.08, duration: 280,
       ease: mode === "chant" ? "Sine.easeInOut" : "Cubic.easeOut" });
@@ -4147,6 +3715,7 @@ export class SunkenBellScene extends Phaser.Scene {
   private clearDoorwayStage(): void {
     const stage = this.doorwayStage;
     const wasCrossing = this.doorwayPassagePending;
+    this.doorLight = undefined;
     this.doorwayPassagePending = false;
     this.doorwayPassageToken += 1;
     this.doorwayStage = null;
@@ -4166,104 +3735,73 @@ export class SunkenBellScene extends Phaser.Scene {
   }
 
   private showFateCues(): void {
-    if (!this.aurlandFateCue?.scene) {
-      this.aurlandFateCue = this.createAurlandFateCue();
-    }
-    if (!this.bellTongueCue?.scene) {
-      this.bellTongueCue = this.createBellTongueCue();
-    }
+    if (this.fork2Choice === "free-aurland" || this.resumeCheckpoint?.step === "fork2-reward") return;
+    if (!this.fork2Choice && !this.aurlandFateCue?.scene) this.aurlandFateCue = this.createAurlandFateCue();
+    if (!this.bellTongueCue?.scene) this.bellTongueCue = this.createBellTongueCue();
   }
 
   private createAurlandFateCue(): Phaser.GameObjects.Container {
-    const c = this.add.container(690, 812).setDepth(42).setAlpha(0);
-    c.add(addLocalGroundShadow(this, 138, 18, { y: 12, alpha: 0.2 }));
-
-    const g = this.add.graphics();
-    g.lineStyle(2, BELL_BURST_COLOR, 0.34);
-    g.strokeEllipse(0, -52, 96, 110);
-    g.fillStyle(0x0d2b38, 0.62);
-    g.fillEllipse(0, -42, 78, 92);
-    g.fillStyle(PALETTE_HEX.brass, 0.74);
-    g.fillTriangle(-34, -66, -18, -96, -4, -66);
-    g.fillTriangle(-8, -66, 0, -104, 10, -66);
-    g.fillTriangle(6, -66, 24, -96, 36, -66);
-    g.fillRoundedRect(-38, -66, 76, 12, 4);
-    g.lineStyle(2, 0xd8f6ff, 0.26);
-    g.strokeCircle(-42, -36, 10);
-    g.strokeCircle(42, -36, 10);
-    g.lineBetween(-32, -36, 32, -36);
-    c.add(g);
-
-    addContainerWake(this, c, {
-      kind: "bubble",
-      intervalMs: 520,
-      spreadX: 30,
-      spreadY: 18,
-      offsetY: -48,
-      alpha: 0.2,
-      size: 4,
-      depth: 41,
-      driftY: -44,
-      durationMs: 1300,
-    });
-
-    this.tweens.add({
-      targets: c,
-      y: 790,
-      alpha: 0.86,
-      duration: 700,
-      ease: "Sine.easeOut",
-      onComplete: () => {
-        if (!c.scene) return;
-        addIdleBreath(this, c, { dy: -4, durationMs: 2700 });
-      },
-    });
+    const c = this.add.container(678, 794).setDepth(42);
+    const king = this.add.image(0, 0, "aurland").setOrigin(.5, 1);
+    king.setScale(229 / king.height);
+    applySceneActorLighting(this, king);
+    const glow = addSoftLocalLight(this, 226, 300, 0x5de4e4, .48).setPosition(0, -120);
+    const clasp = this.add.graphics();
+    c.add([addLocalGroundShadow(this, 152, 24, { alpha: .27 }), glow, king, clasp]);
+    this.revealKing = f => {
+      if (!c.active) return;
+      king.setAlpha(.72 + .27 * f);
+      glow.setAlpha((.37 + .56 * f) * (reducedFlashes(this) ? .58 : 1));
+      clasp.clear();
+      for (let i = -6; i <= 6; i++) {
+        const y = -113 - .46 * i * i;
+        clasp.lineStyle(3, 0x0d2628, .9).strokeEllipse(i * 8, y, 11, i % 2 ? 3 : 7);
+        clasp.lineStyle(1.6, 0xc59d73, .9).strokeEllipse(i * 8, y, 11, i % 2 ? 3 : 7);
+      }
+      wash(clasp, -1, -209, 78, 54, honey, .6 * f);
+      trace(clasp, [[-19,-203],[-13,-215],[-7,-210],[0,-224],[6,-210],[13,-215],[19,-203]], f, honey);
+    };
+    this.revealKing(0);
     return c;
   }
 
   private createBellTongueCue(): Phaser.GameObjects.Container {
-    const c = this.add.container(1230, 812).setDepth(42).setAlpha(0);
-    c.add(addLocalGroundShadow(this, 126, 18, { y: 12, alpha: 0.2 }));
-
-    const g = this.add.graphics();
-    g.lineStyle(2, PALETTE_HEX.brass, 0.5);
-    g.strokeCircle(0, -98, 18);
-    g.lineStyle(3, BELL_BURST_COLOR, 0.26);
-    g.lineBetween(0, -82, 0, -26);
-    g.fillStyle(0x6a4d29, 0.92);
-    g.fillRoundedRect(-18, -58, 36, 74, 9);
-    g.fillStyle(PALETTE_HEX.brass, 0.75);
-    g.fillCircle(0, -42, 5);
-    g.fillCircle(0, -4, 6);
-    g.lineStyle(2, 0xd8f6ff, 0.22);
-    g.strokeEllipse(0, -25, 72, 38);
-    c.add(g);
-
-    addContainerWake(this, c, {
-      kind: "bubble",
-      intervalMs: 540,
-      spreadX: 28,
-      spreadY: 18,
-      offsetY: -42,
-      alpha: 0.2,
-      size: 4,
-      depth: 41,
-      driftY: -38,
-      durationMs: 1250,
-    });
-
-    this.tweens.add({
-      targets: c,
-      y: 792,
-      alpha: 0.9,
-      duration: 700,
-      ease: "Sine.easeOut",
-      onComplete: () => {
-        if (!c.scene) return;
-        addIdleBreath(this, c, { dy: -3, durationMs: 2500 });
-      },
-    });
+    const c = this.add.container(1190, 808).setDepth(42);
+    const icon = satchelIconFor("bells-tongue")!;
+    const metal = this.add.image(0, 0, icon.key).setOrigin(.66, .32);
+    applySceneActorLighting(this, metal);
+    const glow = addSoftLocalLight(this, 175, 128, honey, .4);
+    const tether = this.add.graphics();
+    const pool = addSoftLocalLight(this, 192, 25, honey, .29).setPosition(-4, 20);
+    c.add([pool, glow, tether, metal]);
+    this.moveTongue = (warmth, take) => {
+      if (!c.active) return;
+      const f = reducedMotion(this) ? 0 : take;
+      const x = 17 + (this.wrenContainer.x + 46 - c.x - 17) * f;
+      const y = -26 + (this.wrenContainer.y - 65 - c.y + 26) * f - Math.sin(f * Math.PI) * 25;
+      metal.setPosition(x, y).setScale((103 - f * 18) / metal.height);
+      glow.setPosition(x - 10, y + 15).setAlpha((.56 + warmth * .44) * (reducedFlashes(this) ? .56 : 1));
+      pool.setAlpha((.3 + .7 * warmth) * (1 - take));
+      tether.clear();
+      if (take < 1) {
+        const loop = [x + 13, y - 19] as const;
+        tether.lineStyle(5, 0x101e1b, .94).lineBetween(31, -58, ...loop);
+        trace(tether, [[31,-58], loop], warmth, honey, 1.7, .64);
+      }
+    };
+    this.moveTongue(0, 0);
     return c;
+  }
+
+  private receiveTongue(): void {
+    if (this.heldTongue?.scene) return;
+    const icon = satchelIconFor("bells-tongue");
+    if (!icon || !this.textures.exists(icon.key)) return;
+    const prop = this.add.image(46, -65, icon.key).setOrigin(.66, .32);
+    prop.setScale(85 / prop.height);
+    applySceneActorLighting(this, prop);
+    attachWrenHeldProp(this, this.wrenContainer, this.wrenSprite, prop, { x: 46, y: -65 });
+    this.heldTongue = prop;
   }
 
   private fadeOutForkCue(
@@ -4272,6 +3810,7 @@ export class SunkenBellScene extends Phaser.Scene {
   ): void {
     if (!cue?.scene) return;
     this.tweens.killTweensOf(cue);
+    if (opts.durationMs === 0 || reducedMotion(this)) { cue.destroy(); return; }
     this.tweens.add({
       targets: cue,
       y: cue.y + (opts.riseY ?? 18),
@@ -4336,7 +3875,7 @@ export class SunkenBellScene extends Phaser.Scene {
     splits = false,
   ): void {
     const container = this.add.container(startX, restY);
-    this.drawGhostInto(container);
+    const onProgress = this.drawGhostInto(container);
     addContainerWake(this, container, {
       kind: "bubble",
       intervalMs: 330,
@@ -4359,7 +3898,9 @@ export class SunkenBellScene extends Phaser.Scene {
       word,
       restX,
       restY,
-      wrenX: this.wrenContainer.x,
+      // At contact the shroud brushes the cloak instead of hiding Wren.
+      // The full approach still takes the authored number of milliseconds.
+      wrenX: this.wrenContainer.x + (restX < this.wrenContainer.x ? -76 : 76),
       advanceMs,
       advanceMult: this.combat.advanceMult,
       entranceMs: 900,
@@ -4369,9 +3910,13 @@ export class SunkenBellScene extends Phaser.Scene {
       knockbackPauseMs: GHOST_KNOCKBACK_PAUSE_MS,
       dangerRampStart: DANGER_RAMP_START,
       anchorOffsetY: -96,
-      // Choir bodies can crowd Wren, but their answers keep their distinct
-      // approach lanes. The existing tether follows each moving ghost.
+      // Keep words just above the highest passing hood, even when an
+      // older ghost crosses the lane of the two newly split voices.
       wordAnchorX: restX,
+      wordAnchorY: Math.min(restY - 116, 580),
+      onProgress,
+      onClaim: () => listenToSpeaker(this.wrenSprite, container.x),
+      onRelease: () => listenToSpeaker(this.wrenSprite, null),
       idleBobDy: 8,
       idleBobMs: 1100,
       defeatRiseY: -50,
@@ -4381,10 +3926,6 @@ export class SunkenBellScene extends Phaser.Scene {
       burstColor: BELL_BURST_COLOR,
       defeatImpactKind: "bubble",
       defeatImpactColor: BELL_BURST_COLOR,
-      claimLineFrom: () => ({
-        x: this.wrenContainer.x,
-        y: this.wrenContainer.y - 112,
-      }),
       claimLineColor: BELL_BURST_COLOR,
       outline: true,
       onTargetAttached: (t) => this.activeTargets.push(t),
@@ -4396,6 +3937,7 @@ export class SunkenBellScene extends Phaser.Scene {
       // wave check. The split children (if any) are spawned by the enemy's `split`
       // BEFORE this runs, so checkWaveCleared sees them and the wave stays open.
       onComplete: (_mods, self) => {
+        if (!this.typingInput.hasClaim()) listenToSpeaker(this.wrenSprite, null);
         this.showQuietFlicker(container);
         if (this.breathActive) {
           this.breath.inhale();
@@ -4468,30 +4010,13 @@ export class SunkenBellScene extends Phaser.Scene {
   /** Add the painted choir-ghost sprite into a container. The container drives
    *  alpha (restAlpha 0.7) + the danger-ramp tint; the local water halo keeps
    *  the body readable as a physical presence in the drowned nave. */
-  private drawGhostInto(c: Phaser.GameObjects.Container): void {
-    c.add(addLocalGroundShadow(this, 142, 24, { y: 28, alpha: 0.2 }));
-    c.add(this.makeBellGhostWaterHalo());
+  private drawGhostInto(c: Phaser.GameObjects.Container) {
+    c.add(addLocalGroundShadow(this, 142, 24, { y: 40, alpha: .17 }));
+    c.add(addSoftLocalLight(this, 154, 192, 0x65c9ec, .23));
     const sprite = this.add.image(0, 0, "bell-ghost");
     sprite.setScale(GHOST_SPRITE_HEIGHT / sprite.height);
     c.add(sprite);
-  }
-
-  private makeBellGhostWaterHalo(): Phaser.GameObjects.Graphics {
-    const g = this.add.graphics();
-    g.fillStyle(0x4ab8d6, 0.12);
-    g.fillEllipse(0, 10, 168, 92);
-    g.fillStyle(0xd8f4ff, 0.12);
-    g.fillEllipse(0, -4, 122, 148);
-    g.lineStyle(2, 0xa8e7f2, 0.24);
-    g.strokeEllipse(0, 6, 150, 82);
-    g.lineStyle(1, 0xf1fbff, 0.18);
-    g.strokeEllipse(0, -14, 94, 128);
-    g.fillStyle(0xbfefff, 0.28);
-    g.fillCircle(-58, -34, 5);
-    g.fillCircle(52, -18, 4);
-    g.fillCircle(-36, 42, 3.5);
-    g.fillCircle(66, 34, 3.5);
-    return g;
+    return quietGhost(this, c, sprite);
   }
 
   private showQuietFlicker(source?: Phaser.GameObjects.Container): void {
@@ -4555,6 +4080,8 @@ export class SunkenBellScene extends Phaser.Scene {
     const saved = this.takeStageData("chant");
     let idx = bellIndex(saved.index, steps.length);
     let reading = saved.reading === true && idx > 0;
+    const illuminate = (partial: number) => this.doorLight?.chant(.12 + .88 * (idx + partial) / steps.length);
+    illuminate(0);
     // A fresh choice and its checkpoint share the first line of the chant.
     if (!reading) this.setNarrator(idx > 0 ? steps[idx - 1]!.narrator
       : "You lay a hand on the doors. A low note hums in the stone.");
@@ -4587,18 +4114,9 @@ export class SunkenBellScene extends Phaser.Scene {
         x: pos.x,
         y: pos.y,
         fontSize: 34,
-        onClaim: () => playWrenFocus(this.wrenSprite),
+        onProgress: (c, n) => illuminate(c / n),
         onAdvance: (cursor, length) => { if (cursor === length) step.onFinalCharacter?.(); },
         onComplete: () => {
-          playWrenAction(this.wrenSprite);
-          playBodyImpact(this, this.wrenContainer, {
-            kind: "bubble",
-            color: BELL_BURST_COLOR,
-            offsetY: -104,
-            ringRadius: 30,
-            count: 7,
-            depth: 58,
-          });
           idx += 1;
           this.clearActiveTargets();
           step.beforeResponse?.();
@@ -4628,6 +4146,7 @@ export class SunkenBellScene extends Phaser.Scene {
     const checkpointStep = this.fork2Choice === "free-aurland" ? "free-aurland" : "claim-tongue";
     const saved = this.takeStageData(checkpointStep);
     let idx = bellIndex(saved.index, steps.length);
+    if (checkpointStep === "free-aurland") this.bindings?.(idx);
     let reading = saved.reading === true && idx > 0;
     if (typeof saved.index === "number" && !reading && idx > 0) {
       this.setNarrator(steps[idx - 1]!.narrator);
@@ -4668,7 +4187,10 @@ export class SunkenBellScene extends Phaser.Scene {
         x: pos.x,
         y: pos.y,
         fontSize: 36,
-        onClaim: () => playWrenFocus(this.wrenSprite),
+        onProgress: (c, n) => {
+          if (freeingAurland) this.bindings?.(idx + c / n);
+          else this.moveTongue?.(1, c / n);
+        },
         onAdvance: (cursor, length) => {
           // TextWordTarget fades for 320ms before onComplete installs the
           // reward card. A quick Continue in that gap is not another attempt.
@@ -4682,19 +4204,6 @@ export class SunkenBellScene extends Phaser.Scene {
           // call the separate prop-settlement hooks below without replaying it.
           if (freeingAurland && idx === steps.length - 1) this.soundscape?.cue("bell-release");
           if (!freeingAurland) this.soundscape?.cue("bell-latch");
-          if (freeingAurland) {
-            playActorAttention(this, this.aurlandImage, {
-              tint: BELL_BURST_COLOR,
-            });
-          }
-          playBodyImpact(this, this.wrenContainer, {
-            kind: "bubble",
-            color: BELL_BURST_COLOR,
-            offsetY: -104,
-            ringRadius: 30,
-            count: 7,
-            depth: 58,
-          });
           idx += 1;
           this.clearActiveTargets(this.aurlandBindingPending);
           step.onComplete?.();
@@ -4727,6 +4236,7 @@ export class SunkenBellScene extends Phaser.Scene {
   /** Story actions keep ordinary typing and never inherit combat penalties. */
   private setStoryObjective(text: string): void {
     this.beatPhase = "free";
+    this.water?.quiet();
     this.beatLocked = false;
     this.retryHyphen = false;
     this.band.setObjective(text);
@@ -4849,6 +4359,7 @@ export class SunkenBellScene extends Phaser.Scene {
       .setDepth(2);
     sprite.setScale(OLIN_SPRITE_HEIGHT / sprite.height);
     this.olinImage = sprite;
+    this.olinLight = lightOlin(this, sprite);
     stageAnchoredSprite(this, sprite, {
       shadowWidth: 116,
       shadowHeight: 20,

@@ -320,7 +320,7 @@ await suite("A painted reaction follows real prefix changes, never a rejected ke
   const input = new TypingInputController(store);
   const changes: number[] = [], hits: number[] = [];
   const target: TextWordTarget = Object.assign(Object.create(TextWordTarget.prototype), {
-    word: "lift", caseWord: "lift", cursor: 0, complete: false, container: { x: 0, setScale() {} },
+    word: "lift", caseWord: "lift", cursor: 0, complete: false, container: { scene: {}, x: 0, setScale() {} },
     typedText: { setColor() {} }, remainingText: { setColor() {} },
     opts: {
       scene: { tweens: { add() {} } },
@@ -462,4 +462,25 @@ await suite("Typing guide: waiting or typing quickly cannot turn a reset into a 
   assertEqual(frame()?.keys, ["b"], "a fresh tap can still request a different clue");
   assert(!input.hasClaim(), "the new clue did not acquire a claim");
   type(input, "boy");
+});
+
+await suite("Shutdown after a partial word leaves destroyed text and its neighbors alone", () => {
+  const input = new TypingInputController();
+  const calls: string[] = [];
+  const make = (word: string) => Object.assign(Object.create(TextWordTarget.prototype), {
+    word, caseWord: word, cursor: 0, complete: false, opts: {},
+    container: { scene: {}, setScale() {}, setAlpha() {} },
+    typedText: { setColor() { calls.push("color"); } },
+    remainingText: { setColor() { calls.push("color"); } },
+    relayout() { calls.push("layout"); }, onClaim() {},
+  });
+  const tide = make("tide"), salt = make("salt");
+  input.register(tide); input.register(salt);
+  type(input, "ti");
+  assert(input.hasClaim(), "live word begins normally");
+  tide.container.scene = salt.container.scene = undefined;
+  calls.length = 0;
+  input.reset();
+  assertEqual(calls, [], "shutdown never touches a freed text texture");
+  assert(!input.hasLiveTarget() && !input.hasClaim(), "the old claim still clears");
 });

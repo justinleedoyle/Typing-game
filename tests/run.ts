@@ -85,6 +85,7 @@ await import("./woodStoryStaging.test.ts");
 await import("./woodPropActions.test.ts");
 await import("./woodCombatPresentation.test.ts");
 await import("./bellWardenTiming.test.ts");
+await import("./bellResponses.test.ts");
 await import("./beatClockPause.test.ts");
 await import("./bellRhythmInput.test.ts");
 await import("./bellRhythmCue.test.ts");

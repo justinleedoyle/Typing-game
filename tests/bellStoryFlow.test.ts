@@ -16,12 +16,12 @@ const code = ts.transpileModule(`class Harness { ${methods.join("\n")} }`, {
 const noop = () => {};
 const Harness = new Function("bellIndex", "Phaser", "BELL_BURST_COLOR", "PALETTE_HEX", "addLocalGroundShadow",
   "addContainerWake", "addIdleBreath", "attachWordBodyAnchor", "playBodyImpact", "dismissStagedCue", "playChime", "fadeOutStagedSprite",
-  "playWrenFocus", "playWrenAction", "playActorAttention", "reducedMotion",
+  "playWrenFocus", "playWrenAction", "playActorAttention", "reducedMotion", "lightLectern",
   `${code}; return Harness;`)(
   bellIndex, { GameObjects: { Events: { DESTROY: "destroy" } } }, 0x4ab8d6, { brass: 0xbaa463 },
   () => ({}), noop, noop, () => ({ destroy() {} }), noop, noop, noop,
   (scene: { departures: unknown[] }, sprite: unknown) => scene.departures.push(sprite),
-  noop, noop, noop, () => false,
+  noop, noop, noop, () => false, () => noop,
 );
 
 function story() {
@@ -40,7 +40,7 @@ function story() {
     store: { update: (edit: (value: typeof state) => void) => edit(state) },
     setNarrator: (text: string) => captions.push(text),
     readThen: (callback: () => void) => { assert(!next, "a new story card never overwrites an unread one"); next = callback; },
-    fadeOutForkCue() {}, showAurland() {}, showAurlandToken() {}, clearAurlandToken() {}, hideAurland() {},
+    receiveTongue() {}, fadeOutForkCue() {}, showAurland() {}, showAurlandToken() {}, clearAurlandToken() {}, hideAurland() {},
     clearActiveTargets() {}, setBreathActive() {}, drawBellKeeperLectern: () => ({}),
     clearBossWordAnchors() {}, departures: [] as unknown[],
     commitFork: (_fork: string, requested: string) => requested,

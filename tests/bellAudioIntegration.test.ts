@@ -48,7 +48,7 @@ function fixture(saved?: SaveState["checkpoint"], fork2: "free-aurland" | "claim
     soundscape: { setMood(mood: string) { moods.push(mood); events.push(`mood:${mood}`); }, cue(material: string) { cues.push(material); events.push(`cue:${material}`); } },
     scale: { width: 1920, height: 1080 }, wrenContainer: { x: 960, y: 820 }, wrenSprite: {}, activeTargets: [],
     band: { setObjective: noop }, setStoryObjective: noop, setNarrator: noop, narration: { say: noop },
-    fadeOutForkCue: noop, clearAurlandToken: noop, showAurland: noop,
+    receiveTongue: noop, fadeOutForkCue: noop, clearAurlandToken: noop, showAurland: noop,
     bellPassageWordPosition: () => ({ x: 600, y: 500 }),
     makeWord: (options: any) => options, makeBellForkWord: (_body: any, options: any) => options, makeAurlandWord: (options: any) => options,
     registerActiveTarget(...values: any[]) { scene.activeTargets = values; targets.push(...values); },
@@ -58,8 +58,10 @@ function fixture(saved?: SaveState["checkpoint"], fork2: "free-aurland" | "claim
     openCathedralDoor(mode: string, immediate = false) { events.push(`door:${mode}:${immediate}`); },
     openForceDoorCue(immediate = false) { events.push(`door:force:${immediate}`); },
     showFork1Reward: () => events.push("reward1"), showFork2Reward: () => events.push("reward2"),
-    showDescentLantern: (index: number) => ({ index }), lightDescentLantern: (lantern: any) => events.push(`light:${lantern.index}`),
-    swimWrenTowardDescentLantern: noop, activateDescentLantern: noop, descentLanternWordPosition: () => ({ x: 600, y: 500 }),
+    showDescentLantern: (index: number) => ({ index, container: { x: 780, y: 600 }, light: (f: number) => events.push(`prefix:${index}:${f}`) }), lightDescentLantern: (lantern: any) => events.push(`light:${lantern.index}`),
+    swimWrenTowardDescentLantern: (_: number, _restore: boolean, f: number) => {
+      if (f !== undefined) events.push(`stroke:${f}`);
+    }, activateDescentLantern: noop, descentLanternWordPosition: () => ({ x: 600, y: 500 }),
     attachDescentLanternWordAnchor: () => ({}), releaseDescentLanternWordAnchor: noop,
     rhythmLabel: { setAlpha: noop }, pulseBeatRing: () => events.push("ring:on"), pulseOffbeatRing: () => events.push("ring:off"),
     startFirstGhostEncounter: () => events.push("first-encounter"),
@@ -87,6 +89,10 @@ await suite("Bell audio integration: actual checkpoints change atmosphere withou
 await suite("Bell audio integration: restored lanterns stay silent and only new completed descent actions sound", () => {
   const f = fixture(); f.scene.startDescent();
   assertEqual(f.cues, [], "building unlit lanterns does not play an action cue");
+  f.active()[0].onProgress(2, 4);
+  f.active()[0].onProgress(0, 4);
+  assertEqual(f.events.slice(-4), ["stroke:0.5", "prefix:0:0.5", "stroke:0", "prefix:0:0"], "cancelling the attempt withdraws the partial light");
+  assertEqual(f.cues, [], "a partial word owns no completion sound");
   f.active()[0].onComplete();
   assertEqual(f.cues, ["bell-lantern"], "completing a new lantern owns one material sound");
   const restored = fixture(structuredClone(f.store.get().checkpoint)); restored.scene.startDescent();

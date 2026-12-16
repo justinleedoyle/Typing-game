@@ -411,7 +411,9 @@ export class TextWordTarget implements WordTarget {
   }
 
   onRelease(): void {
-    if (this.complete) return;
+    // On scene shutdown Phaser can destroy the text textures before the
+    // input controller drops its last claim. There is then nothing to redraw.
+    if (this.complete || !this.container.scene) return;
     this.container.setScale(1);
     this.claimed = false;
     this.spellClaimed = false;
@@ -659,6 +661,8 @@ export class TextWordTarget implements WordTarget {
   private get inkColor(): string { return this.opts.paper ? "#312015" : PALETTE.cream; }
 
   private applyDim(): void {
+    // Releasing one word also asks all its neighbors to restore their ink.
+    if (!this.container.scene) return;
     const alpha = this.dimmed ? (this.opts.paper ? 0.4 : 0.12) : this.restingAlpha();
     if (!this.hidden) this.container.setAlpha(alpha);
     this.inscriptionRule?.setAlpha(this.claimed || this.candidate ? 1 : 0.68);

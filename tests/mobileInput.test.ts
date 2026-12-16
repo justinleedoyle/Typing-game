@@ -91,7 +91,7 @@ await suite("Phone instructions distinguish a one-letter spell from a locked cap
 });
 
 await suite("The mist conceals newly attached targets through danger and dim changes", () => {
-  const container = { visible: true, alpha: 1, setAlpha(a: number) { this.alpha = a; } };
+  const container = { scene: {}, visible: true, alpha: 1, setAlpha(a: number) { this.alpha = a; } };
   const target = Object.assign(Object.create(TextWordTarget.prototype), {
     opts: {}, container, dimmed: true, hidden: false, complete: false,
     typedText: { text: "" }, remainingText: { text: "ho·wl" },

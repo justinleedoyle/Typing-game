@@ -8,8 +8,9 @@
 // typing state, this module owns the moving visuals and the timeout.
 
 import Phaser from "phaser";
-import { playBodyImpact, playBodyTypePulse, playClaimLine } from "./livingScene";
+import { playBodyImpact, playClaimLine } from "./livingScene";
 import { PALETTE, PALETTE_HEX, SERIF } from "./palette";
+import { illuminateMargin } from "./skyManuscript";
 import { blurAlphaFor, bannerDangerAt, shouldEatSuffix } from "./skyBlur";
 import { playWordCompleteBurst } from "./vfx";
 import { TextWordTarget } from "./wordTarget";
@@ -55,6 +56,7 @@ const BANNER_READ_IN_MS = 900;
 
 export class ScrollingPhrase {
   private readonly container: Phaser.GameObjects.Container;
+  private readonly illumination: Phaser.GameObjects.Graphics;
   private readonly bannerGfx: Phaser.GameObjects.Graphics;
   private target: TextWordTarget | null = null;
   private entryTween: Phaser.Tweens.Tween | null = null;
@@ -82,6 +84,7 @@ export class ScrollingPhrase {
     const measure = opts.scene.add.text(0, 0, opts.phrase, {
       fontFamily: SERIF,
       fontSize: `${BANNER_FONT_SIZE}px`,
+      fontStyle: "bold",
     });
     const phraseW = measure.width;
     const phraseH = measure.height;
@@ -148,7 +151,8 @@ export class ScrollingPhrase {
       bannerH,
       10,
     );
-    this.container.add(this.bannerGfx);
+    this.illumination = opts.scene.add.graphics();
+    this.container.add([this.bannerGfx, this.illumination]);
 
     // Body-first arrival: the parchment slides into view, lands, and only then
     // becomes a registered typing target. This keeps the word from floating in
@@ -198,12 +202,12 @@ export class ScrollingPhrase {
       // is an independent container, so it must be layered above both.
       depth: 70,
       fontSize: BANNER_FONT_SIZE,
-      burstColor: PALETTE_HEX.brass,
-      // UI-cohesion: the same legibility outline every other word target carries,
-      // so the scrolling banners read consistently with the rest of the realm.
-      outline: true,
+      burstColor: null,
+      paper: true,
       onClaim: () => this.playClaimLine(),
-      onAdvance: () => this.playTypedBodyPulse(),
+      onProgress: (cursor, length) => illuminateMargin(
+        this.illumination, this.bannerW, this.bannerH / 2 - 11, cursor / length,
+      ),
       onSettled: this.opts.onSettled,
       onComplete: () => this.handleComplete(),
     });
@@ -225,7 +229,7 @@ export class ScrollingPhrase {
       onUpdate: (tween) => {
         this.progress = tween.progress;
         this.syncTargetToBanner();
-        // Triage urgency cue — the banner's text tints cream → ember as it
+        // Triage urgency cue — the banner's ink turns russet as it
         // nears the exit edge, so the player can prioritise among several.
         this.target?.setDanger(bannerDangerAt(tween.progress));
       },
@@ -255,16 +259,6 @@ export class ScrollingPhrase {
       this.opts.y,
       { color: this.opts.claimLineColor ?? PALETTE_HEX.brass },
     );
-  }
-
-  private playTypedBodyPulse(): void {
-    playBodyTypePulse(this.opts.scene, this.container, {
-      kind: "mote",
-      color: PALETTE_HEX.brass,
-      offsetY: 0,
-      depth: 22,
-      ringRadius: Math.min(38, this.bannerW / 6),
-    });
   }
 
   private playArrivalPulse(): void {

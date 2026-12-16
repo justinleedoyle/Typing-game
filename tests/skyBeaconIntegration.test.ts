@@ -1,4 +1,6 @@
 import { attachWrenHeldPropFixture } from "./_wrenHeldProp";
+import { paintThread } from "../src/game/skyTether";
+import { terraceLights } from "../src/game/skyTerrace";
 import { readFileSync } from "node:fs";
 import { inflateSync } from "node:zlib";
 import ts from "typescript";
@@ -48,7 +50,7 @@ const url = new URL("../src/scenes/SkyIslandScene.ts", import.meta.url);
 const source = ts.createSourceFile(url.pathname, readFileSync(url, "utf8"), ts.ScriptTarget.Latest, true);
 const owner = source.statements.find(ts.isClassDeclaration)!;
 const methods = ["createBeaconFlameCue", "fitBeaconPainting", "setEttaHelpBeaconBright", "dimBeaconFlameVisual", "takeBeaconSparkVisual", "showHeldBeaconSpark", "clearHeldBeaconSpark", "clearSkyForkCues", "startFork1StealFlame", "runPassageChain", "skyOwnedWordPosition", "makeSkyForkWord", "fadeOutForkCue",
-  "showFork2Cues", "createKindAnswerCue", "createTetherThreadCue", "releaseFork2Spirit", "startFork2", "startFork2KindEnding", "startFork2CutTether", "startLanternMothGate", "onBossDefeated", "resumeSky", "drawAmbientLanterns", "setAmbientLanternFieldAlpha", "clearAmbientLanterns", "lockChoice", "settleForkChoice"];
+  "showFork2Cues", "releaseFork2Spirit", "startFork2", "startFork2KindEnding", "startFork2CutTether", "startLanternMothGate", "onBossDefeated", "resumeSky", "drawAmbientLanterns", "setAmbientLanternFieldAlpha", "clearAmbientLanterns", "lockChoice", "settleForkChoice"];
 const constantNames = ["SKY_BEACON_BASE", "SCHOLAR_SPIRIT_HEIGHT", "SKY_WREN_STAGE_X", "SKY_WREN_STAGE_Y"];
 const constants = source.statements.filter(ts.isVariableStatement).flatMap(statement => statement.declarationList.declarations
   .filter(declaration => constantNames.includes(declaration.name.getText(source))).map(declaration => `const ${declaration.getText(source)};`)).join("\n");
@@ -73,7 +75,7 @@ function fixture(reduced = false) {
       add(child: any) { this.children.push(child);child.parentContainer=this;return this; },
       addAt(child:any,index:number){this.children.splice(index,0,child);child.parentContainer=this;return this;},getIndex(child:any){return this.children.indexOf(child);}, getByName(name: string) { return this.children.find(child => child.name === name && child.scene) ?? null; },
       once(_event: string, callback: () => void) { destroyCallbacks.push(callback); return this; },
-      lineStyle() { return this; }, points: [] as Array<{ x: number; y: number }>,
+      clear() { this.points = []; this.fills = []; return this; }, lineStyle() { return this; }, points: [] as Array<{ x: number; y: number }>,
       fills: [] as any[], fillColor: 0, fillAlpha: 0,
       fillStyle(color: number, alpha: number) { this.fillColor = color; this.fillAlpha = alpha; return this; },
       fillEllipse(x: number, y: number, width: number, height: number) { this.fills.push({ x, y, width, height, color: this.fillColor, alpha: this.fillAlpha }); return this; },
@@ -81,18 +83,10 @@ function fixture(reduced = false) {
       destroy() { if (!this.scene) return; this.scene = false; for (const callback of destroyCallbacks) callback(); for (const child of this.children) child.destroy?.(); },
     };
   }
-  const globals = {
+  const globals = { terraceLights, paintThread,
     attachWrenHeldProp: attachWrenHeldPropFixture,
     Phaser: { Math: { Clamp: (n: number, min: number, max: number) => Math.max(min, Math.min(max, n)),
-      Vector2: class { constructor(public x: number, public y: number) {} } },
-      Curves: { CubicBezier: class {
-        constructor(private a: any, private b: any, private c: any, private d: any) {}
-        getPoints(count: number) { return Array.from({ length: count + 1 }, (_, i) => {
-          const t = i / count, u = 1 - t;
-          return { x: u ** 3 * this.a.x + 3 * u ** 2 * t * this.b.x + 3 * u * t ** 2 * this.c.x + t ** 3 * this.d.x,
-            y: u ** 3 * this.a.y + 3 * u ** 2 * t * this.b.y + 3 * u * t ** 2 * this.c.y + t ** 3 * this.d.y };
-        }); }
-      } }, GameObjects: { Events: { DESTROY: "destroy" } } },
+    }, GameObjects: { Events: { DESTROY: "destroy" } } },
     PALETTE_HEX: { brass: 0 }, reducedMotion: () => reduced,
     addLocalGroundShadow: () => prop(0, 0), addLivingLight: () => prop(0, -190),
     addContainerWake: (_s: unknown, body: any, options: any) => wakes.push({ body, ...options }),
@@ -115,7 +109,7 @@ function fixture(reduced = false) {
     add: { container: prop, graphics: () => prop(0, 0), image(x: number, y: number, key: string) { const image = prop(x, y, key); images.push(image); return image; } },
     tweens: { add(options: any) { tweens.push(options); return options; }, killTweensOf(body: any) { for (const tween of tweens) if (tween.targets === body || Array.isArray(tween.targets) && tween.targets.includes(body)) tween.killed = true; } },
     band: { setObjective: noop }, hideEtta: noop, commitFork: (_key: string, value: string) => value,
-    setTempleBeamsActive: noop, narration: { say: noop }, spawnBossLanternBurst: noop,
+    stageSkyRevisitAftermath: noop, setTempleBeamsActive: noop, narration: { say: noop }, spawnBossLanternBurst: noop,
     quietLordFiredInPhase2: true, time: { delayedCall(delay: number, callback: () => void) { timers.push({ delay, callback }); } },
     readThen(callback: () => void) { s.pendingChoice = null; assert(!next, "an unread result cannot be overwritten"); next = callback; },
     setNarrator(text: string) {
@@ -169,10 +163,10 @@ await suite("Sky painted beacon: true-alpha silhouettes meet the fixed terrace c
     f.settle(entrance);
     f.s.startFork1StealFlame(); f.next();
     const target = f.targets.at(-1);
-    assert(target.y + 34 < fire.top, "the complete live phrase stays above the painted source");
-    assert(target.x >= cue.x && target.y > 320, "the source retains its right-side phrase lane below the reading card");
+    assert(target.x + 217 < base.left, "the complete phrase clears the painted flame and its stand");
+    assert(target.y > 433 && target.y + 41 < 826 - 268, "its right-hand lane clears the lights and the lifted sleeve");
     assertEqual(f.anchors.at(-1).options.sourceOffsetY, cue.getData("sky-source-offset-y"), "the real tether connects to the same authored flame source");
-    target.onClaim({}); target.onAdvance(1, target.word.length);
+    target.onClaim({}); target.onProgress(1, target.word.length);
     assertEqual(f.attentions.at(-1), f.s.wrenContainer, "claim feedback does not scale or tint the physical masonry");
     assertEqual([cue.x, cue.y, cue.scaleX, cue.scaleY, cue.angle], [1500, 710, 1, 1, 0], "claim and typing preserve the fixture's floor geometry");
   }
@@ -317,7 +311,8 @@ await suite("Sky final choice consequences: both earned branches and restored he
       assertEqual(f.moths(), 0, "the existing response still waits for Continue");
       restored.s.clearSkyForkCues(); f.next();
     }
-    assertEqual([f.moths(), f.s.beaconFlameCue, f.state.satchel], [1, null, []], "the original last Continue clears the beacon and advances once without an early reward");
+    assertEqual([f.moths(), f.state.satchel], [1, []], "the original last Continue advances once without issuing an early reward");
+    assert(f.s.beaconFlameCue?.scene, "the same beacon remains on the terrace into the moth visit");
     const late = f.tweens.filter(t => t.duration === 540 && !t.killed);
     late.forEach(f.settle);
     f.s.clearSkyForkCues();

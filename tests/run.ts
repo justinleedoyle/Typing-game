@@ -56,6 +56,7 @@ await import("./bellCheckpoint.test.ts");
 await import("./forgeCheckpoint.test.ts");
 await import("./forgeResponses.test.ts");
 await import("./skyCheckpoint.test.ts");
+await import("./skyResponses.test.ts");
 await import("./woodCheckpoint.test.ts");
 await import("./saveSync.test.ts");
 await import("./cloudReturn.test.ts");

@@ -86,9 +86,9 @@ export interface TextWordTargetOptions {
     setTint?: (tint: number) => void;
     clearTint?: () => void;
   };
-  /** UI-cohesion pass: a dark legibility stroke around the glyphs so a word reads
-   *  cleanly against busy painted art (TTT's outlined in-world words). Off by default. */
-  outline?: boolean;
+  /** A dark stroke separates letters from the painting. Sunlit surfaces
+   * need a soft shadow and warmer gold to keep a typed prefix visible. */
+  outline?: boolean | "sunlit";
   /** Choice banners retain a filled plate. Inscription labels use a quiet
    *  ruled baseline for commands attached to painted objects or architecture. */
   frame?: "banner" | "inscription";
@@ -207,8 +207,11 @@ export class TextWordTarget implements WordTarget {
     // UI-cohesion: a dark stroke makes the word legible on busy painted art.
     if (opts.outline) {
       const width = opts.frame === "inscription" ? 3 : 5;
-      this.typedText.setStroke("#0b0a0f", width);
-      this.remainingText.setStroke("#0b0a0f", width);
+      const sunlit = opts.outline === "sunlit";
+      for (const text of [this.typedText, this.remainingText]) {
+        text.setStroke(sunlit ? "#1a1214" : "#0b0a0f", width);
+        if (sunlit) text.setShadow(0, 1, "#150c0b", 6, true, true);
+      }
     }
     // UI-cohesion: a framed plate behind the word turns a fork into a clear,
     // pickable banner. Sized to the full word (measured at construction) and
@@ -657,7 +660,10 @@ export class TextWordTarget implements WordTarget {
     this.remainingText.x = this.typedText.x + this.typedText.width;
   }
 
-  private get typedColor(): string { return this.opts.paper ? "#16665d" : PALETTE.brass; }
+  private get typedColor(): string {
+    if (this.opts.paper) return "#16665d";
+    return this.opts.outline === "sunlit" ? "#ffcc64" : PALETTE.brass;
+  }
   private get inkColor(): string { return this.opts.paper ? "#312015" : PALETTE.cream; }
 
   private applyDim(): void {
@@ -666,7 +672,12 @@ export class TextWordTarget implements WordTarget {
     const alpha = this.dimmed ? (this.opts.paper ? 0.4 : 0.12) : this.restingAlpha();
     if (!this.hidden) this.container.setAlpha(alpha);
     this.inscriptionRule?.setAlpha(this.claimed || this.candidate ? 1 : 0.68);
-    if (this.dimmed || this.opts.paper) return;
+    if (this.dimmed) return;
+    if (this.opts.paper) {
+      // Sky's moving manuscripts still warn as they reach the edge.
+      this.remainingText.setColor(this.danger ? this.dangerColor() : this.inkColor);
+      return;
+    }
     // Color priority: alt > spell > candidate > danger > default.
     if (this.altClaimed) return; // brass, set in onClaim
     if (this.spellClaimed) return; // ember, set in onClaim
@@ -686,15 +697,14 @@ export class TextWordTarget implements WordTarget {
     return Math.max(0, Math.min(1, this.opts.idleAlpha ?? 1));
   }
 
-  /** Linear interpolation between cream and ember by the current danger level.
-   *  Returns a CSS hex string suitable for Phaser Text.setColor. */
+  /** Fade toward ember on the scenery or dark russet on pale paper. */
   private dangerColor(): string {
     const t = this.danger;
     const lerp = (a: number, b: number): number =>
       Math.round(a + (b - a) * t);
-    const r = lerp(0xf3, 0xd6);
-    const g = lerp(0xea, 0x75);
-    const b = lerp(0xd2, 0x4a);
+    const r = this.opts.paper ? lerp(0x31, 0xa0) : lerp(0xf3, 0xd6);
+    const g = this.opts.paper ? lerp(0x20, 0x20) : lerp(0xea, 0x75);
+    const b = this.opts.paper ? lerp(0x15, 0x10) : lerp(0xd2, 0x4a);
     const hex = (n: number): string => n.toString(16).padStart(2, "0");
     return `#${hex(r)}${hex(g)}${hex(b)}`;
   }

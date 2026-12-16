@@ -516,7 +516,7 @@ await suite("Accepted companions: joining Wren precedes the held response", () =
     { source: sky, method: "settleLanternMothOnWren", field: "lanternMothCompanion", offsetX: 49, offsetY: -58, scale: 36 / 104, grounded: false },
     { source: wood, method: "settleWispCatByWren", field: "wispCatCompanion", offsetX: 136, offsetY: 0, scale: 1, grounded: true },
   ]) for (const [x, y, reduced] of [[960, 826, false], [1110, 720, false], [960, 826, true]] as const) {
-    const Scene = actualMethod(entry.source, entry.method, { reducedMotion: () => reduced });
+    const Scene = actualMethod(entry.source, entry.method, { reducedMotion: () => reduced, setWrenPose() {} });
     const s = new Scene();
     const shadow = { visible: true, setVisible(value: boolean) { this.visible = value; } };
     const bird = {
@@ -879,51 +879,38 @@ await suite("Sky final answer: fading follows Backspace and difficulty resets, t
   let completion: (() => void) | undefined;
   let registered = 0;
   let defeated = 0;
-  const tweens: Array<{ stopped: boolean }> = [];
-  const target = {
-    remaining: () => answer.slice(cursor), advance: () => { cursor += 1; },
-    reverse: () => { if (!cursor) return false; cursor -= 1; return true; },
-    resetCursor: () => { cursor = 0; },
-    onRelease: () => { if (cursor < answer.length) cursor = 0; },
-  };
+  let update: (c: number, length: number) => void;
+  const phases: number[] = [];
+  let lamps = 0;
+  const change = (next: number) => { cursor = next; update(cursor, answer.length); };
   Object.assign(s, {
-    bossContainer: body, pulseSkyWave() {}, playScholarStagePulse() {}, setNarrator() {},
+    readRiddle(phase: number, fraction: number) { phases.push(phase); body.alpha = 1 - 0.88 * fraction; },
+    terrace: { lamps(fraction: number) { lamps = fraction; } },
+    pulseSkyWave() {}, playScholarStagePulse() {}, setNarrator() {},
     band: { setObjective() {} }, readThen: (next: () => void) => { continueReading = next; },
     scholarBossWordPosition: () => ({ x: 0, y: 0 }),
-    makeScholarBossWord: (opts: { word: string; onComplete: () => void }) => {
-      assertEqual(opts.word, answer, "the accepted final answer is unchanged"); completion = opts.onComplete; return target;
+    makeScholarBossWord: (opts: { word: string; onComplete: () => void; onProgress: typeof update }) => {
+      assertEqual(opts.word, answer, "the accepted final answer is unchanged");
+      completion = opts.onComplete; update = opts.onProgress; return opts;
     },
     registerActiveTarget: () => { registered += 1; }, clearActiveTargets() {},
     onBossDefeated: () => { defeated += 1; },
-    tweens: { add: (opts: { targets: { alpha: number }; alpha: number }) => {
-      opts.targets.alpha = opts.alpha;
-      const tween = { stopped: false, stop() { this.stopped = true; } };
-      tweens.push(tween); return tween;
-    } },
   });
   s.startBossPhase3();
   assertEqual(registered, 0, "the question retains its readable Continue gate");
   continueReading!();
   assertEqual(registered, 1, "the answer registers once after Continue");
-  const quarter = Math.ceil(answer.length / 4);
-  for (let i = 0; i < quarter; i++) target.advance();
-  assertEqual(body.alpha, 0.78, "first quarter fades the spirit");
-  target.reverse();
-  assertEqual(body.alpha, 1, "Backspace below the milestone restores the corresponding visibility");
-  while (cursor < Math.ceil(answer.length * 0.75)) target.advance();
-  assert(body.alpha < 0.4, "three quarters visibly fade the spirit");
-  target.resetCursor();
-  assertEqual(cursor, 0, "the original reset still clears the answer");
-  assertEqual(body.alpha, 1, "a restarted answer restores the full spirit");
-  assert(tweens.slice(0, -1).every(value => value.stopped), "old alpha tweens cannot overwrite a reset's restored visibility");
-  while (cursor < Math.ceil(answer.length * 0.5)) target.advance();
-  target.onRelease();
-  assertEqual(cursor, 0, "Escape release retains the original cursor cancellation");
-  assertEqual(body.alpha, 1, "Escape release restores the spirit alongside its cancelled answer");
-  while (cursor < answer.length) target.advance();
+  change(1);
+  assert(body.alpha < 1 && body.alpha > 0.9, "the first letter is visible immediately");
+  const first = body.alpha;
+  change(2); assert(body.alpha < first, "adjacent letters have their own response");
+  change(1); assertEqual(body.alpha, first, "one Backspace restores that exact amount");
+  change(Math.ceil(answer.length * 0.75)); assert(body.alpha < 0.4, "three quarters visibly fade the spirit");
+  change(0); assertEqual([lamps, body.alpha], [0, 1], "an erased or reset answer restores the full spirit and lamp rail");
+  change(answer.length); assertEqual(lamps, 1, "the light has moved out to all the lamps");
+  assert(phases.every(n => n === 3), "all edits address the third riddle");
   completion!();
   assertEqual(defeated, 1, "answer completion reaches the original defeat flow");
-  assert(tweens.at(-1)!.stopped, "the progress fade yields to the separate defeat animation");
 });
 
 await suite("Holdfast accepts a sentence at full speed with or without spaces between targets", () => {

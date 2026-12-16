@@ -14,13 +14,12 @@ const url = new URL("../src/scenes/SkyIslandScene.ts", import.meta.url);
 const source = ts.createSourceFile(url.pathname, readFileSync(url, "utf8"), ts.ScriptTarget.Latest, true);
 const owner = source.statements.find(ts.isClassDeclaration)!;
 const methods = ["init", "checkpoint", "savedStageData", "resumeSky", "settleResumedActor", "resumePath", "resumeBoss", "stageSkyRevisitAftermath", "restoreEttaBookPose", "setEttaCarryPose", "updateEttaBookCarry", "showEttaBookCue", "clearEttaBookCue", "resumeEttaBook", "finishRestoredEttaBook",
-  "runPathBeats", "startLanternLighter", "onLighterConvoComplete", "startFirstSpiritEncounter", "beginFirstSpiritEncounter", "startFirstSpiritEncounterFixed", "defeatSpirit", "onFirstEncounterCleared",
-  "startAct2", "startTemple", "onPhraseResolved", "quietLordIntrusionAnchor", "onTempleCleared", "startSealedScrollTemple", "startEttaEncounter", "startEttaHelp", "moveEttaBook", "startFork1", "startFork1HelpEtta", "setEttaHelpBeaconBright", "startFork1StealFlame", "startAct3",
+  "runPathBeats", "startLanternLighter", "onLighterConvoComplete", "startFirstSpiritEncounter", "beginFirstSpiritEncounter", "startFirstSpiritEncounterFixed", "defeatSpirit", "spiritReachesWren", "onFirstEncounterCleared",
+  "startAct2", "startTemple", "onPhraseResolved", "quietLordIntrusionAnchor", "onTempleCleared", "startSealedScrollTemple", "startEttaEncounter", "startEttaHelp", "moveEttaBook", "startFork1", "startFork1HelpEtta", "setEttaHelpBeaconBright", "fitBeaconPainting", "startFork1StealFlame", "startAct3",
   "startBossPhase1", "startBossPhase2", "startBossPhase3", "onBossDefeated", "startFork2", "startFork2KindEnding", "startFork2CutTether", "releaseFork2Spirit", "startLanternMothGate", "showMothAnswer", "restoreMothPerch",
   "startTrueNamePassage", "startEnding", "commitFork", "runPassageChain", "applyOneShot",
   "onKeyDown", "readThen", "lockChoice", "settleForkChoice", "settleMothChoice", "registerActiveTarget", "clearActiveTargets",
-  "clearBossWordAnchors", "clearPathWordAnchors", "clearEttaWordAnchors", "clearForkChoiceWordAnchors", "clearLanternMothWordAnchors",
-  "dismissRevisitMemoryCue", "releaseRevisitMemoryWordAnchor"];
+  "clearPathWordAnchors", "clearEttaWordAnchors", "clearForkChoiceWordAnchors"];
 const constants = source.statements.filter(ts.isVariableStatement).map(statement => statement.getText(source)).join("\n");
 const helpers = source.statements.filter(ts.isFunctionDeclaration).map(statement => statement.getText(source)).join("\n");
 const script = ts.transpileModule(`${constants}\n${helpers}\nclass Sky { ${methods.map(name => owner.members.find(member => member.name?.getText(source) === name)!.getText(source)).join("\n")} }`,
@@ -37,11 +36,11 @@ const globals = {
   addLocalGroundShadow: () => prop(), applySceneActorLighting: noop,
   addIdleBreath: noop, playWrenFocus: noop, playWrenAction: noop, playChime: noop, playActorAttention: noop, playWaveSting: noop,
   playWrenHurt: noop, playQuietLordIntrusion: noop, flashQuietLordFragment: noop, playBellToll: noop, playSparkZap: noop,
-  playBodyImpact: noop, dismissTrueNameSeal: noop, playClaimLine: noop, playBodyTypePulse: noop, playRealmReturnDeparture: noop,
+  playBodyImpact: noop, playClaimLine: noop, playBodyTypePulse: noop, playRealmReturnDeparture: noop,
   pickAdaptiveWords: (words: string[], count: number) => words.slice(0, count),
   SKY_ISLAND_WORD_BANK: ["lantern", "scholar", "summits"], SKY_ISLAND_PHRASE_BANK: ["one phrase", "two phrases", "three phrases", "four phrases"],
   ScrollingPhrase: class { constructor(options: any) { Object.assign(this, options); options.scene.phraseSpawns.push(this); } },
-  stageTrueNameSeal: () => prop(960, 644), attachWordBodyAnchor: () => ({ destroy: noop }),
+  attachWordBodyAnchor: () => ({ destroy: noop }),
 };
 const Sky = new Function(...Object.keys(globals), `${script}; return Sky;`)(...Object.values(globals));
 function prop(x = 0, y = 0): any {
@@ -95,7 +94,7 @@ function fixture(initial?: SaveState, reduced = false) {
     clearEttaBookWordAnchors:noop, fadeOutForkCue: noop, showFork1Cues() { scene.ettaSprite = prop(); scene.beaconFlameCue = scene.createBeaconFlameCue(); },
     showFork2Cues() { scene.kindAnswerCue = prop(); scene.tetherThreadCue = prop(); scene.fork2Scholar = prop(776,710); scene.beaconFlameCue = prop(1500,710); },
     dimBeaconFlameVisual() { scene.dimmed = true; }, takeBeaconSparkVisual() { scene.taken = true; scene.heldBeaconSpark = prop(); }, clearHeldBeaconSpark: noop,
-    drawScholarSpirit: () => prop(960, 400), scholarBossWordPosition: () => ({ x: 960, y: 500 }), tweenBossBow: noop, flashBossEyes: noop, spawnBossLanternBurst: noop,
+    drawScholarSpirit: () => prop(960, 400), scholarBossWordPosition: () => ({ x: 960, y: 500 }), tweenBossBow: noop, spawnBossLanternBurst: noop,
     showLanternMothCompanion() { scene.lanternMothCompanion ??= prop(1160, 650); }, pulseLanternMothCompanion: noop,
     settleLanternMothOnWren(callback: () => void) { scene.landed = true; callback(); }, dismissLanternMothCompanion() { scene.lanternMothCompanion = null; },
     createBeaconFlameCue() { const beacon=prop(1500,710),flame=prop(),light=prop();beacon.getByName=(name:string)=>name==="beacon-spark"?flame:name==="beacon-light"?light:null;scene.beaconBuilds.push(beacon);return beacon; },
@@ -107,7 +106,7 @@ function fixture(initial?: SaveState, reduced = false) {
   scene.init({ store });
   stats.restoreCheckpoint(scene.resumeCheckpoint?.data ?? {});
   function next() { const gate = gates.shift(); assert(gate, "Continue has an existing native gate"); gate!(); }
-  function complete() { const target = scene.activeTargets.at(-1); assert(target, "the pending phrase is visible"); target.onComplete(); }
+  function complete() { const target = scene.activeTargets.at(-1); assert(target, "the pending phrase is visible"); target.onSettled?.(); target.onComplete(); }
   return { scene, store, stats, backend, targets, gates, timers, captions, tweens, entered, updateListeners, carryHandBuilds, images, next, complete,
     async reload() { await store.flush(); const restored = await SaveStore.load(backend, { saveDelayMs: 60000 }); return fixture(structuredClone(restored.get()) as SaveState, reduced); },
     async flush() { await store.flush(); },
@@ -218,10 +217,17 @@ await suite("Sky first spirits: actual final defeat survives reload during the b
   });
   f.scene.startFirstSpiritEncounterFixed();
   const [first, last] = f.scene.spirits;
+  first.target = { isComplete: () => true };
+  f.scene.spiritReachesWren(first);
+  assert(!first.defeated, "at the arrival boundary the matched word still owns the result");
+  first.target = null;
   f.scene.defeatSpirit(first);
   assertEqual(f.store.get().checkpoint?.data.reading, undefined, "a remaining spirit keeps the encounter unfinished");
   f.stats.record(true); f.stats.record(false); f.stats.record(true);
   f.scene.defeatSpirit(last);
+  const scheduled = f.timers.length;
+  f.scene.defeatSpirit(last); f.scene.spiritReachesWren(last);
+  assertEqual(f.timers.length, scheduled, "a duplicate hit or stale arrival cannot queue a second result");
   assertEqual(f.gates.length, 0, "the original bloom still precedes its held response");
   assertEqual(f.timers.at(-1)?.delay, 1600, "the native presentation delay remains unchanged");
   const restored = await f.reload(); restored.scene.resumeSky();
@@ -290,6 +296,11 @@ await suite("Sky intrusion: the actual second gate keeps its scar clear of both 
     "the complete scar stays above Wren's head even at the top of the existing idle breath");
   const intrusion = f.timers.find(timer => timer.delay === 1800);
   assert(intrusion, "the original delayed intrusion still belongs to the actual second gate");
+  intrusion!.callback();
+  assert(f.store.get().realms["sky-island"]?.quietLordIntruded, "even the first visit remembers delivering this line before the first choice");
+  const replay = await f.reload(); replay.scene.resumeSky();
+  assert(!replay.timers.some(t => t.delay === 1800), "a restored two-scroll trial cannot replay the intrusion");
+  await replay.flush();
   f.scene.activePhrases = [];
   assertEqual(f.scene.quietLordIntrusionAnchor(), { x: 960, y: anchor.y }, "a completed scroll cannot move the fallback into the words");
   await f.flush();
@@ -322,7 +333,8 @@ await suite("Sky one-shot: a synchronous final-scroll strike saves consumption b
 });
 
 await suite("Sky scroll: completion saves its held response and never repeats the precision challenge", async () => {
-  const f = fixture(); f.scene.templeIndex = 2; f.scene.startSealedScrollTemple(); f.next(); f.complete();
+  const f = fixture(); f.scene.templeIndex = 2; f.scene.startSealedScrollTemple(); f.next();
+  f.targets.at(-1).onSettled(); // Reload inside the lettering fade, before onComplete.
   const resumed = await f.reload(); resumed.scene.resumeSky();
   assertEqual([resumed.targets.length, resumed.gates.length], [0, 1], "completed exact-letter scroll restores its response with no retyping");
   resumed.next(); assertEqual(resumed.store.get().checkpoint?.step, "temple-cleared", "Continue advances only after acknowledgment");
@@ -434,6 +446,13 @@ await suite("Sky help branch: one last volume keeps its four-versus-two phrases,
       assert(!pending.store.get().satchel.includes("ettas-ledger"), "pending help cannot award the later realm-ending Ledger");
       await pending.flush();
       f.complete();
+      if (!helpedBefore && index < 2) {
+        assertEqual(f.gates.length, 0, "a first-time late handoff waits for the physical action");
+        const movement = f.tweens.findLast(t => t.duration === 520);
+        assert(movement, "the late visit uses the same painted handoff");
+        movement.onUpdate({ progress: 1 });
+        movement.onComplete();
+      }
       assertEqual(f.scene.ettaBookCue, book, "one physical volume is reused through all later help phrases");
       assertEqual(f.scene.beaconFlameCue, beacon, "the help chain keeps one physical beacon rather than replacing or duplicating the flame");
       const bright = index === expected.length - 1;
@@ -468,7 +487,8 @@ await suite("Sky boss: each actual answered riddle restores its response and pen
   for (const phase of [1, 2]) {
     const f = fixture(); f.scene.bossContainer = prop(960, 400);
     if (phase === 1) f.scene.startBossPhase1(); else f.scene.startBossPhase2();
-    f.next(); assertEqual(f.targets.at(-1).word, phase === 1 ? "a portal" : "a written word", "unchanged full-sentence answer is required"); f.complete();
+    f.next(); assertEqual(f.targets.at(-1).word, phase === 1 ? "a portal" : "a written word", "unchanged full-sentence answer is required");
+    f.targets.at(-1).onSettled();
     const restored = await f.reload(); restored.scene.resumeSky();
     assertEqual([restored.targets.length, restored.gates.length], [0, 1], "answered riddle is never asked again before its response");
     assertEqual(restored.scene.bossContainer.alpha, 1, "restored Scholar begins in its stable stage pose");
@@ -526,7 +546,9 @@ await suite("Sky completion: final passage retains marker until actual completio
     ["steal-flame", "cut-tether", ["beacon-spark", "tether-cord", "untethered-wind"]],
   ] as const) {
     const f = fixture(); f.scene.fork1Choice = fork1; f.scene.fork2Choice = fork2;
-    f.scene.startTrueNamePassage(); f.next(); assertEqual(f.targets.at(-1).word, "the sky remembers every page that ever lit. nothing burned is truly gone.", "canonical punctuation stays in the full true-name passage"); f.complete();
+    f.scene.startTrueNamePassage(); f.next(); assertEqual(f.targets.at(-1).word, "the sky remembers every page that ever lit. nothing burned is truly gone.", "canonical punctuation stays in the full true-name passage");
+    f.targets.at(-1).onSettled();
+    assert(f.store.get().almanacLore.includes("the-sky-true-name"), "the last stop earns its page before the scroll fades");
     assertEqual(f.store.get().checkpoint?.step, "ending", "final typed passage saves the upcoming ending before its timer");
     assert(!f.store.get().realms["sky-island"]?.cleared, "typing alone does not prematurely clear the realm");
     f.store.update(state => { rememberRealmFork(state, "sky-island", "fork1", fork1); rememberRealmFork(state, "sky-island", "fork2", fork2); });
@@ -647,4 +669,63 @@ await suite("Sky pending passage context: a silent intermediate response retains
     ["last action", 0, responses[0]], "reload skips the empty response, restores existing context, and leaves the last phrase unfinished");
   assertEqual(restored.store.get().checkpoint?.data.reading, false, "restoring prose cannot turn a pending phrase into a completed response");
   await restored.flush(); await f.flush();
+});
+
+await suite("Sky decisions: erasing the first letter frees every pair without spending the decision", async () => {
+  for (const [gate, first, other] of [
+    ["etta", "h", "k"], ["fork1", "s", "h"], ["fork2", "a", "c"], ["moth", "t", "l"],
+  ] as const) {
+    const f = fixture(), initial = emptySave();
+    initial.typewriterAwakened = true;
+    if (gate === "moth" || gate === "fork2") rememberRealmFork(initial, "sky-island", "fork1", "help-etta");
+    if (gate === "moth") rememberRealmFork(initial, "sky-island", "fork2", "answer-kindly");
+    const input = choiceInput(f.scene, f.gates, initial);
+    if (gate === "etta") { f.scene.startEttaEncounter(3); f.next(); f.next(); }
+    if (gate === "fork1") f.scene.startFork1();
+    if (gate === "fork2") f.scene.startFork2();
+    if (gate === "moth") { f.scene.startLanternMothGate(); f.next(); }
+    const before = structuredClone(input.store.get().checkpoint);
+    input.key(first);
+    assert(input.input.hasClaim(), "the first letter selects its own subject");
+    input.key("Backspace");
+    assert(!input.input.hasClaim(), "no extra release keystroke is needed");
+    input.key(other);
+    assert(input.input.visibleWords().some(w => w.typed === other), "the opposite subject answers immediately");
+    assertEqual(input.store.get().checkpoint, before, "neither partial word commits a choice");
+    await input.store.flush(); await f.flush();
+  }
+});
+
+await suite("Sky scrolls: the last result includes a missed sibling and ignores callbacks from a settled or retired group", async () => {
+  for (const miss of [false, true]) {
+    const f = fixture();
+    f.scene.oneShotInvoker = { getSpent: () => [], poll: noop };
+    let task = "";
+    f.scene.band.setObjective = (text: string) => { task = text; };
+    f.scene.startTemple(1);
+    const [a,b] = f.scene.activePhrases;
+    a.isReady = b.isReady = () => false;
+    f.stats.record(true);
+    a.onSettled();
+    a.onMiss();
+    assertEqual(f.store.get().checkpoint?.step, "temple", "a delayed arrival cannot be skipped");
+    assertEqual(f.scene.templePhrasesRemaining, 2, "a matched word cannot also miss");
+    if (miss) b.onMiss(); else b.onSettled();
+    f.timers.find(t => t.delay === 1800)!.callback();
+    assert(!f.store.get().realms["sky-island"]?.quietLordIntruded, "a late timer leaves no unshown story flag");
+    assertEqual(f.store.get().checkpoint?.step, "temple-cleared", "the final result saves before the first fade resolves");
+    assertEqual(f.store.get().checkpoint?.data.statsHits, miss ? "10" : "1", "the last miss is included exactly once");
+    const restored = await f.reload();
+    restored.scene.resumeSky();
+    restored.timers.find(t => t.delay === 1400)!.callback();
+    assertEqual([restored.scene.templeIndex, restored.scene.phraseSpawns.length], [2, 0], "the gate opens to the next scroll without replaying the pair");
+    await restored.flush();
+    b.onComplete(); b.onComplete(); b.onMiss();
+    assertEqual(f.scene.templePhrasesRemaining, 1, "the same scroll cannot resolve twice");
+    assertEqual(task, "The last scroll settles.", "there is no prompt for a phantom scroll");
+    a.onComplete(); a.onComplete(); a.onMiss();
+    assertEqual(f.scene.scrollsSaved, miss ? 1 : 2, "each typed scroll counts exactly once");
+    assertEqual(f.timers.filter(t => t.delay === 1400).length, 1, "there is only one gate transition");
+    await f.flush();
+  }
 });

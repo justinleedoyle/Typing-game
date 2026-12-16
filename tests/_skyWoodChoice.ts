@@ -8,7 +8,7 @@ import { assert, assertEqual } from "./_assert";
 // cannot collapse into a single callback in these checkpoint tests.
 const source = ts.createSourceFile("wordTarget.ts", readFileSync(new URL("../src/game/wordTarget.ts", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true);
 const owner = source.statements.find(ts.isClassDeclaration)!;
-const methods = ["remaining", "isComplete", "moveCursor", "advance", "onComplete"].map(name =>
+const methods = ["remaining", "isComplete", "moveCursor", "advance", "reverse", "onComplete"].map(name =>
   owner.members.find(member => member.name?.getText(source) === name)!.getText(source));
 const script = ts.transpileModule(`class Word { ${methods.join("\n")} }`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } });
 const noop = () => {};
@@ -28,7 +28,7 @@ export function choiceInput(scene: any, gates: Array<() => void>, saved: SaveSta
     playEntryWake: noop, playIdleFloat: noop, playBannerWake: noop, relayout: noop, setDimmed: noop,
     onClaim: noop, onRelease: noop, miss: noop, destroyed: false,
     destroy() { this.destroyed = true; },
-    visibleWord() { return { typed: this.word.slice(0, this.cursor), remaining: this.remaining() }; },
+    visibleWord() { return { choice: this.opts.choice, typed: this.word.slice(0, this.cursor), remaining: this.remaining() }; },
   });
   const proto = Object.getPrototypeOf(scene);
   let pauses = 0;
@@ -48,6 +48,7 @@ export function choiceInput(scene: any, gates: Array<() => void>, saved: SaveSta
   const key = (key: string) => scene.onKeyDown({ key, preventDefault: noop });
   const type = (text: string) => { for (const char of text) key(char); };
   return {
+    key, type, input, store, exits,
     async choose(answer: string) {
       const options = [...scene.activeTargets];
       const winner = options.find(t => t.word === answer), other = options.find(t => t.word !== answer);

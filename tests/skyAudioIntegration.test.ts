@@ -132,6 +132,10 @@ await suite("Sky audio integration: Etta and theft cues belong only to live phra
     let prior: string[] = [];
     for (let index = 0; index < expected.length; index++) {
       f.complete(); prior = [...prior, ...expected[index]!];
+      if (!helpedBefore && index < 2) {
+        assert(!f.gate(), "reading waits for the matching physical lift or placement");
+        f.settle();
+      }
       assertEqual(f.cues, prior, "each actually completed help phrase owns only its physical book or final beacon sound");
       const restored = fixture(structuredClone(f.store.get().checkpoint), "help-etta"); restored.scene.startFork1HelpEtta();
       assertEqual([restored.cues, restored.moods.at(-1)], [[], f.moods.at(-1)], "replaying book/beacon poses for the held response preserves its mix with no action cue");

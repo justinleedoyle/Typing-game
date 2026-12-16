@@ -1,3 +1,4 @@
+import { pathContact, stoneLight } from "../src/game/skyTerrace";
 import { readFileSync } from "node:fs";
 import { inflateSync } from "node:zlib";
 import { EventEmitter } from "node:events";
@@ -90,12 +91,14 @@ function fixture(reduced = false) {
       once(_event: string, callback: () => void) { destroyCallbacks.push(callback); return this; },
       destroy() { if (!this.scene) return; this.scene = false; for (const callback of destroyCallbacks.splice(0)) callback(); for (const child of this.children) child.destroy?.(); },
       fillStyle() { return this; }, lineStyle() { return this; }, fillEllipse() { return this; },
+      clear() { this.lines = []; return this; }, fillCircle() { return this; },
+      get displayOriginX() { return this.originX*this.width; }, get displayOriginY() { return this.originY*this.height; },
       lineBetween(...points: number[]) { this.lines.push(points); return this; },
     };
   }
   const globals: Record<string, unknown> = {
     // Artwork failure lifecycle is covered by assetLoadRecovery.test; this fixture isolates staging.
-    beginAssetLoad: noop, assetLoadBlocked: () => false,
+    beginAssetLoad: noop, assetLoadBlocked: () => false, pathContact, stoneLight,
     addSoftLocalLight: () => node(0, 0),
     Phaser: { Scenes: { Events: { POST_UPDATE: "postupdate" } }, GameObjects: { Events: { DESTROY: "destroy" } } },
     reducedMotion: () => save.reducedMotion, decorativeTween,
@@ -122,7 +125,7 @@ function fixture(reduced = false) {
       graphics: () => node(0, 0), image(x: number, y: number, key: string) { const image = node(x, y, key); images.push(image); return image; } },
     tweens: { add(options: any) { const tween = { ...options, paused: false, cancelled: false, pause() { this.paused = true; }, resume() { this.paused = false; } }; tweens.push(tween); return tween; },
       killTweensOf(body: any) { for (const tween of tweens) if (tween.targets === body) tween.cancelled = true; } },
-    wrenContainer: node(960, 826), wrenSprite: {},
+    wrenContainer: node(960, 826), wrenSprite: {texture: {key:"wren-front"}},
     time: { now: 0, delayedCall(delay: number, callback: () => void) { timers.push({ at: scene.time.now + delay, callback }); } },
     band: { setObjective: (text: string) => tasks.push(text) }, narration: { say: (text: string) => captions.push(text) },
     setNarrator: (text: string) => captions.push(text),
@@ -188,8 +191,8 @@ await suite("Sky hanging lantern: the real painted eye stays attached to the old
     assertClose(image.originY * image.height, bounds.y, .001, "transparent top padding never becomes a gap beneath the rope");
     assertEqual([cue.x + image.x, cue.y + image.y], [982, 585], "the real hanging eye meets the unchanged rope endpoint");
     assert(cue.children[0].lines.some((line: number[]) => JSON.stringify(line) === JSON.stringify([29, -303, 0, -55])), "the overhead wire reaches the same physical pivot through the new tie");
-    const target = f.scene.makePathWord({ word: "lantern", ...f.scene.pathWordPosition("lantern"), onComplete: noop });
-    target.onClaim({}); target.onAdvance(1, 7); f.scene.pulsePathCue(false);
+    const target = f.scene.makePathWord({ word: "lantern", ...f.scene.pathWordPosition("lantern"), onProgress: (c: number, n: number) => f.scene.walkWrenToPathBeat("lantern",c/n), onComplete: noop });
+    target.onClaim({}); target.onProgress(1, 7); f.scene.pulsePathCue(false);
     assert(!f.attentions.includes(cue), "neither claim nor completion swells the lantern or its attached rope");
     const swing = f.tweens.find(tween => tween.targets === image);
     assertEqual([swing.angle, swing.duration, swing.yoyo, swing.repeat], [1.2, 2100, true, -1], "only the existing gentle hanging sway remains");
@@ -212,8 +215,9 @@ await suite("Sky lantern action: native completion tilts only the painted body a
       const rope = cue.children[0], ropeLines = JSON.stringify(rope.lines);
       const before = [cue.x, cue.y, image.x, image.y, image.originX, image.originY, target.x, target.y];
       target.onClaim({});
-      const approach = f.tweens.find(t => t.targets === f.scene.wrenContainer);
       assert(!swing.cancelled, "claiming the word preserves the original gentle hanging state");
+      target.onProgress(7, 7);
+      const approach = f.tweens.find(t => t.targets === f.scene.wrenContainer);
       if (!leaveEarly && approach) f.finish(approach);
       if (reduced || !leaveEarly) {
         assertEqual(f.scene.wrenSprite.pose, "press", "two hands reach for the hanging eye");
@@ -249,7 +253,7 @@ await suite("Sky lantern action: native completion tilts only the painted body a
   }
 });
 
-await suite("Sky traversal: actual arrival and all native beats retain words, movement durations and held success gates", () => {
+await suite("Sky traversal: each character advances Wren across the existing path without changing the reading gates", () => {
   for (const reduced of [false, true]) {
     const f = fixture(reduced); f.scene.startAct1();
     assertEqual(f.targets.length, 0, "the original arrival stays held before its first word");
@@ -261,11 +265,20 @@ await suite("Sky traversal: actual arrival and all native beats retain words, mo
       const before = f.captions.at(-1);
       target.onClaim({});
       assertEqual(f.captions.at(-1), before, "claiming the action cannot prematurely display its success");
+      target.onProgress(1, beat.length);
+      const first = f.tweens.filter(tween => tween.targets === f.scene.wrenContainer).at(-1);
+      const end = f.scene.pathWrenPosition(beat);
+      assert((reduced ? f.scene.wrenContainer.x : first.x) !== end.x, "first letter never crosses the entire obstacle");
+      target.onProgress(beat.length, beat.length);
       const movement = f.tweens.filter(tween => tween.targets === f.scene.wrenContainer).at(-1);
       if (reduced) {
         const end = f.scene.pathWrenPosition(beat);
         assertEqual([f.scene.wrenContainer.x, f.scene.wrenContainer.y], [end.x, end.y], "reduced motion uses the same landing without a walk");
-      } else assertEqual(movement.duration, beat === "lantern" ? 620 : 560, "each action keeps its existing Wren movement duration");
+      } else {
+        assert(first.cancelled, "a new step replaces unfinished movement without queuing a second walk");
+        assertEqual([movement.x, movement.y], [end.x,end.y], "the final letter owns the saved destination");
+        assert(movement.duration < 320, "a final step lands before the invitation to Continue");
+      }
       target.onComplete();
       assert(f.gate() && f.captions.at(-1) !== before, "only completion installs the original held success response");
       assert(f.tasks.at(-1)!.includes("Enter or Space"), "the completed action still explains its native Continue");

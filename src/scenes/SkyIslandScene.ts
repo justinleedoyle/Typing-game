@@ -30,6 +30,12 @@ import { NarrationManager } from "../game/narrationManager";
 import { PALETTE, PALETTE_HEX, SERIF } from "../game/palette";
 import { flashQuietLordFragment, playQuietLordIntrusion } from "../game/quietLordIntrusion";
 import { ScrollingPhrase } from "../game/scrollingPhrase";
+import { SkyLibrary } from "../game/skyLibrary";
+import { mothFlight } from "../game/skyMoth";
+import { paintThread, type ThreadStroke } from "../game/skyTether";
+import { scholarReading } from "../game/skyScholar";
+import { hangScroll } from "../game/skyManuscript";
+import { SkyTerrace, memoryWick, pathContact, stoneLight, terraceLights } from "../game/skyTerrace";
 import { blurAmountAt } from "../game/skyBlur";
 import { isPuristToggleKey, togglePuristMode } from "../game/purist";
 import {
@@ -60,7 +66,6 @@ import {
   addSoftLocalLight,
   addLivingLight,
   playBodyImpact,
-  playBodyTypePulse,
   playClaimLine,
   playActorAttention,
   playPortalArrivalWake,
@@ -70,8 +75,6 @@ import {
   stageContainerEntrance,
   stageAnchoredSprite,
   stageCompanionCameo,
-  stageTrueNameSeal,
-  dismissTrueNameSeal,
   type WordBodyAnchorHandle,
 } from "../game/livingScene";
 import {
@@ -114,8 +117,8 @@ const SCHOLAR_SPIRIT_HEIGHT = 160;
 const SPIRIT_WORD_ATTACH_DELAY_MS = 140;
 const SPIRIT_ARRIVAL_SETTLE_SCALE = 0.026;
 const FIRST_SPIRIT_LANTERN_SOURCES = [
-  { x: 720, y: 440 },
-  { x: 1200, y: 400 },
+  { x: 681, y: 391 }, // paper lantern at (593,341) in the 1672 × 941 painting
+  { x: 1175, y: 379 }, // the matching light at (1023,330)
 ] as const;
 // Painted Scholar Etta — a small amber book-spirit child shown during her side
 // encounter. Smallish (~280px) and translucent (resting alpha 0.9). Positioning
@@ -285,19 +288,16 @@ export class SkyIslandScene extends Phaser.Scene {
   private forkChoiceWordAnchors: WordBodyAnchorHandle[] = [];
   private beaconFlameCue: Phaser.GameObjects.Container | null = null;
   private heldBeaconSpark: Phaser.GameObjects.Image | null = null;
-  private kindAnswerCue: Phaser.GameObjects.Container | null = null;
-  private tetherThreadCue: Phaser.GameObjects.Container | null = null;
+  private drawThread?: ThreadStroke;
   private fork2Scholar: Phaser.GameObjects.Container | null = null;
   private fork2Tether: Phaser.GameObjects.Container | null = null;
   private companionChoice: "take" | "let-go" | null = null;
   private lanternMothCompanion: Phaser.GameObjects.Container | null = null;
-  private lanternMothWordAnchors: WordBodyAnchorHandle[] = [];
+  private flight?: ReturnType<typeof mothFlight>;
 
   // Boss state
   private bossContainer: Phaser.GameObjects.Container | null = null;
-  private bossWordAnchors: WordBodyAnchorHandle[] = [];
-  /** Painted Scholar-Spirit boss body — kept so beats can tint-flash it. */
-  private bossSprite: Phaser.GameObjects.Image | null = null;
+  private readRiddle?: ReturnType<typeof scholarReading>;
   private bossRingTween: Phaser.Tweens.Tween | null = null;
   private quietLordFiredInPhase2 = false;
   /** True after the realm-level §5.5.10 intrusion has fired this playthrough.
@@ -319,9 +319,10 @@ export class SkyIslandScene extends Phaser.Scene {
   private pathCue: Phaser.GameObjects.Container | null = null;
   private pathCueBeat: (typeof PATH_BEATS)[number] | null = null;
   private pathWordAnchors: WordBodyAnchorHandle[] = [];
+  private terrace?: SkyTerrace;
+  private library?: SkyLibrary;
+  private pathLight?: (fraction: number) => void;
   private ambientLanterns: Phaser.GameObjects.Graphics[] = [];
-  private revisitMemoryCue: Phaser.GameObjects.Container | null = null;
-  private revisitMemoryWordAnchor: WordBodyAnchorHandle | null = null;
 
   private soundscape?: SceneSoundscape;
   private revisit = false;
@@ -376,8 +377,6 @@ export class SkyIslandScene extends Phaser.Scene {
     this.lighterReplyAnchors = [];
     this.firstSpiritsEmergeFromLanterns = false;
     this.ambientLanterns = [];
-    this.revisitMemoryCue = null;
-    this.revisitMemoryWordAnchor = null;
     this.fork1Choice = resolveRealmFork("sky-island", "fork1", this.store.get().realms["sky-island"], this.store.get().satchel) as typeof this.fork1Choice;
     this.fork2Choice = resolveRealmFork("sky-island", "fork2", this.store.get().realms["sky-island"], this.store.get().satchel) as typeof this.fork2Choice;
     this.ettaDone = this.store.get().realms["sky-island"]?.choices.ettaHelped === "yes" || this.store.get().almanacLore.includes("scholar-ettas-last-volume");
@@ -392,17 +391,15 @@ export class SkyIslandScene extends Phaser.Scene {
     this.forkChoiceWordAnchors = [];
     this.beaconFlameCue = null;
     this.heldBeaconSpark = null;
-    this.kindAnswerCue = null;
-    this.tetherThreadCue = null;
+    this.drawThread = undefined;
     this.fork2Scholar = null;
     this.fork2Tether = null;
     const companion = resolveCompanionDecision("sky-island", this.store.get().realms["sky-island"], this.store.get().satchel);
     this.companionChoice = companion === "accepted" ? "take" : companion === "declined" ? "let-go" : null;
     this.lanternMothCompanion = null;
-    this.lanternMothWordAnchors = [];
+    this.flight = undefined;
     this.bossContainer = null;
-    this.bossWordAnchors = [];
-    this.bossSprite = null;
+    this.readRiddle = undefined;
     this.bossRingTween = null;
     this.quietLordFiredInPhase2 =
       this.store.get().realms["sky-island"]?.quietLordFragmentRevealed ?? false;
@@ -439,11 +436,13 @@ export class SkyIslandScene extends Phaser.Scene {
       leaveHint: state => realmExitHint("Sky Island", this.revisit || !!state.realms["sky-island"]?.cleared),
     });
     this.cameras.main.fadeIn(600, 26, 16, 8);
-    this.add
+    const backdrop = this.add
       .image(0, 0, "sky-island-backdrop")
       .setOrigin(0)
       .setDisplaySize(this.scale.width, this.scale.height)
       .setDepth(-100);
+    this.terrace = new SkyTerrace(this, backdrop);
+    this.library = new SkyLibrary(this, reaching => setWrenPose(this.wrenSprite, reaching ? "press" : "front"));
     addAmbientDrift(this, {
       kind: "mote",
       count: 38,
@@ -636,10 +635,13 @@ export class SkyIslandScene extends Phaser.Scene {
       this.input.keyboard?.off("keydown", this.onKeyDown, this);
       this.soundscape?.stop();
       this.clearAmbientLanterns();
+      this.terrace = undefined;
+      this.library = undefined;
+      this.readRiddle = undefined;
       this.templeLanterns.forEach((g) => g.destroy());
       this.templeLanterns = [];
       this.clearSkyForkCues();
-      this.dismissRevisitMemoryCue(false);
+      this.flight = undefined;
       this.clearLighterReplyAnchors();
       this.lighterSprite?.destroy();
       this.lighterSprite = null;
@@ -729,9 +731,16 @@ export class SkyIslandScene extends Phaser.Scene {
       case "answer-kindly": this.showFork2Cues(); this.startFork2KindEnding(); break;
       case "cut-tether": this.showFork2Cues(); this.startFork2CutTether(); break;
       case "moth": this.startLanternMothGate(); break;
-      case "moth-answer": this.showMothAnswer(data.accepted === true, true); break;
+      case "moth-answer":
+        this.stageSkyRevisitAftermath();
+        this.showMothAnswer(data.accepted === true, true);
+        break;
       case "true-name": this.startTrueNamePassage(); break;
-      case "ending": this.startEnding(); break;
+      case "ending":
+        this.stageSkyRevisitAftermath();
+        this.terrace?.summit(this.fork1Choice === "help-etta", this.fork2Choice === "answer-kindly", false);
+        this.startEnding();
+        break;
       default: this.startAct1();
     }
     if (this.ettaSprite?.scene) this.settleResumedActor(this.ettaSprite, ETTA_SPRITE_X, ETTA_SPRITE_Y, ETTA_RESTING_ALPHA);
@@ -763,6 +772,7 @@ export class SkyIslandScene extends Phaser.Scene {
     const position = previous ? positions[previous] : { x: center - 128, y: SKY_BALANCE_CUE_Y + 60 };
     this.wrenContainer.setPosition(position.x, position.y);
     if (!reading) { this.runPathBeats(index); return; }
+    this.pathLight?.(1);
     if (beat === "lantern") {
       setWrenPose(this.wrenSprite, "press");
       const image = this.pathCue?.getByName("path-lantern-body") as Phaser.GameObjects.Image | null;
@@ -781,9 +791,10 @@ export class SkyIslandScene extends Phaser.Scene {
     this.bossContainer = this.drawScholarSpirit();
     this.bossRingTween?.stop();
     this.tweens.killTweensOf(this.bossContainer);
-    this.bossContainer.setPosition(this.scale.width / 2, 400).setAlpha(1).setScale(1);
+    this.bossContainer.setPosition(this.scale.width / 2, 391).setAlpha(1).setScale(1);
     const phase = data.phase === 2 || data.phase === 3 ? data.phase : 1;
     if (data.reading === true && phase < 3) {
+      this.readRiddle?.(phase === 1 ? 1 : 2, 1);
       this.checkpoint("boss", { phase, reading: true });
       this.setNarrator(phase === 1 ? "The spirit bows slightly. It is satisfied — for now."
         : "The spirit's eyes shift colour. Something else stirs within it.");
@@ -818,6 +829,7 @@ export class SkyIslandScene extends Phaser.Scene {
     cue.setPosition(position.x, position.y).setAngle(stage === "carried" ? -3 : 0).setScale(1).setAlpha(1).setDepth(61);
     this.ettaBookMoving = false;
     this.setEttaCarryPose(stage === "carried");
+    this.library?.illuminate(stage === "carried" ? 1 : .46, stage === "shelved" ? .38 : 0);
   }
 
   private setEttaCarryPose(active: boolean): void {
@@ -869,10 +881,10 @@ export class SkyIslandScene extends Phaser.Scene {
       this.band.setObjective(`Type ${ETTA_CHAIN_2} to set the book safely on its shelf.`);
       const target = this.makeEttaBookWord({ scene: this, word: ETTA_CHAIN_2, x: 870, y: ETTA_BOOK_WORD_Y, fontSize: 38,
         onAdvance: (cursor, length) => { if (cursor === length) this.ettaBookMoving = true; },
+        onSettled: () => this.checkpoint("etta-book", { nextTemple: 3, stage: "shelved" }),
         onComplete: () => {
           playChime(); this.clearActiveTargets();
           this.soundscape?.cue("sky-book");
-          this.checkpoint("etta-book", { nextTemple: 3, stage: "shelved" });
           this.band.setObjective("Setting the book on its shelf…");
           this.moveEttaBook("shelved", () => this.finishRestoredEttaBook());
         } });
@@ -906,6 +918,8 @@ export class SkyIslandScene extends Phaser.Scene {
 
   private startRevisit(): void {
     this.stageSkyRevisitAftermath();
+    if (this.companionChoice === "take") this.restoreMothPerch();
+    this.terrace?.summit(this.fork1Choice === "help-etta", this.fork2Choice === "answer-kindly", false);
     playPortalArrivalWake(this, this.wrenContainer, {
       kind: "mote",
       color: 0xf5c842,
@@ -963,6 +977,7 @@ export class SkyIslandScene extends Phaser.Scene {
     // The kind answer brightened the painted summit lamps independently of
     // Etta or theft. A cut tether leaves their ordinary open-air light; the
     // recovered cord belongs to the satchel, not invented debris on the path.
+    if (second) this.terrace?.rest(second === "answer-kindly");
     if (second === "answer-kindly") this.setAmbientLanternFieldAlpha(1, 0);
     else if (second === "cut-tether") this.setAmbientLanternFieldAlpha(0.42, 0);
   }
@@ -987,7 +1002,9 @@ export class SkyIslandScene extends Phaser.Scene {
       }
       const word = words[idx];
       if (word === undefined) return;
-      this.showRevisitMemoryCue(idx, words.length);
+      const lamp = this.revisitMemoryCuePosition(idx, words.length);
+      if (!this.lanternMothCompanion?.scene) listenToSpeaker(this.wrenSprite, lamp.x);
+      this.terrace?.memory(idx, words.length, 0);
       const wordPos = this.revisitMemoryWordPosition(idx, words.length);
       const target = this.makeWord({
         scene: this,
@@ -995,144 +1012,32 @@ export class SkyIslandScene extends Phaser.Scene {
         x: wordPos.x,
         y: wordPos.y,
         fontSize: 40,
-        onClaim: () => {
-          playWrenFocus(this.wrenSprite);
-          this.pulseRevisitMemoryCue(false);
-        },
+        burstColor: null,
+        onProgress: (c, n) => this.terrace?.memory(idx, words.length, c / n),
+        onClaim: () => playWrenFocus(this.wrenSprite),
         onComplete: () => {
           playWrenAction(this.wrenSprite);
-          this.pulseRevisitMemoryCue(true);
           playChime();
           idx += 1;
           this.typingInput.unregister(target);
           const activeIdx = this.activeTargets.indexOf(target);
           if (activeIdx >= 0) this.activeTargets.splice(activeIdx, 1);
-          this.time.delayedCall(260, () => {
-            this.dismissRevisitMemoryCue();
-            this.time.delayedCall(120, advance);
-          });
+          this.time.delayedCall(180, advance);
         },
       });
-      this.attachRevisitMemoryWordAnchor(target);
       this.registerActiveTarget(target);
     };
     advance();
   }
 
-  private showRevisitMemoryCue(idx: number, total: number): void {
-    this.dismissRevisitMemoryCue(false);
-    const pos = this.revisitMemoryCuePosition(idx, total);
-    if (Math.abs(pos.x - this.wrenContainer.x) > 64) listenToSpeaker(this.wrenSprite, pos.x);
-    const cue = this.add.container(pos.x, pos.y).setDepth(42).setAlpha(0);
-    this.revisitMemoryCue = cue;
-
-    cue.add(addLocalGroundShadow(this, 116, 18, { y: 14, alpha: 0.14 }));
-
-    const lantern = this.add.graphics();
-    lantern.fillStyle(PALETTE_HEX.brass, 0.1);
-    lantern.fillEllipse(0, -7, 112, 52);
-    lantern.lineStyle(2, PALETTE_HEX.brass, 0.38);
-    lantern.strokeEllipse(0, -7, 94, 38);
-    lantern.lineStyle(1.5, 0xf3ead2, 0.38);
-    lantern.lineBetween(-18, -18, -10, 14);
-    lantern.lineBetween(18, -18, 10, 14);
-    lantern.lineBetween(-10, 14, 10, 14);
-    lantern.fillStyle(0xffd878, 0.54);
-    lantern.fillCircle(0, -1, 6);
-    lantern.fillStyle(0xf3ead2, 0.28);
-    lantern.fillCircle(-36, 1, 2.8);
-    lantern.fillCircle(36, 1, 2.8);
-    cue.add(lantern);
-
-    this.tweens.add({
-      targets: cue,
-      alpha: 0.84,
-      y: pos.y - 5,
-      duration: 320,
-      ease: "Sine.easeOut",
-      onComplete: () => addIdleBreath(this, cue, { dy: -2, durationMs: 2700 }),
-    });
-  }
-
   private revisitMemoryCuePosition(idx: number, total: number): { x: number; y: number } {
-    const spacing = total <= 4 ? 190 : 160;
-    const startX = this.scale.width / 2 - ((total - 1) * spacing) / 2;
-    return {
-      x: startX + idx * spacing,
-      y: idx % 2 === 0 ? 760 : 720,
-    };
+    const lamp = terraceLights[memoryWick(idx, total)];
+    return { x: this.scale.width * lamp.x / 1672, y: this.scale.height * lamp.y / 941 };
   }
 
   private revisitMemoryWordPosition(idx: number, total: number): { x: number; y: number } {
     const cue = this.revisitMemoryCuePosition(idx, total);
-    // The middle lantern passes behind Wren. Keep its word above the hood.
-    const y = Math.abs(cue.x - this.wrenContainer.x) <= 160
-      ? Math.min(cue.y - 110, this.wrenContainer.y - 280)
-      : cue.y - 110;
-    return { x: cue.x, y };
-  }
-
-  private attachRevisitMemoryWordAnchor(target: TextWordTarget): void {
-    const cue = this.revisitMemoryCue;
-    if (!cue?.scene) return;
-    this.releaseRevisitMemoryWordAnchor();
-    this.revisitMemoryWordAnchor = attachWordBodyAnchor(
-      this,
-      cue,
-      () => ({ x: target.getAnchorX(), y: target.getAnchorY() }),
-      {
-        color: PALETTE_HEX.brass,
-        alpha: 0.12,
-        depth: 44,
-        sourceOffsetY: -20,
-        targetOffsetY: 24,
-      },
-    );
-  }
-
-  private releaseRevisitMemoryWordAnchor(): void {
-    this.revisitMemoryWordAnchor?.destroy();
-    this.revisitMemoryWordAnchor = null;
-  }
-
-  private pulseRevisitMemoryCue(completion: boolean): void {
-    if (!this.revisitMemoryCue?.scene) return;
-    playActorAttention(this, this.revisitMemoryCue, {
-      scale: completion ? 1.04 : 1.018,
-      durationMs: completion ? 260 : 170,
-    });
-    playBodyImpact(this, this.revisitMemoryCue, {
-      kind: "mote",
-      color: PALETTE_HEX.brass,
-      offsetY: -20,
-      depth: 48,
-      ringRadius: completion ? 42 : 26,
-      count: completion ? 8 : 5,
-      durationMs: completion ? 430 : 240,
-    });
-  }
-
-  private dismissRevisitMemoryCue(animate = true): void {
-    this.releaseRevisitMemoryWordAnchor();
-    const cue = this.revisitMemoryCue;
-    if (!cue?.scene) {
-      this.revisitMemoryCue = null;
-      return;
-    }
-    this.revisitMemoryCue = null;
-    this.tweens.killTweensOf(cue);
-    if (!animate) {
-      cue.destroy();
-      return;
-    }
-    this.tweens.add({
-      targets: cue,
-      alpha: 0,
-      y: cue.y + 14,
-      duration: 220,
-      ease: "Sine.easeIn",
-      onComplete: () => cue.destroy(),
-    });
+    return { x: cue.x, y: Math.max(426, cue.y + 76) };
   }
 
   // ═══════════════════════════════════════════════════════════════════════════
@@ -1185,6 +1090,7 @@ export class SkyIslandScene extends Phaser.Scene {
     const target = this.makePathWord({
       scene: this,
       word: beat,
+      onSettled: () => this.checkpoint("path", { index: idx, reading: true }),
       x: wordPos.x,
       y: wordPos.y,
       fontSize: 44,
@@ -1193,8 +1099,9 @@ export class SkyIslandScene extends Phaser.Scene {
         playWrenFocus(this.wrenSprite, {
           faceLeft: destination.x < this.wrenContainer.x,
         });
-        this.walkWrenToPathBeat(beat);
-        this.pulsePathCue(false);
+      },
+      onProgress: (cursor, length) => {
+        this.walkWrenToPathBeat(beat, cursor / length);
       },
       onComplete: () => {
         playWrenAction(this.wrenSprite);
@@ -1202,7 +1109,6 @@ export class SkyIslandScene extends Phaser.Scene {
         this.soundscape?.cue(beat === "lantern" ? "sky-lantern" : "sky-stone");
         playChime();
         this.clearActiveTargets();
-        this.checkpoint("path", { index: idx, reading: true });
         this.setNarrator(responses[idx] ?? "");
         this.band.setObjective("Path crossed. Press Enter or Space to continue.");
         this.readThen(() => this.runPathBeats(idx + 1));
@@ -1240,9 +1146,9 @@ export class SkyIslandScene extends Phaser.Scene {
       case "balance":
         return { x: cue.x - 238, y: cue.y - 118 };
       case "lantern":
-        return { x: cue.x + 118, y: cue.y - 30 };
+        return { x: cue.x + 147, y: cue.y - 38 };
       case "stepping":
-        return { x: cue.x + 390, y: cue.y - 86 };
+        return { x: cue.x + 330, y: cue.y - 99 };
     }
   }
 
@@ -1271,23 +1177,28 @@ export class SkyIslandScene extends Phaser.Scene {
     });
   }
 
-  private walkWrenToPathBeat(beat: (typeof PATH_BEATS)[number]): void {
-    const destination = this.pathWrenPosition(beat);
+  private walkWrenToPathBeat(beat: (typeof PATH_BEATS)[number], f: number): void {
     const cue = this.pathCue;
-    const reach = beat === "lantern" ? () => {
-      if (cue?.scene && this.pathCue === cue) setWrenPose(this.wrenSprite, "press");
-    } : undefined;
+    if (!cue?.scene || this.pathCueBeat !== beat) return;
+    const destination = this.pathWrenPosition(beat);
+    const { x, y, angle, reach } = pathContact(beat, f, destination.x, destination.y);
+    this.pathLight?.(f);
+    const wren = this.wrenContainer;
+    // Each step starts at the actual soles. Fast keys redirect a moving
+    // stride, never queue several steps after the player has stopped.
+    this.tweens.killTweensOf(wren);
+    if (!reach && beat === "lantern" && this.wrenSprite.texture.key === "wren-press") setWrenPose(this.wrenSprite, "front");
+    const settle = () => {
+      if (!cue.scene || this.pathCue !== cue) return;
+      if (reach) setWrenPose(this.wrenSprite, "press");
+    };
     if (reducedMotion(this)) {
-      this.tweens.killTweensOf(this.wrenContainer);
-      this.wrenContainer.setPosition(destination.x, destination.y);
-      reach?.();
+      wren.setPosition(x, y).setAngle(0);
+      settle();
       return;
     }
-    this.moveWrenTo(destination.x, destination.y, {
-      onArrival: reach,
-      durationMs: beat === "lantern" ? 620 : 560,
-      ringWidth: beat === "lantern" ? 170 : 220,
-    });
+    this.tweens.add({ targets: wren, x, y, angle, duration: beat === "lantern" ? 160 : 130,
+      ease: "Sine.easeOut", onComplete: settle });
   }
 
   private resetWrenToSkyStage(): void {
@@ -1346,7 +1257,9 @@ export class SkyIslandScene extends Phaser.Scene {
   private drawBalanceBridgeCue(): Phaser.GameObjects.Container {
     const c = this.add.container(this.scale.width / 2 - 92, SKY_BALANCE_CUE_Y).setDepth(-1).setAlpha(0);
     // Painted front edges extend below the unchanged boot/contact positions.
-    c.add(this.drawPathStonePainting(-140, 70, 320));
+    const stones = this.drawPathStonePainting(-140, 70, 320);
+    c.add(stones);
+    this.pathLight = stoneLight(this, c, stones, true);
     return c;
   }
 
@@ -1384,6 +1297,16 @@ export class SkyIslandScene extends Phaser.Scene {
       pool.setPosition(8 + offset, 92);
     };
     this.events.on(Phaser.Scenes.Events.POST_UPDATE, follow);
+    this.pathLight = fraction => {
+      this.tweens.killTweensOf(paper);
+      // First reach the brass eye. Lift the paper around it for the last
+      // four letters. The rope, word and eye stay absolutely fixed.
+      const lift = Math.max(0, (fraction * 7 - 3) / 4);
+      const angle = -19 * lift;
+      if (reducedMotion(this) || fraction === 0) paper.setAngle(angle);
+      else this.tweens.add({ targets: paper, angle, duration: 140, ease: "Sine.easeOut" });
+      pool.setScale(1 + lift * .43);
+    };
 
     decorativeTween(this, this.tweens.add({
       targets: glow,
@@ -1413,7 +1336,9 @@ export class SkyIslandScene extends Phaser.Scene {
 
   private drawSteppingStonesCue(): Phaser.GameObjects.Container {
     const c = this.add.container(this.scale.width / 2 + 36, SKY_STEPPING_CUE_Y).setDepth(-1).setAlpha(0);
-    c.add(this.drawPathStonePainting(42, 56, 440));
+    const stones = this.drawPathStonePainting(42, 56, 440);
+    c.add(stones);
+    this.pathLight = stoneLight(this, c, stones, false);
     return c;
   }
 
@@ -1464,6 +1389,7 @@ export class SkyIslandScene extends Phaser.Scene {
 
   private dismissPathCue(animate = true): void {
     const cue = this.pathCue;
+    this.pathLight = undefined;
     this.clearPathWordAnchors();
     if (!cue?.scene) {
       this.pathCue = null;
@@ -1495,12 +1421,16 @@ export class SkyIslandScene extends Phaser.Scene {
     this.band.setObjective("Answer the Lantern-Lighter before the spirits wake.");
     this.showLanternLighter();
     const advance = (stage: number): void => {
-      this.checkpoint("lighter", { stage });
+      if (stage !== 3 || initial === 3) this.checkpoint("lighter", { stage });
+      if (stage >= 3) this.terrace?.lamps(1);
       if (stage === 5) { this.onLighterConvoComplete(); return; }
       if (stage === 2) {
+        if (initial === 2) this.setNarrator(LIGHTER_LINE_1, "Lantern-Lighter");
         const replyPos = this.lighterReplyWordPosition();
         const t = this.makeLighterReplyWord({
           scene: this, word: WREN_RESPONSE, x: replyPos.x, y: replyPos.y, fontSize: 36,
+          onProgress: (c,n) => this.terrace?.lamps(c/n),
+          onSettled: () => this.checkpoint("lighter", { stage: 3 }),
           onClaim: () => playWrenFocus(this.wrenSprite),
           onComplete: () => { playWrenAction(this.wrenSprite); playChime(); this.clearActiveTargets(); advance(3); },
         });
@@ -1552,6 +1482,7 @@ export class SkyIslandScene extends Phaser.Scene {
     });
     playWrenFocus(this.wrenSprite);
 
+    if (reducedFlashes(this) || reducedMotion(this)) return;
     this.ambientLanterns.forEach((lantern, index) => {
       if (!lantern.scene) return;
       const restingAlpha = lantern.alpha;
@@ -1575,6 +1506,7 @@ export class SkyIslandScene extends Phaser.Scene {
   }
 
   private beginFirstSpiritEncounter(): void {
+    this.terrace?.lamps(0);
     this.checkpoint("first-spirits");
     // Wave-start bookend — same audio + shake pattern as the temple waves so
     // the first spirit encounter lands with the same weight.
@@ -1617,7 +1549,9 @@ export class SkyIslandScene extends Phaser.Scene {
 
   private onFirstEncounterCleared(): void {
     this.checkpoint("first-spirits", { reading: true });
-    this.setNarrator("Each lantern blooms as the spirit fades — the glow blooms wide and then rests.");
+    this.terrace?.returnLight(false, 1);
+    this.terrace?.returnLight(true, 1);
+    this.setNarrator("The spirits fade. Two lights burn a little brighter on the line above you.");
     this.band.setObjective("Lantern-spirits cleared. Press Enter or Space to continue.");
     this.readThen(() => this.startAct2());
   }
@@ -1627,6 +1561,7 @@ export class SkyIslandScene extends Phaser.Scene {
   // ═══════════════════════════════════════════════════════════════════════════
 
   private startAct2(): void {
+    this.terrace?.lamps(0);
     this.checkpoint("temple-intro");
     this.templeIndex = 0;
     this.setNarrator("The lantern beams hide untyped letters behind dots (·). Read ahead, then type the original letters and spaces as each scroll moves. Finish before it leaves the path.");
@@ -1635,6 +1570,7 @@ export class SkyIslandScene extends Phaser.Scene {
   }
 
   private startTemple(idx: number): void {
+    this.terrace?.lamps(0);
     this.checkpoint("temple", { index: idx });
     this.templeIndex = idx;
     const cfg = TEMPLE_PHRASE_CONFIGS[idx];
@@ -1653,25 +1589,6 @@ export class SkyIslandScene extends Phaser.Scene {
     }
     this.setTempleBeamsActive(true);
     this.maybePlayWarmLightCue();
-
-    // §5.5.10 — a lantern's inscription flickers between two readings, one
-    // beautiful, one his. Fires on the second temple so the player has just
-    // settled into the scrolling-phrase rhythm before the disruption.
-    if (!this.quietLordIntruded && idx === 1) {
-      this.quietLordIntruded = true;
-      this.store.update((s) => {
-        const realm = s.realms["sky-island"];
-        if (realm) realm.quietLordIntruded = true;
-      });
-      this.time.delayedCall(1800, () => {
-        const anchor = this.quietLordIntrusionAnchor();
-        playQuietLordIntrusion(this, {
-          x: anchor.x,
-          y: anchor.y,
-          text: "every page goes blank.",
-        });
-      });
-    }
 
     const templeNames = [
       "First gate. Read ahead.",
@@ -1695,7 +1612,37 @@ export class SkyIslandScene extends Phaser.Scene {
     this.templePhrasesRemaining = phrases.length;
     this.scrollsSaved = 0;
 
+    // Fading words have already been typed. A delayed sibling can still be
+    // waiting offstage. Only the last result can retire the encounter save.
+    const group = this.activePhrases;
+    const pending = new Set(phrases.keys());
+    const settle = (i: number) => {
+      if (pending.delete(i) && !pending.size) this.checkpoint("temple-cleared", { index: idx });
+    };
+
+    // §5.5.10 — a lantern's inscription flickers between two readings, one
+    // beautiful, one his. Fires on the second temple so the player has just
+    // settled into the scrolling-phrase rhythm before the disruption.
+    if (!this.quietLordIntruded && idx === 1) {
+      this.time.delayedCall(1800, () => {
+        if (this.templeIndex !== idx || this.activePhrases !== group || !pending.size || this.quietLordIntruded) return;
+        this.quietLordIntruded = true;
+        this.store.update(s => {
+          const realm = s.realms["sky-island"] ??= { cleared: false, choices: {} };
+          realm.quietLordIntruded = true;
+        });
+        const anchor = this.quietLordIntrusionAnchor();
+        playQuietLordIntrusion(this, {
+          x: anchor.x,
+          y: anchor.y,
+          text: "every page goes blank.",
+        });
+      });
+    }
+
     phrases.forEach((phrase, i) => {
+      let finished = false;
+      const current = () => !finished && this.activePhrases === group;
       const phraseObj = new ScrollingPhrase({
         scene: this,
         typingInput: this.typingInput,
@@ -1711,21 +1658,33 @@ export class SkyIslandScene extends Phaser.Scene {
         }),
         claimLineColor: 0xf5c842,
         onReady: () => {
-          if (!this.activePhrases.includes(phraseObj)) return;
+          if (!current() || !pending.has(i)) return;
           this.band.setObjective(scrollTask);
           this.oneShotInvoker?.poll();
         },
         onSettled: () => {
-          if (!this.activePhrases.includes(phraseObj)) return;
+          if (!current() || !pending.has(i)) return;
+          settle(i);
           this.oneShotInvoker?.poll();
           if (!this.activePhrases.some(p => p.isReady())) {
-            this.band.setObjective(this.templePhrasesRemaining > 1
+            this.band.setObjective(pending.size
               ? "Watch for the next scroll." : "The last scroll settles.");
           }
         },
-        onComplete: () => this.onPhraseResolved(true),
+        onComplete: () => {
+          if (!current()) return;
+          finished = true;
+          settle(i); // A bell can also finish a scroll without typing it.
+          this.onPhraseResolved(true, pending.size > 0);
+        },
         onMissCue: (source) => this.playPhraseMissCue(source),
-        onMiss: () => this.onPhraseResolved(false),
+        onMiss: () => {
+          if (!current() || !pending.has(i)) return;
+          finished = true;
+          this.onPhraseResolved(false, pending.size > 1);
+          // Record the loss before saving, even if another scroll is fading.
+          if (this.templePhrasesRemaining > 0) settle(i);
+        },
       });
       this.activePhrases.push(phraseObj);
     });
@@ -1784,7 +1743,7 @@ export class SkyIslandScene extends Phaser.Scene {
   /** Called when a scrolling phrase finishes — either typed (`success=true`)
    *  or scrolled off the far side (`success=false`). Either way it counts
    *  against the temple's remaining phrases. A miss counts against accuracy. */
-  private onPhraseResolved(success: boolean): void {
+  private onPhraseResolved(success: boolean, moreToCome = true): void {
     if (!success) {
       playWrenHurt(this.wrenSprite, { knockX: 0 });
       if (!reducedMotion(this)) this.cameras.main.shake(180, 0.004);
@@ -1799,7 +1758,7 @@ export class SkyIslandScene extends Phaser.Scene {
       this.band.setObjective(result);
       this.onTempleCleared(result);
     } else if (!this.activePhrases.some(p => p.isReady())) {
-      this.band.setObjective("Watch for the next scroll.");
+      this.band.setObjective(moreToCome ? "Watch for the next scroll." : "The last scroll settles.");
     }
     this.oneShotInvoker?.poll();
   }
@@ -1892,13 +1851,17 @@ export class SkyIslandScene extends Phaser.Scene {
         word: SEALED_SCROLL_PHRASE,
         x: cx,
         y: cy,
-        fontSize: 32,
-        burstColor: 0xf5c842,
+        fontSize: 34,
+        paper: true,
+        outline: false,
+        burstColor: null,
+        onProgress: (cursor, length) => seal.write(cursor / length),
         resetOnMiss: true,
         onMiss: () => this.flashScrollReseal(seal),
         // Tier 4 unseal — the Master Key (via the grace pool) reopens a reseal:
         // progress is kept and a gentle gold cue replaces the wax-red snap.
         onResetForgiven: () => this.flashSealForgiven(seal),
+        onSettled: () => this.checkpoint("temple", { index: SEALED_SCROLL_TEMPLE_IDX, reading: true }),
         onComplete: () => {
           playChime();
           this.clearActiveTargets();
@@ -1911,7 +1874,6 @@ export class SkyIslandScene extends Phaser.Scene {
             ease: "Sine.easeOut",
             onComplete: () => seal.destroy(),
           });
-          this.checkpoint("temple", { index: SEALED_SCROLL_TEMPLE_IDX, reading: true });
           this.setNarrator("The scroll holds. The seal opens of its own accord.");
           this.band.setObjective("Scroll unsealed. Press Enter or Space to continue.");
           this.readThen(() => this.onTempleCleared());
@@ -1924,67 +1886,9 @@ export class SkyIslandScene extends Phaser.Scene {
     });
   }
 
-  /** Parchment backing + wax seal for the sealed-scroll temple. Created BEFORE
-   *  the phrase target so the (equal-depth) text renders on top of it. */
-  private drawSealedScroll(cx: number, cy: number): Phaser.GameObjects.Container {
-    const c = this.add.container(cx, cy);
-    const shadow = this.add.graphics();
-    const g = this.add.graphics();
-    const w = 920;
-    const h = 120;
-    shadow.fillStyle(0x05030a, 0.28);
-    shadow.fillRoundedRect(-w / 2 + 10, -h / 2 + 14, w, h, 14);
-    c.add(shadow);
-    // Hanging cords/pins: the scroll is "pinned in still air", not a loose UI
-    // card. Keep these subtle so the phrase remains the focal point.
-    g.lineStyle(2, 0xc9a14a, 0.38);
-    g.lineBetween(-w / 2 + 110, -h / 2 - 58, -w / 2 + 76, -h / 2 + 8);
-    g.lineBetween(w / 2 - 110, -h / 2 - 58, w / 2 - 76, -h / 2 + 8);
-    g.fillStyle(0xc9a14a, 0.66);
-    g.fillCircle(-w / 2 + 110, -h / 2 - 58, 6);
-    g.fillCircle(w / 2 - 110, -h / 2 - 58, 6);
-    g.fillStyle(0xf3ead2, 0.95);
-    g.fillRoundedRect(-w / 2, -h / 2, w, h, 14);
-    g.fillStyle(0xe1d2ad, 0.55);
-    g.fillTriangle(-w / 2 + 18, -h / 2 + 12, -w / 2 + 66, -h / 2 + 12, -w / 2 + 18, -h / 2 + 46);
-    g.fillTriangle(w / 2 - 18, h / 2 - 12, w / 2 - 66, h / 2 - 12, w / 2 - 18, h / 2 - 46);
-    g.lineStyle(3, 0xc9a14a, 0.9);
-    g.strokeRoundedRect(-w / 2, -h / 2, w, h, 14);
-    // Rolled ends.
-    g.fillStyle(0xc9a14a, 0.85);
-    g.fillRoundedRect(-w / 2 - 14, -h / 2 - 6, 14, h + 12, 6);
-    g.fillRoundedRect(w / 2, -h / 2 - 6, 14, h + 12, 6);
-    g.lineStyle(2, 0x8a7060, 0.55);
-    g.lineBetween(-w / 2 + 34, -h / 2 + 22, w / 2 - 34, -h / 2 + 22);
-    g.lineBetween(-w / 2 + 34, h / 2 - 22, w / 2 - 34, h / 2 - 22);
-    c.add(g);
-    // Wax seal motif at the bottom edge.
-    const seal = this.add.graphics();
-    seal.fillStyle(0xa33b2a, 0.9);
-    seal.fillCircle(0, h / 2 - 8, 16);
-    seal.fillStyle(0x7a2a1e, 0.9);
-    seal.fillCircle(0, h / 2 - 8, 8);
-    c.add(seal);
-    this.tweens.add({
-      targets: seal,
-      scaleX: 1.08,
-      scaleY: 1.08,
-      duration: 1300,
-      yoyo: true,
-      repeat: -1,
-      ease: "Sine.easeInOut",
-    });
-    c.once(Phaser.GameObjects.Events.DESTROY, () => this.tweens.killTweensOf(seal));
-    playBodyImpact(this, c, {
-      kind: "mote",
-      color: 0xf5c842,
-      offsetY: 0,
-      depth: 21,
-      ringRadius: 58,
-      count: 10,
-      durationMs: 420,
-    });
-    return c;
+  private drawSealedScroll(cx: number, cy: number, signing = false) {
+    const c = this.add.container(cx, cy).setDepth(57);
+    return Object.assign(c, { write: hangScroll(this, c, signing) });
   }
 
   /** Wax-red flash + shake when the sealed scroll reseals (a miss). The target's
@@ -2023,11 +1927,11 @@ export class SkyIslandScene extends Phaser.Scene {
     const waxY = seal.y + 52;
     const snap = this.add.graphics().setDepth(58).setAlpha(0.82);
     snap.lineStyle(2.5, 0xa33b2a, 0.58);
-    snap.lineBetween(seal.x - 410, seal.y - 34, waxX - 24, waxY - 2);
-    snap.lineBetween(seal.x + 410, seal.y - 34, waxX + 24, waxY - 2);
+    snap.lineBetween(seal.x - 319, seal.y - 34, waxX - 24, waxY - 2);
+    snap.lineBetween(seal.x + 319, seal.y - 34, waxX + 24, waxY - 2);
     snap.lineStyle(1.5, PALETTE_HEX.brass, 0.3);
-    snap.lineBetween(seal.x - 360, seal.y + 36, waxX - 18, waxY + 8);
-    snap.lineBetween(seal.x + 360, seal.y + 36, waxX + 18, waxY + 8);
+    snap.lineBetween(seal.x - 292, seal.y + 36, waxX - 18, waxY + 8);
+    snap.lineBetween(seal.x + 292, seal.y + 36, waxX + 18, waxY + 8);
     this.tweens.add({
       targets: snap,
       alpha: 0,
@@ -2247,6 +2151,7 @@ export class SkyIslandScene extends Phaser.Scene {
           frame: "banner",
           fontSize: 36,
           choice: true,
+          onProgress: (c, n) => this.library?.look(this.ettaSprite, c / n),
           onSettled: () => {
             if (this.lockChoice(helpTarget)) this.checkpoint("etta-book", { nextTemple: nextTempleIdx, stage: "intro" });
           },
@@ -2272,6 +2177,10 @@ export class SkyIslandScene extends Phaser.Scene {
           frame: "banner",
           fontSize: 36,
           choice: true,
+          onProgress: (c, n) => {
+            this.library?.look(this.ettaSprite, c / n, true);
+            this.terrace?.lamps(c / n);
+          },
           onSettled: () => {
             if (this.lockChoice(skipTarget)) this.checkpoint("etta", { nextTemple: nextTempleIdx, skipped: true });
           },
@@ -2295,11 +2204,12 @@ export class SkyIslandScene extends Phaser.Scene {
     const resumeStage = this.savedStageData("etta-book").stage;
     if (!this.pendingChoice) this.checkpoint("etta-book", { nextTemple: nextTempleIdx, stage: resumeStage === "lift" ? "lift" : "intro" });
     this.band.setObjective("Help Etta with the book. Press Enter or Space to begin.");
-    this.setNarrator("You approach the book. Scholar Etta holds her breath.");
+    this.setNarrator("Etta sets down the book and holds her breath.");
+    const bookCue = this.showEttaBookCue();
+    if (resumeStage !== "lift") this.library?.present(this.ettaSprite, bookCue);
     const begin = (): void => {
       this.checkpoint("etta-book", { nextTemple: nextTempleIdx, stage: "lift" });
       this.band.setObjective(`Type ${ETTA_CHAIN_1} to lift Etta's book.`);
-      const bookCue = this.showEttaBookCue();
       // Both answers keep their clear lane while the physical book changes hands.
       const wordX = bookCue.x + 110;
       const liftTarget = this.makeEttaBookWord({
@@ -2309,11 +2219,11 @@ export class SkyIslandScene extends Phaser.Scene {
         y: ETTA_BOOK_WORD_Y,
         fontSize: 38,
         onAdvance: (cursor, length) => { if (cursor === length) this.ettaBookMoving = true; },
+        onSettled: () => this.checkpoint("etta-book", { nextTemple: nextTempleIdx, stage: "carried" }),
         onComplete: () => {
           playChime();
           this.clearActiveTargets();
           this.soundscape?.cue("sky-book");
-          this.checkpoint("etta-book", { nextTemple: nextTempleIdx, stage: "carried" });
           this.band.setObjective("Lifting the book…");
           this.moveEttaBook("carried", () => {
             playActorAttention(this, this.ettaSprite, { tint: PALETTE_HEX.brass });
@@ -2329,11 +2239,11 @@ export class SkyIslandScene extends Phaser.Scene {
                 y: ETTA_BOOK_WORD_Y,
                 fontSize: 38,
                 onAdvance: (cursor, length) => { if (cursor === length) this.ettaBookMoving = true; },
+                onSettled: () => this.checkpoint("etta-book", { nextTemple: nextTempleIdx, stage: "shelved" }),
                 onComplete: () => {
                   playChime();
                   this.clearActiveTargets();
                   this.soundscape?.cue("sky-book");
-                  this.checkpoint("etta-book", { nextTemple: nextTempleIdx, stage: "shelved" });
                   this.band.setObjective("Setting the book on its shelf…");
                   this.moveEttaBook("shelved", () => {
                     playActorAttention(this, this.ettaSprite, { tint: PALETTE_HEX.brass });
@@ -2377,6 +2287,7 @@ export class SkyIslandScene extends Phaser.Scene {
       .setDepth(ETTA_SPRITE_DEPTH);
     sprite.setScale(ETTA_SPRITE_HEIGHT / sprite.height);
     this.ettaSprite = sprite;
+    this.library?.meet(sprite);
     stageAnchoredSprite(this, sprite, {
       shadowWidth: 110,
       shadowHeight: 22,
@@ -2440,7 +2351,11 @@ export class SkyIslandScene extends Phaser.Scene {
     applySceneActorLighting(this, book);
     c.add(book);
     this.ettaBookCue = c;
-    this.tweens.add({ targets: [shelf, c], alpha: 1, duration: 420, ease: "Sine.easeOut" });
+    this.library?.bind(c, shelf);
+    this.library?.look(etta, 0);
+    for (const target of [shelf, c]) {
+      this.tweens.add({ targets: target, alpha: 1, duration: 420, ease: "Sine.easeOut" });
+    }
     return c;
   }
 
@@ -2448,6 +2363,7 @@ export class SkyIslandScene extends Phaser.Scene {
     const cue = this.ettaBookCue;
     if (!cue?.scene) { this.ettaBookMoving = false; onDone(); return; }
     this.ettaBookMoving = true;
+    this.library?.settle();
     const lifting = state === "carried";
     const wren = this.wrenContainer;
     const startX = wren.x;
@@ -2537,6 +2453,7 @@ export class SkyIslandScene extends Phaser.Scene {
     this.ettaBookCue = null;
     this.ettaBookShelf = null;
     this.ettaBookMoving = false;
+    this.library?.settle();
     this.ettaBookGroundShadow?.destroy();
     this.ettaBookGroundShadow = null;
     for (const prop of props) {
@@ -2578,6 +2495,10 @@ export class SkyIslandScene extends Phaser.Scene {
       frame: "banner",
       fontSize: 30,
       choice: true,
+      onProgress: (c, n) => {
+        this.library?.look(this.ettaSprite, c / n);
+        if (this.ettaDone) this.library?.illuminate(.46 + .54 * c / n, .38 + .62 * c / n);
+      },
       onSettled: () => this.settleForkChoice(helpTarget, "help-etta"),
       onComplete: () => { if (this.pendingChoice === helpTarget) this.startFork1HelpEtta(); },
     });
@@ -2592,6 +2513,10 @@ export class SkyIslandScene extends Phaser.Scene {
       frame: "banner",
       fontSize: 30,
       choice: true,
+      onProgress: (c, n) => {
+        this.library?.fire(this.beaconFlameCue, "tempt", c / n, this.wrenContainer);
+        this.terrace?.beacon(.52 * c / n);
+      },
       onSettled: () => this.settleForkChoice(stealTarget, "steal-flame"),
       onComplete: () => { if (this.pendingChoice === stealTarget) this.startFork1StealFlame(); },
     }, -76);
@@ -2607,7 +2532,12 @@ export class SkyIslandScene extends Phaser.Scene {
     this.setEttaHelpBeaconBright(false);
     this.showEtta();
     if (helpedBefore) this.restoreEttaBookPose("shelved");
-    else this.showEttaBookCue();
+    else {
+      const volume = this.showEttaBookCue();
+      if (typeof resume.index !== "number") this.library?.present(this.ettaSprite, volume);
+    }
+    this.library?.look(this.ettaSprite, 0);
+    const thanks = helpedBefore ? 0 : 2;
     this.band.setObjective("Etta welcomes your help. Press Enter or Space to continue.");
     this.setNarrator(helpedBefore
       ? "Etta remembers the book you placed for her. She offers her ledger beside the waiting beacon."
@@ -2637,13 +2567,34 @@ export class SkyIslandScene extends Phaser.Scene {
         },
         {
           body: undefined,
+          bookHandoff: !helpedBefore,
+          beaconAt: thanks + 1,
+          onProgress: (index, f) => {
+            if (index === thanks) {
+              this.library?.look(this.ettaSprite, f);
+              this.library?.illuminate(.46 + .54 * f, .38 + .62 * f);
+              this.terrace?.lamps(f);
+            } else if (index > thanks) {
+              this.library?.fire(this.beaconFlameCue, "tend", f, this.wrenContainer);
+              this.terrace?.beacon(f);
+            }
+          },
           onPhraseComplete: (index) => {
-            if (!helpedBefore) this.restoreEttaBookPose(index === 0 ? "carried" : "shelved");
-            if (index === (helpedBefore ? 1 : 3)) this.setEttaHelpBeaconBright(true);
+            if (index < thanks) {
+              if (index === 1 && this.ettaBookShelf) this.wrenContainer.x = this.ettaBookShelf.x - ETTA_SHELF_REACH;
+              this.restoreEttaBookPose(index === 0 ? "carried" : "shelved");
+            } else if (index === thanks) {
+              this.library?.look(this.ettaSprite, 1);
+              this.library?.illuminate(1, 1);
+              this.terrace?.lamps(1);
+            } else {
+              this.setEttaHelpBeaconBright(true);
+              this.terrace?.beacon(1);
+            }
           },
           onPhraseLiveComplete: (index) => {
-            if (!helpedBefore && (index === 0 || index === 1)) this.soundscape?.cue("sky-book");
-            if (index === (helpedBefore ? 1 : 3)) this.soundscape?.cue("sky-lantern");
+            if (index < thanks) this.soundscape?.cue("sky-book");
+            if (index > thanks) this.soundscape?.cue("sky-lantern");
           },
         }, "help-etta", { helpedBefore },
       );
@@ -2657,6 +2608,8 @@ export class SkyIslandScene extends Phaser.Scene {
     const resume = this.savedStageData("steal-flame") ?? {};
     if (!this.pendingChoice) this.checkpoint("steal-flame", resume);
     this.hideEtta();
+    this.library?.fire(this.beaconFlameCue, "tempt", 1, this.wrenContainer);
+    this.terrace?.beacon(.52);
     this.band.setObjective("Take a spark from the beacon. Press Enter or Space to begin.");
     this.setNarrator("Inside the beacon, a small curl of flame waits for your hand.");
     const begin = (): void => {
@@ -2676,9 +2629,33 @@ export class SkyIslandScene extends Phaser.Scene {
         },
         {
           body: this.beaconFlameCue, sourceOffsetY: -76, side: "right",
+          onProgress: (index, f) => {
+            if (index < 3) {
+              this.library?.fire(this.beaconFlameCue, index === 0 ? "reach" : index === 1 ? "dim" : "take", f, this.wrenContainer);
+            }
+            if (index === 0) this.terrace?.beacon(.52 + .48 * f);
+            if (index === 1) {
+              this.terrace?.beacon(1 - f);
+              this.setAmbientLanternFieldAlpha(.42 - .34 * f, 0);
+            }
+            if (index === 3) this.terrace?.lamps(f);
+          },
           onPhraseComplete: (index) => {
-            if (index === 1) this.dimBeaconFlameVisual();
-            if (index === 2) this.takeBeaconSparkVisual();
+            if (index === 0) {
+              this.library?.fire(this.beaconFlameCue, "reach", 1, this.wrenContainer);
+              this.terrace?.beacon(1);
+            }
+            if (index === 1) {
+              this.library?.fire(this.beaconFlameCue, "dim", 1, this.wrenContainer);
+              this.dimBeaconFlameVisual();
+              this.terrace?.beacon(0);
+              if (this.terrace) this.setAmbientLanternFieldAlpha(.08, 0);
+            }
+            if (index === 3) this.terrace?.lamps(1);
+            if (index === 2) {
+              this.library?.fire(this.beaconFlameCue, "take", 1, this.wrenContainer);
+              this.takeBeaconSparkVisual();
+            }
           },
           onPhraseLiveComplete: (index) => { if (index === 2) this.soundscape?.cue("sky-lantern"); },
         },
@@ -2693,6 +2670,9 @@ export class SkyIslandScene extends Phaser.Scene {
   // ═══════════════════════════════════════════════════════════════════════════
 
   private startAct3(): void {
+    this.terrace?.lamps(0);
+    this.terrace?.beacon(0);
+    this.setAmbientLanternFieldAlpha(.42, 0);
     this.checkpoint("boss-intro");
     this.setTempleBeamsActive(false);
     this.clearActiveTargets();
@@ -2717,6 +2697,8 @@ export class SkyIslandScene extends Phaser.Scene {
       const target = this.makeScholarBossWord({
         scene: this,
         word: BOSS_PHASE1_ANSWER,
+        onProgress: (cursor, length) => this.readRiddle?.(1, cursor / length),
+        onSettled: () => this.checkpoint("boss", { phase: 1, reading: true }),
         x: pos.x,
         y: pos.y,
         fontSize: 44,
@@ -2724,7 +2706,6 @@ export class SkyIslandScene extends Phaser.Scene {
           playChime();
           this.clearActiveTargets();
           this.tweenBossBow();
-          this.checkpoint("boss", { phase: 1, reading: true });
           this.setNarrator("The spirit bows slightly. It is satisfied — for now.");
           this.band.setObjective("First riddle answered. Press Enter or Space for the next question.");
           this.readThen(() => this.startBossPhase2());
@@ -2735,6 +2716,7 @@ export class SkyIslandScene extends Phaser.Scene {
   }
 
   private startBossPhase2(): void {
+    this.readRiddle?.(2, 0);
     this.checkpoint("boss", { phase: 2 });
     playWaveSting();
     if (!reducedMotion(this)) this.cameras.main.shake(220, 0.005);
@@ -2747,14 +2729,14 @@ export class SkyIslandScene extends Phaser.Scene {
       const target = this.makeScholarBossWord({
         scene: this,
         word: BOSS_PHASE2_ANSWER,
+        onProgress: (cursor, length) => this.readRiddle?.(2, cursor / length),
+        onSettled: () => this.checkpoint("boss", { phase: 2, reading: true }),
         x: pos.x,
         y: pos.y,
         fontSize: 44,
         onComplete: () => {
           playChime();
           this.clearActiveTargets();
-          this.flashBossEyes();
-          this.checkpoint("boss", { phase: 2, reading: true });
           this.setNarrator("The spirit's eyes shift colour. Something else stirs within it.");
           this.band.setObjective("Second riddle answered. Press Enter or Space to continue.");
           this.readThen(() => {
@@ -2782,6 +2764,7 @@ export class SkyIslandScene extends Phaser.Scene {
   }
 
   private startBossPhase3(): void {
+    this.readRiddle?.(3, 0);
     this.checkpoint("boss", { phase: 3 });
     playWaveSting();
     if (!reducedMotion(this)) this.cameras.main.shake(220, 0.005);
@@ -2790,58 +2773,24 @@ export class SkyIslandScene extends Phaser.Scene {
     this.setNarrator(RIDDLE_3_DISPLAY, "Scholar-Spirit");
     this.band.setObjective("Type the answer shown. The spirit fades as you complete it; there is no timer.");
     this.readThen(() => {
-      // Track typed characters to progressively dim the spirit as the
-      // sentence fills in — mirrors the per-word alpha from the old sequential
-      // runner but driven by cursor position at quarter-sentence milestones.
-      const totalChars = BOSS_PHASE3_ANSWER.length;
-      let lastFadeBand = 0;
-      let fadeTween: Phaser.Tweens.Tween | null = null;
       const pos = this.scholarBossWordPosition(BOSS_PHASE3_ANSWER);
       const target = this.makeScholarBossWord({
         scene: this,
         word: BOSS_PHASE3_ANSWER,
+        onProgress: (cursor, length) => {
+          this.readRiddle?.(3, cursor / length);
+          this.terrace?.lamps(cursor / length);
+        },
+        onSettled: () => this.checkpoint("boss-defeated"),
         x: pos.x,
         y: pos.y,
         fontSize: 44,
         onComplete: () => {
-          fadeTween?.stop();
           playChime();
           this.clearActiveTargets();
           this.onBossDefeated();
         },
       });
-
-      // Fading follows the actual answer, including Backspace and the existing
-      // difficulty reset. A restarted answer must not leave a nearly gone spirit.
-      const syncSpiritFade = () => {
-        if (this.bossContainer) {
-          const typed = totalChars - target.remaining().length;
-          const band = Math.floor((typed / totalChars) * 4); // 0-4
-          if (band !== lastFadeBand) {
-            lastFadeBand = band;
-            const targetAlpha = Math.max(0.1, 1 - band * 0.22);
-            fadeTween?.stop();
-            fadeTween = this.tweens.add({
-              targets: this.bossContainer,
-              alpha: targetAlpha,
-              duration: 400,
-              ease: "Sine.easeOut",
-            });
-          }
-        }
-      };
-      const originalAdvance = target.advance.bind(target);
-      target.advance = () => { originalAdvance(); syncSpiritFade(); };
-      const originalReverse = target.reverse.bind(target);
-      target.reverse = () => {
-        const reversed = originalReverse();
-        syncSpiritFade();
-        return reversed;
-      };
-      const originalReset = target.resetCursor.bind(target);
-      target.resetCursor = () => { originalReset(); syncSpiritFade(); };
-      const originalRelease = target.onRelease.bind(target);
-      target.onRelease = () => { originalRelease(); syncSpiritFade(); };
 
       this.registerActiveTarget(target);
     });
@@ -2854,7 +2803,7 @@ export class SkyIslandScene extends Phaser.Scene {
     const long = word.length > 18;
     return {
       x: Phaser.Math.Clamp(body.x, long ? 430 : 330, this.scale.width - (long ? 430 : 330)),
-      y: Phaser.Math.Clamp(body.y + (long ? 158 : 138), 300, this.scale.height - 430),
+      y: 552,
     };
   }
 
@@ -2866,13 +2815,13 @@ export class SkyIslandScene extends Phaser.Scene {
       this.tweens.add({
         targets: this.bossContainer,
         alpha: 0,
-        y: (this.bossContainer.y ?? 400) - 100,
+        y: (this.bossContainer.y ?? 400) - (reducedMotion(this) ? 0 : 100),
         duration: 1200,
         ease: "Sine.easeOut",
         onComplete: () => {
           this.bossContainer?.destroy();
           this.bossContainer = null;
-          this.bossSprite = null;
+          this.readRiddle = undefined;
         },
       });
       // Spawn floating lantern particles effect
@@ -2930,6 +2879,7 @@ export class SkyIslandScene extends Phaser.Scene {
       frame: "banner",
       fontSize: 30,
       choice: true,
+      onProgress: (cursor, length) => this.drawThread?.("invite", cursor / length),
       onSettled: () => this.settleForkChoice(kindTarget, "answer-kindly"),
       onComplete: () => { if (this.pendingChoice === kindTarget) this.startFork2KindEnding(); },
     }, -42);
@@ -2944,6 +2894,7 @@ export class SkyIslandScene extends Phaser.Scene {
       frame: "banner",
       fontSize: 30,
       choice: true,
+      onProgress: (cursor, length) => this.drawThread?.("reach", cursor / length),
       onSettled: () => this.settleForkChoice(tetherTarget, "cut-tether"),
       onComplete: () => { if (this.pendingChoice === tetherTarget) this.startFork2CutTether(); },
     }, -95);
@@ -2955,17 +2906,16 @@ export class SkyIslandScene extends Phaser.Scene {
     if (this.fork2Choice !== "answer-kindly") { this.startFork2CutTether(); return; }
     const resume = this.savedStageData("answer-kindly") ?? {};
     if (!this.pendingChoice) this.checkpoint("answer-kindly", resume);
-    this.fadeOutForkCue(this.tetherThreadCue);
-    this.tetherThreadCue = null;
+    this.drawThread?.("thank", 0);
     this.band.setObjective("Answer the spirit kindly. Press Enter or Space to continue.");
     this.setNarrator("You speak to what remains of the spirit.");
     const response = (): void => {
-      this.checkpoint("answer-kindly", { reading: true });
+      if (resume.reading === true) this.checkpoint("answer-kindly", { reading: true });
       this.releaseFork2Spirit(resume.reading === true);
       this.setAmbientLanternFieldAlpha(1, resume.reading === true ? 0 : 640);
       this.setNarrator("The lanterns across the terrace brighten. The island breathes.");
       this.band.setObjective("The spirit heard you. Press Enter or Space to continue.");
-      this.fadeOutForkCue(this.kindAnswerCue); this.kindAnswerCue = null;
+      this.terrace?.rest(true);
       this.readThen(() => this.startLanternMothGate());
     };
     if (resume.reading === true) { response(); return; }
@@ -2975,6 +2925,11 @@ export class SkyIslandScene extends Phaser.Scene {
       const pos = this.skyOwnedWordPosition(this.fork2Scholar, -42, "you kept the light", { side: "left" });
       const target = this.makeSkyForkWord(this.fork2Scholar, {
         scene: this, word: "you kept the light", x: pos.x, y: pos.y, fontSize: 36,
+        onProgress: (cursor, length) => {
+          this.drawThread?.("thank", cursor / length);
+          this.terrace?.lamps(cursor / length, .16);
+        },
+        onSettled: () => this.checkpoint("answer-kindly", { reading: true }),
         onComplete: () => { playChime(); this.soundscape?.cue("sky-lantern"); this.clearActiveTargets(); response(); },
       }, -42);
       this.registerActiveTarget(target);
@@ -2987,8 +2942,7 @@ export class SkyIslandScene extends Phaser.Scene {
     if (this.fork2Choice !== "cut-tether") { this.startFork2KindEnding(); return; }
     const resume = this.savedStageData("cut-tether") ?? {};
     if (!this.pendingChoice) this.checkpoint("cut-tether", resume);
-    this.fadeOutForkCue(this.kindAnswerCue);
-    this.kindAnswerCue = null;
+    this.drawThread?.("pull", 0);
     this.band.setObjective("Free the tethered wind. Press Enter or Space to begin.");
     this.setNarrator("You find the thread that binds the spirit to the beacon.");
     const begin = (): void => {
@@ -2998,14 +2952,12 @@ export class SkyIslandScene extends Phaser.Scene {
           "The thread is thin as spider-silk, strong as iron.",
           "The island lurches once, then steadies. A wind rushes past — freed.",
         ],
-        () => {
-          this.fadeOutForkCue(this.tetherThreadCue);
-          this.tetherThreadCue = null;
-          this.startLanternMothGate();
-        },
+        () => this.startLanternMothGate(),
         {
           body: this.beaconFlameCue, sourceOffsetY: -95, side: "right",
+          onProgress: (index, f) => this.drawThread?.(index === 0 ? "pull" : "break", f),
           onPhraseComplete: (index) => {
+            if (index === 0) this.drawThread?.("pull", 1);
             if (index === 1) this.releaseFork2Spirit(resume.reading === true && resume.index === 1);
           },
           onPhraseLiveComplete: (index) => { if (index === 1) this.soundscape?.cue("sky-tether"); },
@@ -3019,8 +2971,7 @@ export class SkyIslandScene extends Phaser.Scene {
 
   private startLanternMothGate(): void {
     this.checkpoint("moth");
-    this.fadeOutForkCue(this.beaconFlameCue);
-    this.beaconFlameCue = null;
+    this.stageSkyRevisitAftermath();
     if (resolveCompanionDecision("sky-island", this.store.get().realms["sky-island"], this.store.get().satchel)) {
       this.startTrueNamePassage(); return;
     }
@@ -3033,37 +2984,29 @@ export class SkyIslandScene extends Phaser.Scene {
       this.showLanternMothCompanion();
       this.readThen(() => {
         this.band.setObjective("Choose whether the lantern-moth travels with you or stays here.");
-        const takePos = this.skyOwnedWordPosition(
-          this.lanternMothCompanion,
-          -54,
-          "take her with you",
-          { side: "left" },
-        );
-        const letGoPos = this.skyOwnedWordPosition(
-          this.lanternMothCompanion,
-          -54,
-          "let her go",
-          { side: "right" },
-        );
+        // The moth follows the typing below both answers. Keep the ink
+        // independent of her entrance and wing position.
         const takeTarget = this.makeLanternMothWord({
           scene: this,
           word: "take her with you",
-          x: takePos.x,
-          y: takePos.y,
+          x: 954,
+          y: 448,
           frame: "banner",
           fontSize: 32,
           choice: true,
+          onProgress: (c, n) => this.flight?.approach(true, c / n),
           onSettled: () => this.settleMothChoice(takeTarget, true),
           onComplete: () => { if (this.pendingChoice === takeTarget) this.showMothAnswer(true); },
         });
         const letGoTarget = this.makeLanternMothWord({
           scene: this,
           word: "let her go",
-          x: letGoPos.x,
-          y: letGoPos.y,
+          x: 1320,
+          y: 448,
           frame: "banner",
           fontSize: 32,
           choice: true,
+          onProgress: (c, n) => this.flight?.approach(false, c / n),
           onSettled: () => this.settleMothChoice(letGoTarget, false),
           onComplete: () => { if (this.pendingChoice === letGoTarget) this.showMothAnswer(false); },
         });
@@ -3107,7 +3050,7 @@ export class SkyIslandScene extends Phaser.Scene {
     } else {
       this.setNarrator("She rises again into the golden air, wings a bright smear against the dusk.");
       this.band.setObjective("The moth remains on the island. Press Enter or Space to continue.");
-      if (!restored) this.dismissLanternMothCompanion(1270, 500);
+      if (!restored) this.dismissLanternMothCompanion(1568, 313);
       this.readThen(() => this.startTrueNamePassage());
     }
   }
@@ -3118,50 +3061,45 @@ export class SkyIslandScene extends Phaser.Scene {
     if (!moth?.scene) return;
     this.tweens.killTweensOf(moth);
     moth.getAt<Phaser.GameObjects.Graphics>(0)?.setVisible(false);
+    setWrenPose(this.wrenSprite, "front");
     moth.setPosition(this.wrenContainer.x + 49, this.wrenContainer.y - 58).setScale(36 / 104).setAlpha(1);
+    this.flight?.perch(this.wrenSprite);
   }
 
   private showLanternMothCompanion(): void {
     if (this.lanternMothCompanion?.scene) return;
     this.lanternMothCompanion = stageCompanionCameo(this, {
       textureKey: "sky-companion-lantern-moth",
-      startX: 1320,
-      startY: 520,
+      startX: reducedMotion(this) ? 1160 : 1400,
+      startY: reducedMotion(this) ? 650 : 531,
       x: 1160,
       y: 650,
       height: 104,
-      depth: 43,
-      flipX: true,
-      shadowWidth: 70,
-      shadowHeight: 10,
-      shadowOffsetY: 34,
-      shadowAlpha: 0.12,
-      breathDy: -22,
+      depth: 55,
+      shadowAlpha: 0,
+      breathDy: -9,
       breathMs: 1450,
-      wake: {
-        kind: "mote",
-        intervalMs: 120,
-        offsetY: -42,
-        spreadX: 26,
-        spreadY: 24,
-        depth: 42,
-        alpha: 0.42,
-      },
+      arrivalImpact: false,
     });
+    this.flight = mothFlight(this, this.lanternMothCompanion);
   }
 
   private settleLanternMothOnWren(onLanded: () => void): void {
     const moth = this.lanternMothCompanion;
     if (!moth?.scene) { onLanded(); return; }
     this.tweens.killTweensOf(moth);
-    moth.setScale(1);
+    setWrenPose(this.wrenSprite, "front");
+    const perch = () => {
+      this.flight?.perch(this.wrenSprite);
+      onLanded();
+    };
     moth.getAt<Phaser.GameObjects.Graphics>(0)?.setVisible(false);
     const wrist = { x: this.wrenContainer.x + 49, y: this.wrenContainer.y - 58 };
     // The 104px hovering cameo becomes a small, uniformly scaled wrist companion.
     const perchedScale = 36 / 104;
     if (reducedMotion(this)) {
       moth.setPosition(wrist.x, wrist.y).setScale(perchedScale).setAlpha(1);
-      onLanded();
+      perch();
       return;
     }
     this.tweens.add({
@@ -3172,7 +3110,7 @@ export class SkyIslandScene extends Phaser.Scene {
       alpha: 1,
       duration: 640,
       ease: "Sine.easeInOut",
-      onComplete: onLanded,
+      onComplete: perch,
     });
   }
 
@@ -3184,11 +3122,12 @@ export class SkyIslandScene extends Phaser.Scene {
   }
 
   private dismissLanternMothCompanion(x: number, y: number): void {
-    this.clearLanternMothWordAnchors();
+    this.flight = undefined;
+    const quiet = reducedMotion(this);
     dismissCompanionCameo(this, this.lanternMothCompanion, {
-      x,
-      y,
-      durationMs: 720,
+      x: quiet ? this.lanternMothCompanion?.x : x,
+      y: quiet ? this.lanternMothCompanion?.y : y,
+      durationMs: quiet ? 160 : 720,
     });
     this.lanternMothCompanion = null;
   }
@@ -3197,92 +3136,49 @@ export class SkyIslandScene extends Phaser.Scene {
 
   private startTrueNamePassage(): void {
     this.checkpoint("true-name");
+    // The island speaks in the place Wren made. Keep the one shelved
+    // volume and the earned beacon state visible through the last line.
+    this.stageSkyRevisitAftermath();
+    this.terrace?.beacon(this.fork1Choice === "help-etta" ? .37 : 0);
     this.clearActiveTargets();
     this.narration.say("sky_truename_intro");
     this.band.setObjective("Read the island's final passage. Press Enter or Space to begin.");
     this.readThen(() => {
       this.band.setObjective("Include spaces and punctuation.");
-      const sealY = this.scale.height / 2 + 104;
-      const seal = stageTrueNameSeal(this, {
-        color: PALETTE_HEX.brass,
-        kind: "mote",
-        y: sealY,
-        depth: 42,
-      });
-      let sealAnchor: WordBodyAnchorHandle | null = null;
-      const releaseSealAnchor = (): void => {
-        sealAnchor?.destroy();
-        sealAnchor = null;
-      };
+      const seal = this.drawSealedScroll(862, 497, true);
       const target = this.makeWord({
         scene: this,
         word: TRUE_NAME_PASSAGE,
-        x: this.scale.width / 2,
-        y: sealY - 118,
-        fontSize: 28,
-        burstColor: PALETTE_HEX.brass,
-        onClaim: () => {
-          playWrenFocus(this.wrenSprite);
-          playClaimLine(
-            this,
-            this.wrenContainer.x,
-            this.wrenContainer.y - 112,
-            seal.x,
-            seal.y - 8,
-            { color: PALETTE_HEX.brass, depth: 58 },
-          );
-          playActorAttention(this, seal, {
-            tint: PALETTE_HEX.brass,
-            scale: 1.024,
-            durationMs: 180,
-          });
+        onProgress: (cursor, length) => {
+          seal.write(cursor / length);
+          this.terrace?.name(cursor, TRUE_NAME_PASSAGE.indexOf(".") + 1, length, this.fork1Choice === "help-etta");
         },
-        onAdvance: () =>
-          playBodyTypePulse(this, seal, {
-            kind: "mote",
-            color: PALETTE_HEX.brass,
-            offsetY: -8,
-            depth: 58,
-            ringRadius: 24,
-          }),
-        onComplete: () => {
-          releaseSealAnchor();
-          playBodyImpact(this, seal, {
-            kind: "mote",
-            color: PALETTE_HEX.brass,
-            offsetY: -8,
-            depth: 58,
-            ringRadius: 54,
-            count: 12,
-          });
-          dismissTrueNameSeal(this, seal);
-          playChime();
-          // Almanac lore page 5 — the Sky-Island's true name.
-          this.store.update((s) => {
-            if (!s.almanacLore.includes("the-sky-true-name")) {
-              s.almanacLore.push("the-sky-true-name");
-            }
+        onSettled: () => {
+          this.terrace?.summit(this.fork1Choice === "help-etta", this.fork2Choice === "answer-kindly", true);
+          this.store.update(s => {
+            if (!s.almanacLore.includes("the-sky-true-name")) s.almanacLore.push("the-sky-true-name");
           });
           this.checkpoint("ending");
+        },
+        x: seal.x,
+        y: seal.y,
+        fontSize: 30,
+        paper: true,
+        outline: false,
+        burstColor: null,
+        onClaim: () => playWrenFocus(this.wrenSprite),
+        onComplete: () => {
+          this.tweens.add({
+            targets: seal, alpha: 0, y: seal.y - (reducedMotion(this) ? 0 : 32),
+            duration: 480, ease: "Sine.easeIn", onComplete: () => seal.destroy(),
+          });
+          playChime();
           const sealed = "The island’s name is sealed.";
           this.band.setObjective(sealed);
           this.band.interlude = sealed;
           this.time.delayedCall(800, () => this.startEnding());
         },
       });
-      sealAnchor = attachWordBodyAnchor(
-        this,
-        seal,
-        () => ({ x: target.getAnchorX(), y: target.getAnchorY() }),
-        {
-          color: PALETTE_HEX.brass,
-          alpha: 0.2,
-          depth: 43,
-          sourceOffsetY: -12,
-          targetOffsetY: 24,
-        },
-      );
-      seal.once(Phaser.GameObjects.Events.DESTROY, releaseSealAnchor);
       this.registerActiveTarget(target);
     });
   }
@@ -3520,9 +3416,8 @@ export class SkyIslandScene extends Phaser.Scene {
       x: spirit.container.x,
       y: spirit.restY - 98,
       fontSize: 34,
-      // Lantern-amber burst on completion — spirits "bloom out" in their own
-      // light, matching the theme rather than the default brass.
-      burstColor: 0xf5c842,
+      // The light travels back to its own lamp as the spirit yields.
+      burstColor: null,
       onClaim: () =>
         playClaimLine(
           this,
@@ -3532,15 +3427,14 @@ export class SkyIslandScene extends Phaser.Scene {
           spirit.restY - 98,
           { color: 0xf5c842 },
         ),
-      onAdvance: () =>
-        playBodyTypePulse(this, spirit.container, {
-          kind: "mote",
-          color: 0xf5c842,
-          offsetY: -58,
-          depth: 22,
-          ringRadius: 28,
-        }),
-      onComplete: () => this.defeatSpirit(spirit),
+      onProgress: (c, n) => {
+        this.terrace?.returnLight(spirit.spawnX > this.scale.width / 2, c/n);
+        spirit.lanternSprite.setScale((LANTERN_SPIRIT_HEIGHT / spirit.lanternSprite.height) * (1 - .21 * c/n));
+        spirit.glowGfx.setAlpha(1 - .66 * c/n);
+      },
+      // A spirit that is already answered cannot hit Wren during the word's fade.
+      onSettled: () => this.defeatSpirit(spirit),
+      onComplete: () => {},
     });
     spirit.target = target;
     spirit.wordAnchor?.destroy();
@@ -3687,6 +3581,7 @@ export class SkyIslandScene extends Phaser.Scene {
   }
 
   private spiritReachesWren(spirit: LanternSpirit): void {
+    if (spirit.defeated || spirit.target?.isComplete()) return;
     // Gentle flash — no wave reset
     this.playSpiritHitWrenCue(spirit);
     if (!reducedFlashes(this)) this.cameras.main.flash(300, 26, 16, 8, false);
@@ -3779,6 +3674,10 @@ export class SkyIslandScene extends Phaser.Scene {
       return { x: body === this.beaconFlameCue ? body.x - (word.length > 16 ? 320 : 260) : body.x, y: 530 };
     }
     const physicalSource = body.getData?.("sky-source-offset-y");
+    if (physicalSource === -190) {
+      // Read in the clear paving beside the bowl, above the lifted hand.
+      return { x: word.length > 16 ? 1164 : 1210, y: 488 };
+    }
     if (typeof physicalSource === "number") sourceOffsetY = physicalSource;
 
     const long = word.length > 16;
@@ -3802,6 +3701,9 @@ export class SkyIslandScene extends Phaser.Scene {
       body: Phaser.GameObjects.Container | Phaser.GameObjects.Image | null | undefined;
       sourceOffsetY?: number;
       side?: "left" | "right";
+      bookHandoff?: boolean;
+      beaconAt?: number;
+      onProgress?: (index: number, fraction: number) => void;
       onPhraseComplete?: (index: number) => void;
       /** Material audio belongs only to new input, never pose reconstruction. */
       onPhraseLiveComplete?: (index: number) => void;
@@ -3843,10 +3745,23 @@ export class SkyIslandScene extends Phaser.Scene {
       if (checkpointStep) this.checkpoint(checkpointStep, { ...checkpointData, index: step, reading: false });
       const word = passages[step] ?? "";
       this.band.setObjective(`Type the shown phrase (${step + 1}/${passages.length}), including spaces and punctuation.`);
-      const hasExplicitOwner = Boolean(owner?.body?.scene);
-      const ownerBody = hasExplicitOwner ? owner?.body : this.ettaSprite;
-      const sourceOffsetY = hasExplicitOwner ? (owner?.sourceOffsetY ?? -48) : -120;
-      const pos = this.skyOwnedWordPosition(ownerBody, sourceOffsetY, word, { side: owner?.side });
+      const book = Boolean(owner?.bookHandoff && step < 2);
+      const body = owner?.beaconAt === step ? this.beaconFlameCue : owner?.body;
+      const pos = book ? { x: 870, y: ETTA_BOOK_WORD_Y }
+        : owner?.beaconAt === step ? { x: 1170, y: 509 }
+        : checkpointStep === "help-etta" && !body ? { x: 825, y: 513 }
+        : this.skyOwnedWordPosition(body ?? this.ettaSprite, body ? (owner?.sourceOffsetY ?? -48) : -120, word, { side: owner?.side });
+      const acknowledge = () => {
+        const line = narratorLines[step] ?? "";
+        if (line) {
+          this.setNarrator(line);
+          this.band.setObjective("Phrase complete. Press Enter or Space to continue.");
+          this.readThen(() => { step += 1; advance(); });
+        } else {
+          step += 1;
+          advance();
+        }
+      };
       const opts: TextWordTargetOptions = {
         scene: this,
         word,
@@ -3854,38 +3769,28 @@ export class SkyIslandScene extends Phaser.Scene {
         y: pos.y,
         fontSize: 36,
         onClaim: () => playWrenFocus(this.wrenSprite),
+        onProgress: (cursor, length) => owner?.onProgress?.(step, cursor / length),
+        onSettled: () => {
+          if (book) this.ettaBookMoving = true;
+          if (!checkpointStep) return;
+          const reading = Boolean(narratorLines[step]);
+          this.checkpoint(checkpointStep, { ...checkpointData, index: reading ? step : step + 1, reading });
+        },
         onComplete: () => {
           playWrenAction(this.wrenSprite);
-          if (!hasExplicitOwner) {
-            playActorAttention(this, this.ettaSprite, {
-              tint: PALETTE_HEX.brass,
-            });
-          }
-          playBodyImpact(this, this.wrenContainer, {
-            kind: "mote",
-            color: PALETTE_HEX.brass,
-            offsetY: -108,
-            ringRadius: 30,
-            count: 7,
-            depth: 58,
-          });
           this.clearActiveTargets();
-          owner?.onPhraseComplete?.(step);
           owner?.onPhraseLiveComplete?.(step);
-          const line = narratorLines[step] ?? "";
-          if (checkpointStep) this.checkpoint(checkpointStep, { ...checkpointData, index: step, reading: true });
-          if (line) {
-            this.setNarrator(line);
-            this.band.setObjective("Phrase complete. Press Enter or Space to continue.");
-            this.readThen(() => { step += 1; advance(); });
-          } else {
-            step += 1;
-            advance();
+          if (book) {
+            this.band.setObjective(step === 0 ? "Lifting the book…" : "Setting the book on its shelf…");
+            this.moveEttaBook(step === 0 ? "carried" : "shelved", acknowledge);
+            return;
           }
+          owner?.onPhraseComplete?.(step);
+          acknowledge();
         },
       };
-      const target = owner?.body?.scene
-        ? this.makeSkyForkWord(owner.body, opts, owner.sourceOffsetY)
+      const target = book ? this.makeEttaBookWord(opts)
+        : body?.scene ? this.makeSkyForkWord(body, opts, owner?.sourceOffsetY)
         : this.makeEttaWord(opts);
       this.registerActiveTarget(target);
     };
@@ -3928,6 +3833,10 @@ export class SkyIslandScene extends Phaser.Scene {
     if (this.ettaBookMoving || this.pendingChoice) { event.preventDefault(); return; }
     if (event.key.length === 1 || event.key === " ") playClack();
     this.typingInput.handleChar(event.key);
+    // The last erased letter reopens a pair of choices. Keep single scrolls
+    // and spirits selected so a correction cannot jump to a different line.
+    if (event.key === "Backspace" && this.typingInput.hasClaim() && !this.typingInput.hasTypedPrefix()
+        && this.typingInput.visibleWords()[0]?.choice) this.typingInput.handleChar("Escape");
   }
 
   private setNarrator(text: string, speakerName: string | null = null): void {
@@ -3940,7 +3849,9 @@ export class SkyIslandScene extends Phaser.Scene {
       : speakerName === "Scholar-Spirit" ? this.bossContainer
       : speakerName === "Lantern-Lighter" ? this.lighterSprite : null;
     const memory = this.revisit ? this.ettaBookShelf?.x ?? this.beaconFlameCue?.x ?? null : null;
-    listenToSpeaker(this.wrenSprite, speaker?.scene ? speaker.getWorldTransformMatrix().tx : memory);
+    if (!this.lanternMothCompanion?.scene) {
+      listenToSpeaker(this.wrenSprite, speaker?.scene ? speaker.getWorldTransformMatrix().tx : memory);
+    }
     if (speaker?.scene) playActorAttention(this, speaker, {
       towardX: this.wrenContainer.x, lightFrom: "left", tint: PALETTE_HEX.brass,
     });
@@ -3976,23 +3887,18 @@ export class SkyIslandScene extends Phaser.Scene {
     });
   }
 
-  /** UI-cohesion: every Sky-Island word target gets the legibility outline by
-   *  default (TTT-style). Fork choices pass frame: "banner". */
+  /** Keep gold legible over the bright paving. Scrolls and choice plates
+   * supply their own contrasting surface. */
   private makeWord(opts: TextWordTargetOptions): TextWordTarget {
     const onClaim = opts.onClaim;
-    const onAdvance = opts.onAdvance;
     const onComplete = opts.onComplete;
     return new TextWordTarget({
-      outline: true,
+      outline: opts.frame === "banner" ? true : "sunlit",
       depth: 70,
       ...opts,
       onClaim: (mods) => {
         if (opts.frame === "banner") playWrenFocus(this.wrenSprite);
         onClaim?.(mods);
-      },
-      onAdvance: (cursor, wordLength) => {
-        this.playWrenTypingPulse();
-        onAdvance?.(cursor, wordLength);
       },
       onComplete: () => {
         if (opts.frame === "banner") playWrenAction(this.wrenSprite);
@@ -4003,17 +3909,12 @@ export class SkyIslandScene extends Phaser.Scene {
 
   private registerActiveTarget(...targets: TextWordTarget[]): void {
     const entryMs = 180;
-    targets.forEach((target, index) => {
+    targets.forEach((target) => {
       this.typingInput.register(target);
       this.activeTargets.push(target);
       target.playEntryWake({
         durationMs: entryMs,
         offsetY: 0,
-      });
-      target.playIdleFloat({
-        delayMs: entryMs + 120 + index * 70,
-        dy: -2,
-        durationMs: 1800 + index * 90,
       });
     });
   }
@@ -4023,7 +3924,6 @@ export class SkyIslandScene extends Phaser.Scene {
     if (!cue?.scene) return this.makeWord(opts);
 
     const onClaim = opts.onClaim;
-    const onAdvance = opts.onAdvance;
     const onComplete = opts.onComplete;
     const groundedBeat = this.pathCueBeat !== "lantern";
     const feedbackBody = groundedBeat ? this.wrenContainer : cue;
@@ -4038,7 +3938,7 @@ export class SkyIslandScene extends Phaser.Scene {
 
     const target = this.makeWord({
       ...opts,
-      burstColor: opts.burstColor ?? PALETTE_HEX.brass,
+      burstColor: null,
       onClaim: (mods) => {
         const sourceOffset = this.pathCueSourceOffset();
         playClaimLine(
@@ -4056,30 +3956,8 @@ export class SkyIslandScene extends Phaser.Scene {
         });
         onClaim?.(mods);
       },
-      onAdvance: (cursor, wordLength) => {
-        const sourceOffset = this.pathCueSourceOffset();
-        playBodyTypePulse(this, feedbackBody, {
-          kind: "mote",
-          color: PALETTE_HEX.brass,
-          offsetX: groundedBeat ? 0 : sourceOffset.x,
-          offsetY: groundedBeat ? -24 : sourceOffset.y,
-          depth: 58,
-          ringRadius: groundedBeat ? 22 : 28,
-        });
-        onAdvance?.(cursor, wordLength);
-      },
       onComplete: () => {
         releaseAnchor();
-        const sourceOffset = this.pathCueSourceOffset();
-        playBodyImpact(this, feedbackBody, {
-          kind: "mote",
-          color: PALETTE_HEX.brass,
-          offsetX: groundedBeat ? 0 : sourceOffset.x,
-          offsetY: groundedBeat ? -20 : sourceOffset.y,
-          depth: 58,
-          ringRadius: groundedBeat ? 36 : 48,
-          count: groundedBeat ? 8 : 10,
-        });
         onComplete();
       },
     });
@@ -4106,11 +3984,11 @@ export class SkyIslandScene extends Phaser.Scene {
   private pathCueSourceOffset(): { x: number; y: number } {
     switch (this.pathCueBeat) {
       case "balance":
-        return { x: -244, y: -62 };
+        return { x: -239, y: 34 };
       case "lantern":
         return { x: 0, y: -12 };
       case "stepping":
-        return { x: 206, y: 4 };
+        return { x: 217, y: 18 };
       default:
         return { x: 0, y: -18 };
     }
@@ -4121,7 +3999,6 @@ export class SkyIslandScene extends Phaser.Scene {
     if (!etta?.scene) return this.makeWord(opts);
 
     const onClaim = opts.onClaim;
-    const onAdvance = opts.onAdvance;
     const onComplete = opts.onComplete;
     let anchor: WordBodyAnchorHandle | null = null;
     const releaseAnchor = (): void => {
@@ -4134,7 +4011,7 @@ export class SkyIslandScene extends Phaser.Scene {
 
     const target = this.makeWord({
       ...opts,
-      burstColor: opts.burstColor ?? PALETTE_HEX.brass,
+      burstColor: null,
       onClaim: (mods) => {
         playClaimLine(
           this,
@@ -4150,16 +4027,6 @@ export class SkyIslandScene extends Phaser.Scene {
           durationMs: 180,
         });
         onClaim?.(mods);
-      },
-      onAdvance: (cursor, wordLength) => {
-        playBodyTypePulse(this, etta, {
-          kind: "mote",
-          color: PALETTE_HEX.brass,
-          offsetY: -120,
-          depth: 58,
-          ringRadius: 28,
-        });
-        onAdvance?.(cursor, wordLength);
       },
       onComplete: () => {
         releaseAnchor();
@@ -4197,7 +4064,6 @@ export class SkyIslandScene extends Phaser.Scene {
     if (!lighter?.scene) return this.makeWord(opts);
 
     const onClaim = opts.onClaim;
-    const onAdvance = opts.onAdvance;
     const onComplete = opts.onComplete;
     let anchor: WordBodyAnchorHandle | null = null;
     const releaseAnchor = (): void => {
@@ -4210,7 +4076,7 @@ export class SkyIslandScene extends Phaser.Scene {
 
     const target = this.makeWord({
       ...opts,
-      burstColor: opts.burstColor ?? PALETTE_HEX.brass,
+      burstColor: null,
       onClaim: (mods) => {
         playClaimLine(
           this,
@@ -4226,16 +4092,6 @@ export class SkyIslandScene extends Phaser.Scene {
           durationMs: 180,
         });
         onClaim?.(mods);
-      },
-      onAdvance: (cursor, wordLength) => {
-        playBodyTypePulse(this, lighter, {
-          kind: "mote",
-          color: PALETTE_HEX.brass,
-          offsetY: -LIGHTER_SPRITE_HEIGHT * 0.58,
-          depth: 58,
-          ringRadius: 24,
-        });
-        onAdvance?.(cursor, wordLength);
       },
       onComplete: () => {
         releaseAnchor();
@@ -4296,9 +4152,9 @@ export class SkyIslandScene extends Phaser.Scene {
   private makeEttaBookWord(opts: TextWordTargetOptions): TextWordTarget {
     const body = this.ettaBookCue;
     if (!body?.scene) return this.makeEttaWord(opts);
+    const lifting = !this.ettaCarryHands;
 
     const onClaim = opts.onClaim;
-    const onAdvance = opts.onAdvance;
     const onComplete = opts.onComplete;
     let anchor: WordBodyAnchorHandle | null = null;
     const releaseAnchor = (): void => {
@@ -4311,7 +4167,7 @@ export class SkyIslandScene extends Phaser.Scene {
 
     const target = this.makeWord({
       ...opts,
-      burstColor: opts.burstColor ?? PALETTE_HEX.brass,
+      burstColor: null,
       onClaim: (mods) => {
         playClaimLine(
           this,
@@ -4321,8 +4177,8 @@ export class SkyIslandScene extends Phaser.Scene {
           body.y - 26,
           { color: PALETTE_HEX.brass, depth: 58 },
         );
-        if (opts.word === ETTA_CHAIN_1 && !reducedMotion(this)) {
-          this.moveWrenTo(body.x + 78, SKY_WREN_STAGE_Y, {
+        if (lifting && !reducedMotion(this)) {
+          this.moveWrenTo(838, SKY_WREN_STAGE_Y, {
             durationMs: 320, quiet: true,
             onArrival: () => {
               if (this.ettaBookCue === body && !this.ettaBookMoving) setWrenPose(this.wrenSprite, "duck", true);
@@ -4332,15 +4188,10 @@ export class SkyIslandScene extends Phaser.Scene {
         this.pulseEttaBookCue(false);
         onClaim?.(mods);
       },
-      onAdvance: (cursor, wordLength) => {
-        playBodyTypePulse(this, body, {
-          kind: "mote",
-          color: PALETTE_HEX.brass,
-          offsetY: -26,
-          depth: 58,
-          ringRadius: 24,
-        });
-        onAdvance?.(cursor, wordLength);
+      onProgress: (cursor, length) => {
+        this.library?.handle(lifting, cursor / length, body, this.wrenContainer, this.ettaBookGroundShadow);
+        this.library?.look(this.ettaSprite, lifting ? cursor / length : 1);
+        opts.onProgress?.(cursor, length);
       },
       onComplete: () => {
         releaseAnchor();
@@ -4384,7 +4235,6 @@ export class SkyIslandScene extends Phaser.Scene {
     if (typeof physicalSource === "number") sourceOffsetY = physicalSource;
     const feedbackBody = body === this.beaconFlameCue ? this.wrenContainer : body;
     const onClaim = opts.onClaim;
-    const onAdvance = opts.onAdvance;
     const onComplete = opts.onComplete;
     let anchor: WordBodyAnchorHandle | null = null;
     const releaseAnchor = (): void => {
@@ -4397,7 +4247,7 @@ export class SkyIslandScene extends Phaser.Scene {
 
     const target = this.makeWord({
       ...opts,
-      burstColor: opts.burstColor ?? PALETTE_HEX.brass,
+      burstColor: null,
       onClaim: (mods) => {
         playClaimLine(
           this,
@@ -4413,16 +4263,6 @@ export class SkyIslandScene extends Phaser.Scene {
           durationMs: 180,
         });
         onClaim?.(mods);
-      },
-      onAdvance: (cursor, wordLength) => {
-        playBodyTypePulse(this, body, {
-          kind: "mote",
-          color: PALETTE_HEX.brass,
-          offsetY: sourceOffsetY,
-          depth: 58,
-          ringRadius: 24,
-        });
-        onAdvance?.(cursor, wordLength);
       },
       onComplete: () => {
         releaseAnchor();
@@ -4463,13 +4303,7 @@ export class SkyIslandScene extends Phaser.Scene {
   }
 
   private showFork2Cues(): void {
-    if (!this.kindAnswerCue?.scene) {
-      this.kindAnswerCue = this.createKindAnswerCue();
-    }
-    if (!this.tetherThreadCue?.scene) {
-      this.tetherThreadCue = this.createTetherThreadCue();
-    }
-    // These story props outlive either choice marker and the old boss fade.
+    this.terrace?.rest(false);
     if (!this.fork2Scholar?.scene) {
       const c = this.add.container(776, 710).setDepth(42).setAlpha(0);
       c.add(addLocalGroundShadow(this, 116, 14, { y: 86, alpha: 0.08 }));
@@ -4494,14 +4328,12 @@ export class SkyIslandScene extends Phaser.Scene {
     this.beaconFlameCue.setData("sky-source-offset-y", -95);
     if (!this.fork2Tether?.scene) {
       const c = this.add.container(0, 0).setDepth(41).setAlpha(0);
-      const from = new Phaser.Math.Vector2(this.fork2Scholar.x + 40, this.fork2Scholar.y);
-      const to = new Phaser.Math.Vector2(this.beaconFlameCue.x, this.beaconFlameCue.y - 95);
-      const curve = new Phaser.Curves.CubicBezier(from,
-        new Phaser.Math.Vector2(from.x + 20, 350), new Phaser.Math.Vector2(to.x - 90, 450), to);
+      const from = { x: this.fork2Scholar.x + 40, y: this.fork2Scholar.y };
+      const to = { x: this.beaconFlameCue.x, y: this.beaconFlameCue.y - 95 };
       const thread = this.add.graphics();
-      thread.lineStyle(2.5, 0xffe4a8, 0.84);
-      thread.strokePoints(curve.getPoints(40));
       c.add(thread);
+      this.drawThread = (beat, f) => paintThread(thread, from, to, beat, f, reducedMotion(this));
+      this.drawThread("invite", 0);
       this.fork2Tether = c;
       this.tweens.add({ targets: c, alpha: 0.72, duration: 640, ease: "Sine.easeOut" });
     }
@@ -4509,6 +4341,7 @@ export class SkyIslandScene extends Phaser.Scene {
 
   private releaseFork2Spirit(immediate = false): void {
     const props = [this.fork2Scholar, this.fork2Tether];
+    this.drawThread = undefined;
     this.fork2Scholar = null;
     this.fork2Tether = null;
     for (const prop of props) {
@@ -4566,7 +4399,10 @@ export class SkyIslandScene extends Phaser.Scene {
     cue.setPosition(SKY_BEACON_BASE.x, SKY_BEACON_BASE.y).setAlpha(1);
     const flame = cue.getByName("beacon-spark") as Phaser.GameObjects.Image | null;
     const light = cue.getByName("beacon-light") as Phaser.GameObjects.Graphics | null;
-    flame?.setAlpha(1);
+    if (flame?.scene) {
+      flame.setAlpha(1);
+      this.fitBeaconPainting(flame, bright ? 84 : 70, "flame");
+    }
     if (light?.scene) {
       this.tweens.killTweensOf(light);
       light.setAlpha(bright ? 0.24 : 0.12);
@@ -4619,38 +4455,6 @@ export class SkyIslandScene extends Phaser.Scene {
     spark.destroy();
   }
 
-  private createKindAnswerCue(): Phaser.GameObjects.Container {
-    const c = this.add.container(700, 798).setDepth(42).setAlpha(0);
-    this.tweens.add({
-      targets: c,
-      y: 778,
-      alpha: 0.88,
-      duration: 640,
-      ease: "Sine.easeOut",
-      onComplete: () => {
-        if (!c.scene) return;
-        addIdleBreath(this, c, { dy: -3, durationMs: 2600 });
-      },
-    });
-    return c;
-  }
-
-  private createTetherThreadCue(): Phaser.GameObjects.Container {
-    const c = this.add.container(1220, 798).setDepth(42).setAlpha(0);
-    this.tweens.add({
-      targets: c,
-      y: 778,
-      alpha: 0.9,
-      duration: 640,
-      ease: "Sine.easeOut",
-      onComplete: () => {
-        if (!c.scene) return;
-        addIdleBreath(this, c, { dy: -4, durationMs: 2400 });
-      },
-    });
-    return c;
-  }
-
   private fadeOutForkCue(
     cue: Phaser.GameObjects.Container | null,
     opts: { riseY?: number; durationMs?: number } = {},
@@ -4672,172 +4476,27 @@ export class SkyIslandScene extends Phaser.Scene {
   private clearSkyForkCues(): void {
     this.clearForkChoiceWordAnchors();
     this.clearHeldBeaconSpark();
-    for (const cue of [this.beaconFlameCue, this.kindAnswerCue, this.tetherThreadCue, this.fork2Scholar, this.fork2Tether]) {
+    for (const cue of [this.beaconFlameCue, this.fork2Scholar, this.fork2Tether]) {
       if (!cue?.scene) continue;
       this.tweens.killTweensOf(cue);
       cue.destroy();
     }
     this.beaconFlameCue = null;
-    this.kindAnswerCue = null;
-    this.tetherThreadCue = null;
+    this.drawThread = undefined;
     this.fork2Scholar = null;
     this.fork2Tether = null;
   }
 
   private makeLanternMothWord(opts: TextWordTargetOptions): TextWordTarget {
-    const body = this.lanternMothCompanion;
-    if (!body?.scene) return this.makeWord(opts);
-
-    const onClaim = opts.onClaim;
-    const onAdvance = opts.onAdvance;
-    const onComplete = opts.onComplete;
-    let anchor: WordBodyAnchorHandle | null = null;
-    const releaseAnchor = (): void => {
-      if (!anchor) return;
-      anchor.destroy();
-      const idx = this.lanternMothWordAnchors.indexOf(anchor);
-      if (idx >= 0) this.lanternMothWordAnchors.splice(idx, 1);
-      anchor = null;
-    };
-
-    const target = this.makeWord({
-      ...opts,
-      burstColor: opts.burstColor ?? PALETTE_HEX.brass,
-      onClaim: (mods) => {
-        playClaimLine(
-          this,
-          this.wrenContainer.x,
-          this.wrenContainer.y - 112,
-          body.x,
-          body.y - 70,
-          { color: PALETTE_HEX.brass, depth: 58 },
-        );
-        this.pulseLanternMothCompanion();
-        onClaim?.(mods);
-      },
-      onAdvance: (cursor, wordLength) => {
-        playBodyTypePulse(this, body, {
-          kind: "mote",
-          color: PALETTE_HEX.brass,
-          offsetY: -70,
-          depth: 58,
-          ringRadius: 24,
-        });
-        onAdvance?.(cursor, wordLength);
-      },
-      onComplete: () => {
-        releaseAnchor();
-        playBodyImpact(this, body, {
-          kind: "mote",
-          color: PALETTE_HEX.brass,
-          offsetY: -70,
-          depth: 58,
-          ringRadius: 44,
-          count: 9,
-        });
-        onComplete();
-      },
-    });
-
-    anchor = attachWordBodyAnchor(
-      this,
-      body,
-      () => ({ x: target.getAnchorX(), y: target.getAnchorY() }),
-      {
-        color: PALETTE_HEX.brass,
-        alpha: 0.18,
-        depth: 44,
-        sourceOffsetY: -70,
-        targetOffsetY: 24,
-      },
-    );
-    this.lanternMothWordAnchors.push(anchor);
-    body.once(Phaser.GameObjects.Events.DESTROY, releaseAnchor);
-    return target;
-  }
-
-  private playWrenTypingPulse(): void {
-    playBodyTypePulse(this, this.wrenContainer, {
-      kind: "mote",
-      color: PALETTE_HEX.brass,
-      offsetY: -108,
-      depth: 58,
-      ringRadius: 22,
-    });
+    return this.makeWord({ ...opts, burstColor: null });
   }
 
   private makeScholarBossWord(opts: TextWordTargetOptions): TextWordTarget {
-    if (!this.bossContainer) return this.makeWord(opts);
-    const body = this.bossContainer;
-    const onClaim = opts.onClaim;
-    const onAdvance = opts.onAdvance;
-    const onComplete = opts.onComplete;
-    let anchor: WordBodyAnchorHandle | null = null;
-    const releaseAnchor = (): void => {
-      if (!anchor) return;
-      anchor.destroy();
-      const idx = this.bossWordAnchors.indexOf(anchor);
-      if (idx >= 0) this.bossWordAnchors.splice(idx, 1);
-      anchor = null;
-    };
-
-    const target = this.makeWord({
+    return this.makeWord({
       ...opts,
-      burstColor: opts.burstColor ?? PALETTE_HEX.brass,
-      onClaim: (mods) => {
-        playClaimLine(
-          this,
-          this.wrenContainer.x,
-          this.wrenContainer.y - 112,
-          body.x,
-          body.y,
-          { color: PALETTE_HEX.brass, depth: 58 },
-        );
-        onClaim?.(mods);
-      },
-      onAdvance: (cursor, wordLength) => {
-        playBodyTypePulse(this, body, {
-          kind: "mote",
-          color: PALETTE_HEX.brass,
-          offsetY: 0,
-          depth: 58,
-          ringRadius: 30,
-        });
-        onAdvance?.(cursor, wordLength);
-      },
-      onComplete: () => {
-        releaseAnchor();
-        playBodyImpact(this, body, {
-          kind: "mote",
-          color: PALETTE_HEX.brass,
-          offsetY: 0,
-          depth: 58,
-          ringRadius: 58,
-          count: 14,
-        });
-        onComplete();
-      },
+      burstColor: null,
+      onClaim: () => playWrenFocus(this.wrenSprite),
     });
-
-    anchor = attachWordBodyAnchor(
-      this,
-      body,
-      () => ({ x: target.getAnchorX(), y: target.getAnchorY() }),
-      {
-        color: PALETTE_HEX.brass,
-        alpha: 0.2,
-        depth: 44,
-        sourceOffsetY: 0,
-        targetOffsetY: 24,
-      },
-    );
-    this.bossWordAnchors.push(anchor);
-    return target;
-  }
-
-  private clearBossWordAnchors(): void {
-    for (const anchor of this.bossWordAnchors) anchor.destroy();
-    this.bossWordAnchors = [];
   }
 
   private clearPathWordAnchors(): void {
@@ -4860,19 +4519,11 @@ export class SkyIslandScene extends Phaser.Scene {
     this.forkChoiceWordAnchors = [];
   }
 
-  private clearLanternMothWordAnchors(): void {
-    for (const anchor of this.lanternMothWordAnchors) anchor.destroy();
-    this.lanternMothWordAnchors = [];
-  }
-
   private clearActiveTargets(): void {
-    this.clearBossWordAnchors();
     this.clearPathWordAnchors();
     this.clearEttaWordAnchors();
     this.clearEttaBookWordAnchors();
     this.clearForkChoiceWordAnchors();
-    this.clearLanternMothWordAnchors();
-    this.dismissRevisitMemoryCue(false);
     for (const t of this.activeTargets) {
       this.typingInput.unregister(t);
       t.destroy();
@@ -4989,27 +4640,9 @@ export class SkyIslandScene extends Phaser.Scene {
     // Warm blooms belong to the lanterns already painted into the fixed vista.
     // Coordinates use that painting's 1672×941 frame, so its cords and solid
     // lanterns remain untouched while their light can answer the story.
-    const lanternPositions = [
-      { x: 460, y: 267, width: 26, height: 44 },
-      { x: 528, y: 336, width: 20, height: 30 },
-      { x: 593, y: 341, width: 14, height: 25 },
-      { x: 717, y: 344, width: 14, height: 25 },
-      { x: 766, y: 337, width: 18, height: 30 },
-      { x: 817, y: 316, width: 14, height: 25 },
-      { x: 904, y: 329, width: 20, height: 34 },
-      { x: 947, y: 328, width: 14, height: 26 },
-      { x: 992, y: 335, width: 18, height: 32 },
-      { x: 1023, y: 330, width: 14, height: 25 },
-      { x: 1130, y: 321, width: 18, height: 32 },
-      { x: 1190, y: 316, width: 28, height: 44 },
-      { x: 1314, y: 309, width: 24, height: 40 },
-      { x: 1424, y: 233, width: 48, height: 78 },
-      { x: 1438, y: 331, width: 28, height: 42 },
-    ];
-
     const scaleX = this.scale.width / 1672;
     const scaleY = this.scale.height / 941;
-    lanternPositions.forEach(({ x, y, width, height }) => {
+    terraceLights.forEach(({ x, y, width, height }) => {
       const g = this.add.graphics().setDepth(-4).setAlpha(0.42);
       for (const bloom of [
         { size: 3, alpha: 0.035, color: 0xffc65a },
@@ -5114,40 +4747,17 @@ export class SkyIslandScene extends Phaser.Scene {
     });
   }
 
-  /** Draw the Scholar-Spirit boss: rotating rings of amber dots */
   private drawScholarSpirit(): Phaser.GameObjects.Container {
-    const bx = this.scale.width / 2;
-    const by = 400;
-    const c = this.add.container(bx, by);
-    c.setAlpha(0);
-    c.y = by - 24;
-    c.add(this.makeScholarSpiritSigil());
-
-    // Painted Scholar-Spirit body, scaled to the old ~160px silhouette height
-    // (head + torso). Replaces the concentric-ellipse figure, orbiting dot
-    // rings, and amber "eyes" — those reads now live in the painting.
-    const sprite = this.add.image(0, 0, "scholar-spirit");
-    sprite.setScale(SCHOLAR_SPIRIT_HEIGHT / sprite.height);
-    c.add(sprite);
-    this.bossSprite = sprite;
-
-    // Slow shimmer — the same scale oscillation as before, on the container.
+    const by = 391;
+    const quiet = reducedMotion(this);
+    const c = this.add.container(this.scale.width / 2, quiet ? by : by - 24).setAlpha(0).setDepth(46);
+    this.readRiddle = scholarReading(this, c);
     this.bossRingTween = this.tweens.add({
-      targets: c,
-      scaleX: { from: 1, to: 1.04 },
-      scaleY: { from: 1, to: 0.97 },
-      duration: 1800,
-      yoyo: true,
-      repeat: -1,
-      ease: "Sine.easeInOut",
+      targets: c, y: by - 7, delay: 900, duration: 2200, yoyo: true, repeat: -1, ease: "Sine.easeInOut",
     });
-
+    decorativeTween(this, this.bossRingTween);
     this.tweens.add({
-      targets: c,
-      alpha: 1,
-      y: by,
-      duration: 900,
-      ease: "Sine.easeOut",
+      targets: c, alpha: 1, y: by, duration: 820, ease: "Sine.easeOut",
       onComplete: () => this.playScholarStagePulse(),
     });
     addContainerWake(this, c, {
@@ -5168,36 +4778,8 @@ export class SkyIslandScene extends Phaser.Scene {
     return c;
   }
 
-  private makeScholarSpiritSigil(): Phaser.GameObjects.Container {
-    const c = this.add.container(0, 0);
-    const y = SCHOLAR_SPIRIT_HEIGHT * 0.42;
-    c.add(addLocalGroundShadow(this, 150, 22, {
-      y: y + 4,
-      alpha: 0.18,
-      color: 0x020611,
-    }));
-
-    const sigil = this.add.graphics();
-    sigil.fillStyle(0xf5c842, 0.09);
-    sigil.fillEllipse(0, y, 176, 34);
-    sigil.fillStyle(0x8ab4f5, 0.055);
-    sigil.fillEllipse(0, y - 6, 116, 22);
-    sigil.lineStyle(2, 0xf5c842, 0.22);
-    sigil.strokeEllipse(0, y, 184, 38);
-    sigil.lineStyle(1, 0xfdedb0, 0.2);
-    sigil.lineBetween(-74, y - 2, -32, y - 8);
-    sigil.lineBetween(-18, y + 7, 22, y - 6);
-    sigil.lineBetween(34, y - 4, 78, y + 4);
-    sigil.fillStyle(0xfdedb0, 0.2);
-    sigil.fillCircle(-48, y - 7, 2.6);
-    sigil.fillCircle(50, y - 3, 2.4);
-    sigil.fillCircle(0, y - 10, 2);
-    c.add(sigil);
-    return c;
-  }
-
   private playScholarStagePulse(intense = false): void {
-    if (!this.bossContainer) return;
+    if (!this.bossContainer || reducedFlashes(this)) return;
     playBodyImpact(this, this.bossContainer, {
       kind: "mote",
       color: intense ? 0x8ab4f5 : PALETTE_HEX.brass,
@@ -5209,19 +4791,13 @@ export class SkyIslandScene extends Phaser.Scene {
     });
   }
 
-  /** "The spirit's eyes shift colour" — a brief tint flash on the boss body,
-   *  the painted-sprite stand-in for the old amber-eye redraw. */
-  private flashBossEyes(): void {
-    if (!this.bossSprite) return;
-    this.bossSprite.setTint(0x8ab4f5);
-    this.time.delayedCall(600, () => this.bossSprite?.clearTint());
-  }
-
   private tweenBossBow(): void {
-    if (!this.bossContainer) return;
+    if (!this.bossContainer || reducedMotion(this)) return;
+    const body = this.bossContainer.getByName("sky-scholar");
+    if (!body) return;
     this.tweens.add({
-      targets: this.bossContainer,
-      y: (this.bossContainer.y ?? 400) + 30,
+      targets: body,
+      y: 21,
       duration: 300,
       ease: "Sine.easeOut",
       yoyo: true,
@@ -5229,23 +4805,24 @@ export class SkyIslandScene extends Phaser.Scene {
   }
 
   private spawnBossLanternBurst(): void {
+    if (reducedMotion(this) || reducedFlashes(this)) return;
     const cx = this.scale.width / 2;
     const cy = 400;
     for (let i = 0; i < 10; i++) {
-      const angle = (i / 10) * Math.PI * 2;
-      const g = this.add.graphics();
+      const g = this.add.graphics().setDepth(45);
       g.fillStyle(0xf5c842, 0.7);
       g.fillEllipse(cx, cy, 18, 26);
       g.fillStyle(0xfdedb0, 0.9);
       g.fillEllipse(cx, cy, 8, 10);
-      const targetX = cx + Math.cos(angle) * (120 + Math.random() * 80);
-      const targetY = cy + Math.sin(angle) * 70 - 100 - Math.random() * 80;
+      const lamp = terraceLights[Math.round(i * (terraceLights.length - 1) / 9)];
+      const targetX = lamp.x * this.scale.width / 1672;
+      const targetY = lamp.y * this.scale.height / 941;
       this.tweens.add({
         targets: g,
         x: targetX - cx,
         y: targetY - cy,
         alpha: 0,
-        duration: 1200 + Math.random() * 600,
+        duration: 660 + i * 38,
         ease: "Sine.easeOut",
         onComplete: () => g.destroy(),
       });

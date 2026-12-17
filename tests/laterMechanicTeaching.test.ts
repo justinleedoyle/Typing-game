@@ -916,7 +916,7 @@ await suite("Sky final answer: fading follows Backspace and difficulty resets, t
 await suite("Holdfast accepts a sentence at full speed with or without spaces between targets", () => {
   const Words = actualMethod(finale, "runFinalPhraseWords");
   const Keys = actualMethod(finale, "onKeyDown", { isPuristToggleKey: () => false, playClack() {} });
-  for (const input of ["byfriendandghost,", "by friend and ghost,", "byfriend andghost,"]) {
+  for (const input of ["byfriendandghost,", "by friend and ghost,", "byfriend andghost,", "byf< friend and ghost,", "byfr~ friend and ghost,"]) {
     const controller = new TypingInputController();
     let misses = 0, matches = 0, won = 0;
     let settled = "";
@@ -926,13 +926,15 @@ await suite("Holdfast accepts a sentence at full speed with or without spaces be
       typingInput: controller, store: { get: () => ({ satchel: [] }) },
       setNarrator: (text: string) => { settled = text; },
       band: { setObjective() {} }, finalPhraseWordPosition: () => ({ x: 0, y: 0 }),
-      makeFinalPhraseWord(opts: { word: string; onAdvance(): void; onSettled(): void }): WordTarget {
+      makeFinalPhraseWord(opts: { word: string; onProgress(n: number): void; onSettled(): void }): WordTarget {
         const word = opts.word;
         let cursor = 0;
         registered.push(word);
         return {
           remaining: () => word.slice(cursor), isComplete: () => cursor === word.length,
-          advance() { cursor++; opts.onAdvance(); }, onClaim() {}, onRelease() {}, miss() {},
+          advance() { opts.onProgress(++cursor); }, onClaim() {}, miss() {},
+          reverse() { if (!cursor) return false; opts.onProgress(--cursor); return true; },
+          onRelease() { if (cursor && cursor < word.length) opts.onProgress(cursor = 0); },
           setDimmed() {}, onComplete: opts.onSettled,
         };
       },
@@ -942,11 +944,14 @@ await suite("Holdfast accepts a sentence at full speed with or without spaces be
     const words = ["by", "friend", "and", "ghost,"];
     scene.runFinalPhraseWords(words, 0);
     // No clock tick or fade is allowed to run between these keystrokes.
-    for (const key of input) Keys.prototype.onKeyDown.call(scene, { key, preventDefault() {} });
+    for (const char of input) {
+      const key = char === "<" ? "Backspace" : char === "~" ? "Escape" : char;
+      Keys.prototype.onKeyDown.call(scene, { key, preventDefault() {} });
+    }
     assertEqual(registered, words, "one registration for each word");
     assertEqual(settled, words.join(" "), "only the completed sentence remains while the final word fades");
     assert(scene.watchingLord, "the touch keyboard retreats at the final punctuation before the seal");
-    assertEqual([misses, matches, won], [0, words.join("").length, 1], "no dropped first letters, false misses or duplicated victory");
+    assertEqual([misses, matches, won], [0, input.replace(/[ ~<]/g, "").length, 1], "no dropped first letters, false misses or duplicated victory");
     assert(!controller.hasLiveTarget(), "the final comma is still required to complete the sentence");
   }
 });
@@ -965,7 +970,10 @@ await suite("Songbird waits for four idle seconds per word and cannot sing throu
   });
   w.runFinalPhraseWords(["are", "kept."], 0);
   clock.elapsed = 3970;
-  phrase.onAdvance();
+  phrase.onProgress(1);
+  assertEqual(clock.elapsed, 0, "accepted prefix restarts the wait");
+  clock.elapsed = 3900;
+  phrase.onProgress(0);
   assertEqual([clock.elapsed, clock.delay, songs], [0, 4000, 0], "typing restarts the wait");
   clock.callback(); clock.callback();
   assertEqual([songs, endings], [1, 0], "only one hint, no early victory");

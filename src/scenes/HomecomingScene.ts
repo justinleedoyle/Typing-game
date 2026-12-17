@@ -10,7 +10,9 @@ import { installChapterMenu } from "../game/ui/pauseMenu";
 import { addIdleBreath, addLocalGroundShadow } from "../game/livingScene";
 import { applySceneActorLighting } from "../game/actorLighting";
 import { reducedMotion, rememberLocalSaveNotice } from "../game/presentation";
-import { makeWrenSprite, preloadWren } from "../game/wren";
+import { HomeStudy } from "../game/homeStudy";
+import { selectFinalPhrase } from "../game/relicAlignment";
+import { makeWrenCarryHands, makeWrenSprite, setWrenPose, preloadWren } from "../game/wren";
 import { makeSiblingDrawing } from "../game/siblingDrawing";
 import { SERIF } from "../game/palette";
 import { cornerTicks, UI_CSS, UI_HEX } from "../game/ui/uiTheme";
@@ -34,7 +36,9 @@ export class HomecomingScene extends Phaser.Scene {
   private siblingActor: Phaser.GameObjects.Container | null = null;
   private reunionActor: Phaser.GameObjects.Container | null = null;
   private returnedDrawing: Phaser.GameObjects.Graphics | null = null;
-  private deskAlmanac: Phaser.GameObjects.Graphics | null = null;
+  private study: HomeStudy | null = null;
+  private wrenImage?: Phaser.GameObjects.Image;
+  private fingers?: Phaser.GameObjects.Container;
   private drawingOnDesk = false;
   private returningDrawing = false;
   private returnStatus: Phaser.GameObjects.Text | null = null;
@@ -72,7 +76,7 @@ export class HomecomingScene extends Phaser.Scene {
     this.load.image("homecoming-magnus", magnus);
     this.load.image("homecoming-saga-embrace", sagaEmbrace);
     this.load.image("homecoming-magnus-embrace", magnusEmbrace);
-    preloadWren(this);
+    preloadWren(this, { carry: this.store.get().wrenGender === "boy", profile: true });
   }
   create(): void {
     if (assetLoadBlocked(this)) return;
@@ -90,16 +94,18 @@ export class HomecomingScene extends Phaser.Scene {
       fontFamily: SERIF, fontSize: "46px", color: UI_CSS.parchment,
       stroke: "#18130e", strokeThickness: 6,
     }).setOrigin(0.5).setDepth(10);
-    this.actor("homecoming-runa", 425, 950, 365);
-    const wren = this.add.container(1000, 950).setDepth(2);
+    const { wrenGender: gender, satchel } = this.store.get();
+    this.study = new HomeStudy(this, selectFinalPhrase(satchel));
+    const runa = this.actor("homecoming-runa", 499, 950, 365);
+    const wren = this.add.container(1000, 950).setDepth(2).setData("planted", true);
     this.wrenActor = wren;
     wren.add(addLocalGroundShadow(this, 150, 24, { alpha: .3, y: 6 }));
-    const sprite = makeWrenSprite(this);
+    const sprite = makeWrenSprite(this, gender === "boy" ? "carry" : gender ? "listen" : "front");
+    this.wrenImage = sprite;
     sprite.setScale(320 / sprite.height);
     wren.add(sprite);
     addIdleBreath(this, wren, { dy: -2, durationMs: 2600 });
     this.showCarriedDrawing();
-    const gender = this.store.get().wrenGender;
     if (gender) this.siblingActor = this.actor(gender === "boy" ? "homecoming-saga" : "homecoming-magnus", 1430, 950, gender === "boy" ? 270 : 350);
     this.narration = new NarrationManager(this, { store: this.store, framed: true, y: 260, depth: 20 });
     this.reading = new ChapterReading(this, 1005);
@@ -114,18 +120,21 @@ export class HomecomingScene extends Phaser.Scene {
       this.returnStatus?.setVisible(!enabled && !!this.returnStatus.text);
     };
     this.events.on("almanac-screen-keys", moveCredits);
-    const lines = homecomingLines(gender);
+    const lines = homecomingLines(gender, satchel);
+    const generation = this.returnGeneration;
+    const current = () => !this.leaving && generation === this.returnGeneration;
     const show = (index: number): void => {
-      if (this.leaving) return;
+      if (!current()) return;
       if (index === lines.length) { title.setText("The Portalwright's Almanac"); this.showCredits(); return; }
-      if (index === 2) this.closeDeskAlmanac();
+      if (index === 1 && !gender) this.study?.reunite();
+      if (index === 2) this.study?.close(runa);
       const line = lines[index];
       const finishReading = (): void => {
-        if (this.leaving) return;
+        if (!current()) return;
         this.reading.show(() => show(index + 1), () => this.narration.replay());
       };
       const present = (): void => {
-        if (this.leaving) return;
+        if (!current()) return;
         this.narration.sayRaw(line.text, { speakerName: line.speaker });
         finishReading();
       };
@@ -160,17 +169,10 @@ export class HomecomingScene extends Phaser.Scene {
   }
   private showCarriedDrawing(): void {
     if (this.store.get().wrenGender !== "boy" || !this.wrenActor || this.returnedDrawing) return;
-    const book = this.add.graphics().setPosition(708, 655).setDepth(0.5);
-    // A small open cover rests on the painted desktop, beside the return spot.
-    book.fillStyle(0x3c2d29, .95).fillRoundedRect(-41, -21, 82, 43, 3);
-    book.fillStyle(0xd8c7a5, .94).fillRoundedRect(-37, -18, 74, 35, 2);
-    book.lineStyle(2, 0x9c7847, .8).lineBetween(0, -17, 0, 17);
-    book.lineStyle(1, 0x80694b, .4);
-    for (const x of [-30, 8]) for (const y of [-8, -1, 6]) book.lineBetween(x, y, x + 22, y);
-    book.setScale(1, .58).setAngle(-7);
-    this.deskAlmanac = book;
-    const drawing = makeSiblingDrawing(this).setPosition(20, -112);
-    this.wrenActor.add(drawing);
+    const sprite = this.wrenImage!;
+    const drawing = makeSiblingDrawing(this).setPosition(0, -171).setScale(1.32, 1.28).setAngle(-2);
+    this.fingers = makeWrenCarryHands(this, sprite).setScale(sprite.scaleX, sprite.scaleY);
+    this.wrenActor.add([drawing, this.fingers]);
     this.returnedDrawing = drawing;
   }
   private returnDrawingToDesk(onReady: () => void): void {
@@ -180,10 +182,11 @@ export class HomecomingScene extends Phaser.Scene {
     if (!drawing?.scene || !wren?.scene || this.drawingOnDesk) { onReady(); return; }
     if (this.returningDrawing) return;
     this.returningDrawing = true;
-    const current = (): boolean => !this.leaving && !!drawing.scene && this.returnedDrawing === drawing;
+    const generation = this.returnGeneration;
+    const current = (): boolean => !this.leaving && generation === this.returnGeneration && !!drawing.scene && this.returnedDrawing === drawing;
     const settle = (): void => {
       if (!current()) return;
-      drawing.setPosition(786, 664).setScale(1.3, .7).setAngle(-7).setDepth(3);
+      drawing.setPosition(800, 651).setScale(1.3, .7).setAngle(-7).setDepth(3);
       this.drawingOnDesk = true;
       this.returningDrawing = false;
       onReady();
@@ -191,37 +194,47 @@ export class HomecomingScene extends Phaser.Scene {
     const place = (): void => {
       if (!current()) return;
       const at = drawing.getWorldTransformMatrix().transformPoint(0, 0);
+      this.fingers?.destroy(); this.fingers = undefined;
       wren.remove(drawing);
       drawing.setPosition(at.x, at.y).setDepth(3);
       if (reducedMotion(this)) { settle(); return; }
-      this.tweens.add({ targets: drawing, x: 786, y: 664, scaleX: 1.3, scaleY: .7, angle: -7,
-        duration: 650, ease: "Sine.easeInOut", onComplete: settle });
+      // Keep Wren's elbow beneath the paper until the last reach to the desk.
+      const from = wren.x;
+      this.tweens.add({ targets: drawing, x: 800, y: 651, scaleX: 1.3, scaleY: .7, angle: -7,
+        duration: 480, ease: "Sine.easeInOut",
+        onUpdate: t => {
+          if (!current()) return;
+          wren.x = from - 26 * Math.sin(Math.PI * t.progress);
+          wren.angle = -6 - 5 * Math.sin(Math.PI * t.progress);
+        }, onComplete: settle });
     };
     if (reducedMotion(this)) { place(); return; }
-    this.tweens.add({ targets: drawing, scaleX: 1.5, scaleY: 1.3,
-      duration: 300, ease: "Sine.easeInOut", onComplete: place });
+    const from = wren.x;
+    this.tweens.add({ targets: drawing, scaleX: 1.65, scaleY: 1.52,
+      duration: 390, ease: "Sine.easeInOut",
+      onUpdate: t => {
+        if (!current()) return;
+        const k = Math.sin(t.progress * Math.PI / 2);
+        wren.x = from - 110 * k;
+        wren.angle = -6 * k;
+      }, onComplete: place });
   }
   private clearDrawingReturn(): void {
     if (this.returnedDrawing?.scene) {
       this.tweens?.killTweensOf(this.returnedDrawing);
       this.returnedDrawing.destroy();
     }
-    if (this.deskAlmanac?.scene) this.deskAlmanac.destroy();
+    if (this.fingers?.scene) this.fingers.destroy();
+    this.fingers = undefined;
+    this.wrenImage = undefined;
+    this.study?.destroy();
+    this.study = null;
     this.returnedDrawing = null;
-    this.deskAlmanac = null;
     this.drawingOnDesk = false;
     this.returningDrawing = false;
   }
-  private closeDeskAlmanac(): void {
-    const book = this.deskAlmanac;
-    if (!book?.scene) return;
-    book.clear().fillStyle(0x3c2d29, .95).fillRoundedRect(-41, -21, 82, 43, 3);
-    book.lineStyle(2, 0xb18b4c, .85).strokeRoundedRect(-37, -17, 74, 35, 2);
-    book.lineStyle(1, 0xb18b4c, .6).strokeCircle(0, 0, 8);
-    book.lineBetween(-11, 0, 11, 0).lineBetween(0, -11, 0, 11);
-  }
   private actor(texture: string, x: number, y: number, height: number): Phaser.GameObjects.Container {
-    const actor = this.add.container(x, y).setDepth(1);
+    const actor = this.add.container(x, y).setDepth(1).setData("planted", true);
     actor.add(addLocalGroundShadow(this, 180, 26, { y: 7, alpha: .3 }));
     const image = this.add.image(0, 0, texture).setOrigin(.5, 1);
     image.setScale(height / image.height);
@@ -237,7 +250,8 @@ export class HomecomingScene extends Phaser.Scene {
       onReady();
       return;
     }
-    const pair = this.add.container(1210, 950).setDepth(2).setVisible(false);
+    const generation = this.returnGeneration;
+    const pair = this.add.container(1210, 950).setDepth(2).setVisible(false).setData("planted", true);
     pair.add(addLocalGroundShadow(this, 235, 26, { y: 7, alpha: 0.3 }));
     const image = this.add.image(0, 0,
       gender === "boy" ? "homecoming-saga-embrace" : "homecoming-magnus-embrace").setOrigin(0.5, 1);
@@ -250,10 +264,11 @@ export class HomecomingScene extends Phaser.Scene {
     this.tweens.killTweensOf(wren);
     this.tweens.killTweensOf(sibling);
     const settle = (): void => {
-      if (this.leaving || !pair.scene || this.reunionActor !== pair) return;
+      if (this.leaving || generation !== this.returnGeneration || !pair.scene || this.reunionActor !== pair) return;
       wren.setVisible(false);
       sibling.setVisible(false);
       pair.setVisible(true);
+      this.study?.reunite();
       addIdleBreath(this, pair, { dy: -2, durationMs: 2700 });
       onReady();
     };
@@ -261,8 +276,13 @@ export class HomecomingScene extends Phaser.Scene {
       settle();
       return;
     }
-    this.tweens.add({ targets: wren, x: 1165, duration: 420, ease: "Sine.easeInOut" });
-    this.tweens.add({ targets: sibling, x: 1255, duration: 420, ease: "Sine.easeInOut", onComplete: settle });
+    const sprite = this.wrenImage!;
+    setWrenPose(sprite, "walk");
+    sprite.setScale(320 / sprite.height);
+    const duration = gender === "boy" ? 640 : 450;
+    this.tweens.add({ targets: wren, x: 1165, angle: 2, duration, ease: "Sine.easeInOut",
+      onUpdate: t => { sprite.y = -7 * Math.abs(Math.sin(3 * Math.PI * t.progress)); } });
+    this.tweens.add({ targets: sibling, x: 1255, angle: -4, duration, ease: "Sine.easeInOut", onComplete: settle });
   }
   private creditsText = "";
   private creditsPanel?: Phaser.GameObjects.Container;
@@ -294,7 +314,7 @@ export class HomecomingScene extends Phaser.Scene {
   private async returnToLibrary(): Promise<void> {
     if (this.leaving) return;
     this.leaving = true;
-    const generation = this.returnGeneration;
+    const generation = ++this.returnGeneration;
     const store = this.store;
     this.returnStatus?.setText("Keeping your victory before returning to the library…").setVisible(!this.touchReader);
     store.update((s) => {

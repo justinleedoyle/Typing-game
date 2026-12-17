@@ -17,7 +17,7 @@ function node(x = 0, y = 0): any {
     setScale(x: number, y = x) { this.scaleX = x; this.scaleY = y; return this; },
     setAngle(v: number) { this.angle = v; return this; }, setDepth(v: number) { this.depth = v; return this; },
     setVisible(v: boolean) { this.visible = v; return this; }, setAlpha(v: number) { this.alpha = v; return this; },
-    setOrigin() { return this; }, setColor() { return this; }, setStyle() { return this; }, setText(v: string) { this.text = v; return this; },
+    setData() { return this; }, setOrigin() { return this; }, setColor() { return this; }, setStyle() { return this; }, setText(v: string) { this.text = v; return this; },
     clear() { return this; }, fillStyle() { return this; }, fillRect() { return this; }, fillRoundedRect() { return this; },
     strokeCircle() { return this; }, lineStyle() { return this; }, lineBetween() { return this; }, strokeRoundedRect() { return this; },
     add(child: any) { if (Array.isArray(child)) child.forEach(c => this.add(c)); else { child.parentContainer?.remove(child); child.parentContainer = this; this.children.push(child); } return this; },
@@ -41,7 +41,7 @@ const battleSource = ts.createSourceFile("GreatBattleScene.ts", readFileSync(new
 const battleOwner = battleSource.statements.find(ts.isClassDeclaration)!;
 const battleCreate = battleOwner.members.find(member => member.name?.getText(battleSource) === "create") as ts.MethodDeclaration;
 const audioBoot = battleCreate.body!.statements.find(statement => statement.getText(battleSource).includes("this.soundscape = installSoundscape"))!;
-const methods = ["playReadout", "runNextWave", "transitionToPhase2", "startFacetPhase", "runDepthWords", "onSpellWordComplete", "startPhase1", "startPhase2", "preparePhase2RelicState", "startPhase3", "deliverFinalPhrase", "runLossEnding", "onFinalPhraseComplete", "commitFinalVictory", "runPeriodSeal", "onShutdown"];
+const methods = ["playReadout", "runNextWave", "transitionToPhase2", "startFacetPhase", "runDepthWords", "onSpellWordComplete", "startPhase1", "startPhase2", "preparePhase2RelicState", "startPhase3", "deliverFinalPhrase", "runLossEnding", "defeatEnemy", "onFinalPhraseComplete", "commitFinalVictory", "runPeriodSeal", "onShutdown"];
 const constants = battleSource.statements.filter(ts.isVariableStatement).map(statement => statement.getText(battleSource)).join("\n");
 const script = ts.transpileModule(`${constants}\nclass Battle { bootAudio() { ${audioBoot.getText(battleSource)} } ${methods.map(name => battleOwner.members.find(member => member.name?.getText(battleSource) === name)!.getText(battleSource)).join("\n")} }`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
 function battleFixture(satchel: string[] = [], clearedRealms: string[] = []) {
@@ -60,11 +60,12 @@ function battleFixture(satchel: string[] = [], clearedRealms: string[] = []) {
   Object.assign(scene, {
     store: saved.store, soundscape: undefined, runOver: false, enemies: [], candles: 3, scale: { width: 1920, height: 1080 },
     narration: { say: noop, clear: noop, currentText: () => "He is here.", speaker: () => "Runa" },
-    band: { setObjective: noop, currentTask: () => "Defend the wall." }, setNarrator: noop,
+    candleGroup: node(), candleLabel: node(),
+    band: { fadeForEnding() { scene.retired = true; }, setObjective: noop, currentTask: () => "Defend the wall." }, setNarrator: noop,
     quietLordContainer: node(960, 660), againText: node(0, 0), strikeLineGraphic: node(),
     clearActiveTargets: noop, playWallWardPulse: noop, playUntetheredWindCue: noop, showRelicNotice: noop,
     playFireflyLanternCue: noop, drawQuietLord: noop, showQuietLordDescription: noop,
-    drawWrenDefender: noop, drawAgainRemnant: noop, attendSpeaker: noop,
+    stepDefender: noop, drawAgainRemnant: noop, attendSpeaker: noop,
     add: { graphics: () => node(), text: (x: number, y: number) => node(x, y) },
     tweens: { add: noop }, cameras: { main: { shake: noop, fadeOut: noop, once: noop } },
     time: { delayedCall(delay: number, next: () => void) { timers.push({ delay, next }); }, removeAllEvents() { timers.length = 0; } },
@@ -125,6 +126,8 @@ await suite("Finale audio: final-phrase variants preserve original text and no-c
     assertEqual(f.moods.at(-1), COMPANION_IDS.some(id => satchel.includes(id)) ? "finale-phrase" : "finale-silence", "only an actual companion retains the quiet final-phrase score; ordinary relics cannot invent one");
     assertEqual(f.timers.map(t => t.delay), [800], "the remnant still settles for the original interval before typing");
     f.tick(800);
+    assertEqual([f.scene.candleLabel.alpha, f.scene.candleGroup.alpha, f.scene.playReadout().status], [0, 0, undefined],
+      "the last sentence is safe, so the candle meter retires on both displays");
     assertEqual(f.phraseWords, [selectFinalPhrase(satchel).split(" ")], "each actual phrase remains selected by its existing composition rules, including empty/default/force/kindness/pairing variants");
     assertEqual(JSON.stringify(f.store.get()), before, "a musical phase cannot seal victory before the words are completed");
   }
@@ -133,15 +136,37 @@ await suite("Finale audio: final-phrase variants preserve original text and no-c
 await suite("Finale audio: loss drops the score, cancels the old flow and preserves all earned journey state", () => {
   const f = battleFixture(["lantern-moth"], ["sky-island"]), before = JSON.stringify(f.store.get());
   f.scene.bootAudio(); f.timers.push({ delay: 1, next: () => { throw new Error("A lost run cannot continue an old wave"); } });
-  let task = "";
+  let task = "", caption = "They pour over the wall.";
+  f.scene.narration.currentText = () => caption;
+  f.scene.narration.clear = () => { caption = ""; };
+  f.scene.narration.say = (id: string) => { caption = id; };
   f.scene.band.setObjective = (line: string) => { task = line; };
   f.scene.band.currentTask = () => task;
+  let stops = 0, anchors = 0, moves = 0;
+  const enemies = [false, true].map(done => ({
+    defeated: false, arrivalTimer: {}, target: { isComplete: () => done }, wordAnchor: { destroy() { anchors++; } },
+    advanceTween: { stop() { stops++; } },
+  }));
+  f.scene.enemies = enemies;
+  f.scene.stopFinaleEnemyMotion = () => { moves++; };
   f.scene.runLossEnding();
+  for (const e of enemies) {
+    f.scene.defeatEnemy(e);
+    assert(!e.target && !e.arrivalTimer && !e.wordAnchor && !e.advanceTween && !e.defeated, "late word fades cannot follow, chime or defeat another figure during retreat");
+  }
+  assertEqual([stops, anchors, moves], [2, 2, 2], "approach, lettering and body stop together on the last candle");
   const loss = f.scene.playReadout();
   assertEqual([touchLayout(loss, false, false), loss.automatic, loss.task.includes("try again")], ["story", true, true],
     "the retreat keeps the next step visible without offering inactive keys");
   assertEqual(f.moods.at(-1), "finale-loss", "the original loss replaces combat music with low open air");
   assertEqual(f.timers.map(t => t.delay), [700, 2600, 7000], "loss keeps only its existing fragment, closing line and return timers");
+  assertEqual(loss.caption, "", "the last attack cannot keep talking over the retreat");
+  f.tick(700);
+  const fragment = f.scene.playReadout();
+  assertEqual([fragment.speaker, fragment.caption, fragment.task], ["The Quiet Lord", "Again.", loss.task],
+    "the phone mirrors the same word as the wall and keeps the retry instruction");
+  f.tick(2600);
+  assertEqual(f.scene.playReadout().caption, "finale_loss_we_begin_again", "Runa has the last word on a loss");
   assertEqual(JSON.stringify(f.store.get()), before, "a loss cannot mark the finale cleared or change any realm/satchel history");
   const count = f.events.length; f.scene.runLossEnding();
   assertEqual(f.events.length, count, "repeated loss handling cannot recreate a score or a second ending");
@@ -168,6 +193,7 @@ await suite("Finale: the last counter gives way to a readable seal on the origin
   assertEqual([caption, task], ["The Quiet Lord fades, leaving one word behind.", ""], "the remnant is a story beat before the final phrase");
   f.scene.startPhase3(); f.tick(800);
   f.scene.onFinalPhraseComplete();
+  assert(f.scene.retired, "the controls give the word and lit city the whole painting");
   assertEqual([caption, task], ["", ""], "the final typing prompt clears before the mark");
   assertEqual(f.scene.playReadout(), { presentation: "story", speaker: "The Quiet Lord", caption: "Again", large: true, automatic: true },
     "the phone shows the same unpunctuated word without asking the player to type it");
@@ -197,6 +223,7 @@ function homeFixture(gender: "boy" | "girl" | null) {
   const bindings = { ...artwork, beginAssetLoad: noop, assetLoadBlocked: () => false, preloadWren: noop, installChapterMenu: () => ({ handleKey: () => false, destroy: noop }),
     installSoundscape: (_scene: unknown, mood: string) => { audio.handle.setMood(mood); return audio.handle; },
     addIdleBreath: noop, addLocalGroundShadow: () => node(), applySceneActorLighting: noop, makeWrenSprite: () => node(), makeSiblingDrawing: () => node(),
+    HomeStudy: class { close() {} reunite() {} destroy() {} }, selectFinalPhrase, makeWrenCarryHands: node,
     homecomingLines, reducedMotion: () => true, rememberLocalSaveNotice: noop, CloudSaveError, SERIF: "serif", UI_CSS: {}, UI_HEX: {}, cornerTicks: () => node(),
     NarrationManager: class { sayRaw(text: string) { captions.push(text); } clear() {} replay() {} },
     ChapterReading: class { next: (() => void) | null = null; show(next: () => void) { this.next = next; } destroy() { this.next = null; } handleKey() {} },

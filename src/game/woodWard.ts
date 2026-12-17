@@ -13,7 +13,8 @@ const cold = 0xbce7ed,
 function mark(g: Ink, symbol: string) {
   const ink = 0x4e3925;
   if (symbol === "!") g.lineStyle(4, ink, 1).lineBetween(0, -15, 0, -4);
-  if (symbol === ",")
+  if (symbol === ";" || symbol === ":") g.fillStyle(ink, 1).fillCircle(0, -7, 2.7);
+  if (symbol === "," || symbol === ";")
     trace(
       g,
       [
@@ -48,7 +49,7 @@ function mark(g: Ink, symbol: string) {
 }
 
 export function wardProgress(word: string, cursor: number) {
-  const mid = word.search(/[.,?!]/);
+  const mid = word.search(/[.,?!:;]/);
   const placed = mid >= 0 && cursor > mid;
   return {
     opening: part(cursor / Math.max(1, mid >= 0 ? mid : word.length)),
@@ -65,20 +66,23 @@ export function paintWoodWard(
   body: Phaser.GameObjects.Container,
   sprite: Phaser.GameObjects.Image,
   word: string,
-  direction: WoodDirection,
+  direction: WoodDirection | "echo",
 ) {
   const g = scene.add.graphics().setName("ward-" + direction);
   body.add(g);
-  const symbol = WOOD_DIRECTION_PUNCTUATION[direction];
+  // In Holdfast the mark is visible in the word. No compass or hidden
+  // direction applies, and some echoes end with a colon or semicolon.
+  const symbol = direction === "echo" ? word.slice(-1) : WOOD_DIRECTION_PUNCTUATION[direction];
   const dx = direction === "east" ? 1 : direction === "west" ? -1 : 0;
   const dy = direction === "south" ? 1 : direction === "north" ? -1 : 0;
+  const baseAlpha = sprite.alpha;
   const update = (cursor: number) => {
     if (!body.scene || !sprite.scene || !g.scene) return;
     const { opening, placed, release } = wardProgress(word, cursor);
     const still = reducedMotion(scene);
     const reach = still ? 0 : release;
     g.clear().setAlpha(reducedFlashes(scene) ? 0.67 : 1);
-    sprite.setAlpha(1 - 0.64 * release);
+    sprite.setAlpha(baseAlpha * (1 - 0.64 * release));
     const color = placed ? warm : cold;
     wash(g, 0, -6, 140, 174, color, 0.18 + 0.48 * opening);
     if (!cursor) return;

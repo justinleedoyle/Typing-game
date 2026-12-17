@@ -281,6 +281,7 @@ await suite("realm word rendering: NPC answers and choices clear actors without 
     });
     const s = new Scene();
     s.playWrenTypingPulse = () => {};
+    s.castWord = () => {};
     let completed = 0;
     const opts = { word: "answer", x: 620, y: 560, onComplete: () => { completed += 1; } };
     const target = s.makeWord(opts);

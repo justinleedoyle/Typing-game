@@ -95,10 +95,12 @@ await suite("completion deadline: finale wall contact honors completed words and
     let lostCandles = 0;
     const word = target(complete);
     const enemy = { defeated: false, target: word, graphic: body(), body: { x: 0, y: 0 },
-      realmId: "winter-mountain" };
+      realmId: "winter-mountain", lane: 1 };
+    const lights: unknown[] = [];
     const battle = new Finale();
     Object.assign(battle, {
       runOver: false, activeTargets: [word], tweens: scene().tweens,
+      holdfast: { wall: (...a: unknown[]) => lights.push(a) },
       typingInput: { unregister() {} }, stopFinaleEnemyMotion() {},
       loseCandle: () => { lostCandles += 1; },
     });
@@ -107,6 +109,7 @@ await suite("completion deadline: finale wall contact honors completed words and
     battle.defeatEnemy(enemy); // the completed target's320ms delayed callback
     assertEqual(lostCandles, complete ? 0 : 1, "only unfinished contact costs one candle");
     assertEqual(chimes, complete ? 1 : 0, "only actual typing awards one defeat cue");
+    assertEqual(lights, complete ? [] : [["winter-mountain", 1, 0]], "a lost prefix goes dark without touching finished words");
     assertEqual(word.destroyed, complete ? 0 : 1, "completed word owns its existing exit animation");
     assertEqual(battle.activeTargets.length, 0, "resolved target leaves the gameplay list");
   }
@@ -115,11 +118,11 @@ await suite("completion deadline: finale wall contact honors completed words and
 await suite("finale moth: a delayed round bonus cannot overwrite a later round or completed words", () => {
   const Finale = methods("../src/scenes/GreatBattleScene.ts", [
     "startPhase2bMainRounds", "applyLanternMothHitWindow",
-  ], { BATTLE_WORD_BANK: [], pickAdaptiveWords: () => ["one", "two", "three"] });
+  ], { BATTLE_WORD_BANK: [], pickAdaptiveWords: () => ["one", "two", "three"], companionLight: () => () => {} });
   for (const state of ["live", "cleared", "next-round", "typed-waiting-animation", "loss"] as const) {
     const objectives: string[] = [];
     const timers: Array<() => void> = [];
-    let bonuses = 0;
+    let bonuses = 0, closed = 0, unregistered = 0, untethered = 0;
     const battle = new Finale();
     const graphics = { setDepth() { return this; }, setAlpha() { return this; },
       fillStyle() { return this; }, fillRect() { return this; } };
@@ -128,7 +131,10 @@ await suite("finale moth: a delayed round bonus cannot overwrite a later round o
       store: { get: () => ({ satchel: ["lantern-moth"], keyStats: {} }) },
       band: { setObjective: (text: string) => objectives.push(text) },
       lordDuelWordPosition: () => ({ x: 0, y: 0 }),
-      makeLordWord: () => ({ complete: false, isComplete() { return this.complete; } }),
+      makeLordWord: (opts: any) => ({ ...opts, complete: false, isComplete() { return this.complete; } }),
+      dismissFinaleCompanionAction() { closed++; },
+      clearTargetAnchor() { untethered++; },
+      typingInput: { unregister() { unregistered++; } },
       registerActiveTarget: (word: unknown) => battle.activeTargets.push(word),
       time: { delayedCall: (_ms: number, callback: () => void) => timers.push(callback) },
       tweens: scene().tweens, add: { graphics: () => graphics },
@@ -148,6 +154,16 @@ await suite("finale moth: a delayed round bonus cannot overwrite a later round o
     assertEqual(bonuses, state === "live" ? 1 : 0, `${state}: only its own live round receives the bonus`);
     assertEqual(objectives.length - objectiveCount, state === "live" ? 1 : 0,
       `${state}: stale timer cannot replace the current objective`);
+    if (state === "live") {
+      const [a, b, c, extra] = battle.activeTargets;
+      assertEqual(timers, [], "no departure timer can remove the moth while its word remains");
+      a.complete = b.complete = true; b.onSettled();
+      assertEqual(closed, 0, "the moth stays with her word while a required answer is live");
+      c.complete = true; c.onSettled();
+      assertEqual([extra.destroyed, closed, unregistered, untethered, battle.activeTargets.length],
+        [1, 1, 1, 1, 3], "the last required key retires the bonus and its anchor before the 320ms delay");
+      assertEqual(objectives.at(-1), "", "the retired bonus cannot remain the instruction");
+    }
   }
 });
 
@@ -164,11 +180,13 @@ await suite("completion deadline: finale facets honor the final matched letter b
     let completed = false;
     let objective = "";
     let resolvedAt = -1;
+    const lights: unknown[] = [];
     let completion!: () => void;
     const timers: Array<{ at: number; removed: boolean; run: () => void }> = [];
     const battle = new Finale();
     Object.assign(battle, {
       runOver: false, facetSigil: null,
+      holdfast: { answer: (...a: unknown[]) => lights.push(a) },
       setNarrator() {}, band: { setObjective(text: string) { objective = text; } }, narration: { say() {} },
       facetDefenseWordPosition: () => ({ x: 0, y: 0 }),
       clearTargetAnchor() {}, clearActiveTargets() {}, clearFacetSigil() {},
@@ -186,7 +204,7 @@ await suite("completion deadline: finale facets honor the final matched letter b
         return { isComplete: () => completed };
       },
     });
-    battle.runFacetChallenge({ name: "the Cold", defenseWord: "endure" }, () => { advances += 1; });
+    battle.runFacetChallenge({ id: "cold", name: "the Cold", defenseWord: "endure" }, () => { advances += 1; });
     assertEqual(objective, "Type endure before the facet lands.", "the live timed defense retains its original instruction");
     if (finishAt !== null) {
       now = finishAt;
@@ -200,7 +218,7 @@ await suite("completion deadline: finale facets honor the final matched letter b
       if (!timer.removed) {
         if (resolvedAt >= 0 && now === resolvedAt + 1200) {
           assertEqual(advances, 0, "the original response interval cannot advance the next facet early");
-          assertEqual(objective, finishAt === null ? "The facet lands. A candle goes out." : "the Cold is answered. Hold steady.",
+          assertEqual(objective, finishAt === null ? "The facet lands. A candle goes out." : "You turned aside the Cold.",
             "the response interval acknowledges the outcome instead of asking for a vanished defense target");
         }
         timer.run();
@@ -212,7 +230,8 @@ await suite("completion deadline: finale facets honor the final matched letter b
     assertEqual(held, finishAt === null ? 0 : 1,
       `${finishAt}: a logically completed answer receives its held cue once`);
     assertEqual(advances, 1, `${finishAt}: the facet advances exactly once`);
-    assertEqual(objective, finishAt === null ? "The facet lands. A candle goes out." : "the Cold is answered. Hold steady.",
+    assertEqual(lights, finishAt === null ? [["cold", 0]] : [], "only an unfinished facet loses its light at the deadline");
+    assertEqual(objective, finishAt === null ? "The facet lands. A candle goes out." : "You turned aside the Cold.",
       `${finishAt}: a stale completion callback cannot replace the resolved objective`);
   }
 });
@@ -240,7 +259,7 @@ await suite("finale duel: the second word round clears the resolved whirlwind in
 
 await suite("finale duel: facet narration cannot survive the Bell's Tongue and Tether opening", () => {
   const Finale = methods("../src/scenes/GreatBattleScene.ts", ["startPhase2a", "startPhase2b"], {
-    reducedFlashes: () => true, playChime() {},
+    windCord: () => ({ respond() {}, release() {} }), playChime() {},
   });
   let caption: string | null = "You already know this grief by name.";
   const events: string[] = [];
@@ -249,7 +268,7 @@ await suite("finale duel: facet narration cannot survive the Bell's Tongue and T
   const battle = new Finale();
   Object.assign(battle, {
     bellsTongueSuperHitAvailable: true, tetherCordBindUsed: false,
-    quietLordContainer: { alpha: 1 },
+    quietLordContainer: { alpha: 1, scaleX: 1, scaleY: 1 },
     store: { get: () => ({ satchel: ["bells-tongue", "tether-cord"] }) },
     narration: {
       clear() { caption = null; events.push("clear-caption"); },

@@ -47,13 +47,14 @@ export function lightLectern(scene: Phaser.Scene, cue: Phaser.GameObjects.Contai
 export function quietGhost(scene: Phaser.Scene, body: Phaser.GameObjects.Container, ghost: Sprite) {
   const g = scene.add.graphics().setName("choir-current");
   body.add(g);
+  const originalAlpha = ghost.alpha;
   return (cursor: number, length: number) => {
     if (!body.active) return;
     const f = cursor / length;
     const light = reducedFlashes(scene) ? .54 : 1;
     // The shroud thins from its trailing edge upward. The face and the
     // existing movement, danger, entrance and split timers remain intact.
-    ghost.setAlpha(1 - f * .42);
+    ghost.setAlpha(originalAlpha * (1 - f * .42));
     g.clear().setAlpha(light);
     if (!cursor) return;
     const y = 63 - f * 103;

@@ -14,7 +14,7 @@ import { playPeriodSnapSting } from "../audio/quietLordSting";
 import { getRunaLine } from "../audio/runaLines";
 import { NarrationManager } from "../game/narrationManager";
 import { ConsoleBand } from "../game/ui/consoleBand";
-import { preloadSatchelIcons } from "../game/ui/satchelIcons";
+import { preloadSatchelIcons, satchelIconFor } from "../game/ui/satchelIcons";
 import { UI_HEX } from "../game/ui/uiTheme";
 import { flashDamageVignette } from "../game/vfx";
 import { flashQuietLordFragment } from "../game/quietLordIntrusion";
@@ -22,6 +22,11 @@ import { PALETTE_HEX, SERIF } from "../game/palette";
 import { candleAfterHit, candleAfterCleanWave } from "../game/winterMechanics";
 import { COMPANION_IDS, selectFinalPhrase } from "../game/relicAlignment";
 import { getActiveRelicEffects } from "../game/relicEffects";
+import { castFacet, companionLight, facetInk, LordStitches, unwind, windCord } from "../game/quietLordResponse";
+import { RELICS } from "../game/relics";
+import { HoldfastLights } from "../game/holdfastLights";
+import { echoResponse } from "../game/finaleEchoes";
+import { trace, wash } from "../game/paintingLight";
 import { shortenFinaleWords } from "../game/finaleWords";
 import { SceneRunGuard } from "../game/sceneRunGuard";
 import {
@@ -45,7 +50,6 @@ import {
 import { TextWordTarget, type TextWordTargetOptions } from "../game/wordTarget";
 import {
   addAmbientDrift,
-  addBackdropDrift,
   addContainerWake,
   addIdleBreath,
   addLocalGroundShadow,
@@ -53,7 +57,6 @@ import {
   addLivingLight,
   dismissCompanionCameo,
   playBodyImpact,
-  playBodyTypePulse,
   playActorAttention,
   playClaimLine,
   playSceneEventPulse,
@@ -62,11 +65,13 @@ import {
   stageCompanionCameo,
   type AmbientKind,
   type ContainerWakeOptions,
+  type CompanionCameoOptions,
   type WordBodyAnchorHandle,
 } from "../game/livingScene";
 import {
   makeWrenSprite,
   playWrenHurt,
+  setWrenPose,
   preloadWren,
 } from "../game/wren";
 import type { DevFinalePhase } from "../game/devUnlock";
@@ -107,10 +112,12 @@ const QUIET_LORD_EYE_Y = QUIET_LORD_FOOT_Y - 370;
 const QUIET_LORD_CLAIM_Y = QUIET_LORD_FOOT_Y - 70;
 const QUIET_LORD_HIT_Y = QUIET_LORD_FOOT_Y - 52;
 const FINAL_AGAIN_FONT_SIZE = 64;
+const DEFENDER_HEIGHT = 204;
 
 const BATTLE_WORD_BANK = [
-  "hold", "stand", "speak", "word", "voice", "again",
-  "name", "ring", "light", "true", "still", "turn",
+  // Reserve Again for his name, and hold and light for their own cues.
+  "ward", "stand", "speak", "word", "voice", "wake",
+  "name", "ring", "dawn", "true", "still", "turn",
   "last", "kept", "long", "clear", "break", "found",
 ] as const;
 
@@ -192,7 +199,6 @@ interface LordWordFxOptions {
   color?: number;
   claimColor?: number;
   ringRadius?: number;
-  pulseOffsetX?: number;
   impactOffsetX?: number;
 }
 
@@ -444,25 +450,6 @@ function finaleClaimColorForRealm(realmId: string): number {
   }
 }
 
-function finaleTypedPulseForRealm(realmId: string): {
-  kind: "bubble" | "ember" | "mist" | "mote" | "snow";
-  color: number;
-  ringRadius: number;
-} {
-  switch (realmId) {
-    case "winter-mountain":
-      return { kind: "snow", color: PALETTE_HEX.frost, ringRadius: 24 };
-    case "sunken-bell":
-      return { kind: "bubble", color: 0x4ab8d6, ringRadius: 22 };
-    case "clockwork-forge":
-      return { kind: "ember", color: PALETTE_HEX.ember, ringRadius: 24 };
-    case "sky-island":
-      return { kind: "mote", color: 0xf5c842, ringRadius: 22 };
-    default:
-      return { kind: "mist", color: 0xd8e2cf, ringRadius: 24 };
-  }
-}
-
 function finaleEnemyWordOffsetForRealm(realmId: string): number {
   if (realmId === "sunken-bell") return -100;
   if (realmId === "sky-island") return -98;
@@ -475,6 +462,8 @@ function finaleEnemyWordOffsetForRealm(realmId: string): number {
 interface Enemy {
   graphic: Phaser.GameObjects.Container;
   body: Phaser.GameObjects.Container;
+  respond: (cursor: number, length: number) => void;
+  lane: number;
   target: TextWordTarget | null;
   wordAnchor: WordBodyAnchorHandle | null;
   advanceTween: Phaser.Tweens.Tween | null;
@@ -488,9 +477,7 @@ interface Enemy {
 }
 
 interface FinalPhraseWordTrace {
-  prop: Phaser.GameObjects.Container;
-  claim(): void;
-  advance(): void;
+  write(f: number): void;
   dissolve(): void;
 }
 
@@ -509,6 +496,7 @@ export class GreatBattleScene extends Phaser.Scene {
   private targetAnchors = new Map<TextWordTarget, WordBodyAnchorHandle>();
 
   // HUD
+  private candleLabel!: Phaser.GameObjects.Text;
   private candleGroup!: Phaser.GameObjects.Container;
   private wallWard?: Phaser.GameObjects.Container;
   private wallWardFlames: Phaser.GameObjects.Graphics[] = [];
@@ -570,9 +558,10 @@ export class GreatBattleScene extends Phaser.Scene {
   private whirlwindCanceled = false;
   private whirlwindCancelAnnounced = false;
 
-  // Phase 3
-  private screenBrightnessOverlay!: Phaser.GameObjects.Graphics;
-  private brightnessAlpha = 0;
+  private holdfast?: HoldfastLights;
+  private stitches?: LordStitches;
+  private staff?: Phaser.GameObjects.Graphics;
+  private casting?: TextWordTargetOptions;
 
   // Phase 3 — companion finale
   private brassSongbirdStallTimer: Phaser.Time.TimerEvent | null = null;
@@ -583,16 +572,20 @@ export class GreatBattleScene extends Phaser.Scene {
 
   playReadout(): PlayReadout {
     // Echo the painted seal at reading size. It is never another typing target.
-    if (this.closingWord) return { presentation: "story", speaker: "The Quiet Lord", caption: this.closingWord, large: true, automatic: true };
+    if (!this.runOver && this.closingWord) return { presentation: "story", speaker: "The Quiet Lord", caption: this.closingWord, large: true, automatic: true };
     const display = chapterReadout(this.typingInput, this.narration, undefined, this.band);
     if (this.runOver) {
-      // The objective explains how to try again. It stays for the return.
+      // Keep the return instructions visible while the Lord's word is on the wall.
+      if (this.closingWord) {
+        display.caption = this.closingWord;
+        display.speaker = "The Quiet Lord";
+      }
       display.automatic = true;
       display.presentation = "story";
     } else if (this.watchingLord) {
       display.presentation = "story";
       display.task = "";
-    } else if (this.candleGroup && display.presentation !== "story") {
+    } else if (this.candleGroup && this.candleGroup.alpha !== 0 && display.presentation !== "story") {
       display.status = this.candles === 1 ? "1 candle" : `${this.candles} candles`;
     }
     display.large = this.store.get().textScale === "large";
@@ -631,7 +624,10 @@ export class GreatBattleScene extends Phaser.Scene {
     this.closingWord = null;
     this.waveCandleLost = false;
     this.phase2Round1Words = [];
-    this.brightnessAlpha = 0;
+    this.holdfast = undefined;
+    this.stitches = undefined;
+    this.staff = undefined;
+    this.casting = undefined;
 
     // Ally modifier state
     this.shrineTokenForgivenThisWave = false;
@@ -673,7 +669,7 @@ export class GreatBattleScene extends Phaser.Scene {
     this.load.image("finale-companion-wisp-cat", wispCatSprite);
     preloadSatchelIcons(this, this.store.get().satchel ?? []);
     preloadQuietLord(this);
-    preloadWren(this);
+    preloadWren(this, { profile: true });
   }
 
   create(): void {
@@ -687,12 +683,12 @@ export class GreatBattleScene extends Phaser.Scene {
     });
     this.cameras.main.fadeIn(700, 11, 10, 15);
 
-    const backdrop = this.add
+    this.add
       .image(0, 0, "great-battle-backdrop")
       .setOrigin(0)
       .setDisplaySize(this.scale.width, this.scale.height)
       .setDepth(-100);
-    addBackdropDrift(this, backdrop, { durationMs: 21000, driftX: -5, driftY: -3 });
+    this.holdfast = new HoldfastLights(this);
     addAmbientDrift(this, {
       kind: "ash",
       count: 48,
@@ -790,13 +786,13 @@ export class GreatBattleScene extends Phaser.Scene {
       fontSize: "15px",
       color: "#a59b89",
     };
-    const candleLabel = this.add
+    this.candleLabel = this.add
       .text(candleX, meterY - 40, "candles", finaleHudLabel)
       .setOrigin(0.5)
       .setDepth(1500);
     this.redrawCandles();
-    tuckAwayForStory(this, candleLabel, this.candleGroup);
-    this.stageFinaleMeterObject(candleLabel, 70, { offsetY: 5 });
+    tuckAwayForStory(this, this.candleLabel, this.candleGroup);
+    this.stageFinaleMeterObject(this.candleLabel, 70, { offsetY: 5 });
     this.stageFinaleMeterObject(this.candleGroup, 95, { offsetY: 8 });
     this.band.setObjective("Guard the last wall; keep the candles lit.");
 
@@ -804,9 +800,6 @@ export class GreatBattleScene extends Phaser.Scene {
     if (satchel.includes("untethered-wind")) {
       this.untetheredWindSlowMult = 0.85;
     }
-
-    // Screen brightness overlay (phase 3)
-    this.screenBrightnessOverlay = this.add.graphics().setDepth(30).setAlpha(0);
 
     // Input
     this.typingInput = new TypingInputController(this.store);
@@ -905,7 +898,7 @@ export class GreatBattleScene extends Phaser.Scene {
     }
     if (event.ctrlKey || event.metaKey) return;
     if (this.chapterMenu?.handleKey(event)) return;
-    if (this.closingWord) { event.preventDefault(); return; }
+    if (this.runOver || this.closingWord) { event.preventDefault(); return; }
     // The finale's Phase-2 climax is mixed-case caseSensitive (unMAKE): the
     // browser already encodes Shift into the keystroke's case, so no spell/Shift
     // tracking is needed here. (The old bellows-hammer Shift-spell cooldown was
@@ -922,6 +915,7 @@ export class GreatBattleScene extends Phaser.Scene {
       event.preventDefault();
       return;
     }
+    if (!this.typingInput.hasLiveTarget()) return;
     playClack();
     this.typingInput.handleChar(event.key);
   }
@@ -1105,29 +1099,24 @@ export class GreatBattleScene extends Phaser.Scene {
     });
   }
 
-  private playWhirlwindCancelCue(): void {
-    this.playWallWardPulse("hold");
-
-    const swirl = this.add
-      .graphics()
-      .setPosition(this.scale.width / 2, 250)
-      .setDepth(4)
-      .setAlpha(0.76);
-    swirl.lineStyle(2, PALETTE_HEX.frost, 0.62);
-    for (let radius = 32; radius <= 112; radius += 26) {
-      swirl.strokeCircle(0, 0, radius);
-    }
-    swirl.lineStyle(3, UI_HEX.brass, 0.38);
-    swirl.strokeEllipse(0, 0, 260, 76);
+  /** The two relics catch the first curl in the very place the storm
+   * would have gathered. The second canceled attack stays silent. */
+  private playWhirlwindCancelCue(onDone: () => void): void {
+    this.pulseWrenDefender("hold");
+    const at = this.lordDuelWordPosition(1, 2, 480);
+    const swirl = this.add.graphics().setDepth(4).setPosition(at.x, at.y - 156).setAlpha(0);
+    const dim = reducedFlashes(this);
+    const still = reducedMotion(this);
+    unwind(swirl, .5, dim);
     this.tweens.add({
-      targets: swirl,
-      rotation: -Math.PI * 1.1,
-      scaleX: 0.35,
-      scaleY: 0.35,
-      alpha: 0,
-      duration: 680,
-      ease: "Sine.easeInOut",
-      onComplete: () => swirl.destroy(),
+      targets: swirl, alpha: 1, duration: 350, hold: 250, yoyo: true,
+      onUpdate: t => {
+        if (!still) unwind(swirl, .5 + .5 * Math.max(0, 2 * t.progress - 1), dim);
+      },
+      onComplete: () => {
+        swirl.destroy();
+        this.time.delayedCall(1100, onDone);
+      },
     });
   }
 
@@ -1222,26 +1211,36 @@ export class GreatBattleScene extends Phaser.Scene {
     });
   }
 
-  private playMasterKeyOpeningCue(): void {
-    playSceneEventPulse(this, {
-      kind: "mote",
-      color: UI_HEX.brass,
-      x: this.scale.width * 0.15,
-      y: 500,
-      depth: 5,
-      durationMs: 560,
-      ringWidth: 330,
-      ringHeight: 126,
-      count: 7,
-      alpha: 0.07,
-      spreadX: 128,
-      spreadY: 38,
-    });
+  private playMasterKeyOpeningCue() {
+    const icon = satchelIconFor("master-key");
+    const key = icon && this.textures.exists(icon.key)
+      ? this.add.image(1383, 565, icon.key).setDepth(5).setOrigin(.06, .9)
+      : null;
+    key?.setScale(81 / key.height);
+    const respond = (n: number, length: number) => {
+      const f = n / length;
+      if (key?.active) key.setAngle(reducedMotion(this) ? -14 : -32 + 50 * f);
+      this.holdfast?.openGate(f);
+    };
+    respond(0,1);
+    return { respond, release: () => key?.destroy() };
   }
 
   /** UI-cohesion: every finale word target gets the legibility outline (TTT-style). */
   private makeWord(opts: TextWordTargetOptions): TextWordTarget {
-    return new TextWordTarget({ outline: true, depth: 6, ...opts });
+    return new TextWordTarget({
+      outline: true, depth: 6, ...opts,
+      onProgress: (cursor, length) => {
+        if (this.runOver) return;
+        this.castWord(opts, cursor / length);
+        opts.onProgress?.(cursor, length);
+      },
+      onComplete: () => {
+        if (this.runOver) return;
+        this.castWord(opts, 0);
+        opts.onComplete();
+      },
+    });
   }
 
   private registerActiveTarget(
@@ -1277,7 +1276,7 @@ export class GreatBattleScene extends Phaser.Scene {
 
     if (total >= 3) {
       const lane = Math.max(0, Math.min(2, index));
-      const offsets = [-360, 0, 360];
+      const offsets = [-271, 0, 230];
       return {
         x: cx + offsets[lane]!,
         y: y + (lane === 1 ? -44 : 18),
@@ -1285,24 +1284,16 @@ export class GreatBattleScene extends Phaser.Scene {
     }
 
     if (total === 2) {
-      return { x: cx + (index === 0 ? -250 : 250), y };
+      return { x: cx + (index === 0 ? -250 : 218), y };
     }
 
-    return { x: cx + (index % 2 === 0 ? 235 : -235), y };
+    return { x: cx + (index % 2 === 0 ? 216 : -235), y };
   }
 
   private facetDefenseWordPosition(facet: Facet): { x: number; y: number } {
-    const cx = this.facetSigil?.x ?? this.scale.width / 2;
-    const cy = this.facetSigil?.y ?? 300;
-    const offsets: Record<FacetId, { dx: number; dy: number }> = {
-      cold: { dx: -260, dy: 210 },
-      toll: { dx: 260, dy: 210 },
-      armor: { dx: -230, dy: 165 },
-      light: { dx: 230, dy: 165 },
-      grief: { dx: 0, dy: 250 },
-    };
-    const offset = offsets[facet.id];
-    return { x: cx + offset.dx, y: cy + offset.dy };
+    const sigil = this.facetSigil;
+    const side = facet.id === "toll" || facet.id === "light" ? 1 : -1;
+    return { x: sigil?.x ?? this.scale.width / 2 + side * 262, y: (sigil?.y ?? 332) + 158 };
   }
 
   private facetClaimOrigin(): { x: number; y: number } {
@@ -1333,21 +1324,15 @@ export class GreatBattleScene extends Phaser.Scene {
   }
 
   private finalPhraseWordPosition(index: number): { x: number; y: number } {
-    const cx = this.againText?.x ?? this.scale.width / 2;
-    const cy = this.againText?.y ?? 430;
+    // Three pools on the painted road between the near flagstones
+    // and the gate. Leave the next word clear as the last one lifts.
     const path = [
-      // Physical stepping points on the rising courtyard path from Wren to
-      // the scar. Keep the first word clear of Wren's silhouette so its trace
-      // reads as a placed mark, not a second layer on the actor.
-      { x: -250, y: 300 },
-      { x: -190, y: 250 },
-      { x: -60, y: 195 },
-    ] as const;
-    const point = path[index % path.length]!;
-    return {
-      x: cx + point.x,
-      y: cy + point.y,
-    };
+      { x: -108, y: 730 },
+      { x: 100, y: 674 },
+      { x: 290, y: 615 },
+    ];
+    const point = path[index % path.length];
+    return { x: this.scale.width / 2 + point.x, y: point.y };
   }
 
   /** Phase-2 boss words are attacks against the Quiet Lord, not free UI text. */
@@ -1356,7 +1341,6 @@ export class GreatBattleScene extends Phaser.Scene {
     fx: LordWordFxOptions = {},
   ): TextWordTarget {
     const originalOnClaim = opts.onClaim;
-    const originalOnAdvance = opts.onAdvance;
     const originalOnComplete = opts.onComplete;
     const kind = fx.kind ?? "mist";
     const color = fx.color ?? (this.isForceDuel ? UI_HEX.ember : UI_HEX.brass);
@@ -1364,8 +1348,8 @@ export class GreatBattleScene extends Phaser.Scene {
     const sideOffset =
       fx.impactOffsetX ?? (opts.x - this.scale.width / 2) * 0.18;
 
-    let target!: TextWordTarget;
-    target = this.makeWord({
+    const challenge = Symbol(opts.word);
+    const target = this.makeWord({
       ...opts,
       onClaim: (mods) => {
         const from = this.quietLordClaimOrigin(sideOffset);
@@ -1379,17 +1363,11 @@ export class GreatBattleScene extends Phaser.Scene {
         );
         originalOnClaim?.(mods);
       },
-      onAdvance: (cursor, wordLength) => {
-        playBodyTypePulse(this, this.quietLordContainer, {
-          kind,
-          color,
-          offsetX: (fx.pulseOffsetX ?? sideOffset) * this.quietLordContainer.scaleX,
-          offsetY: (QUIET_LORD_HIT_Y - QUIET_LORD_FOOT_Y) * this.quietLordContainer.scaleY,
-          depth: 7,
-          ringRadius: fx.ringRadius ?? 34,
-          durationMs: 250,
-        });
-        originalOnAdvance?.(cursor, wordLength);
+      burstColor: null,
+      onProgress: (cursor, length) => {
+        this.stitches?.answer(opts.x, cursor / length, color);
+        this.holdfast?.answer(challenge, cursor / length);
+        opts.onProgress?.(cursor, length);
       },
       onComplete: () => {
         this.clearTargetAnchor(target);
@@ -1432,7 +1410,6 @@ export class GreatBattleScene extends Phaser.Scene {
     fx: WindowStrikeWordFxOptions,
   ): TextWordTarget {
     const originalOnClaim = opts.onClaim;
-    const originalOnAdvance = opts.onAdvance;
     const originalOnComplete = opts.onComplete;
     const sideOffset =
       fx.impactOffsetX ?? (opts.x - this.scale.width / 2) * 0.18;
@@ -1441,8 +1418,8 @@ export class GreatBattleScene extends Phaser.Scene {
       .setDepth(5)
       .setAlpha(0);
 
-    let target!: TextWordTarget;
-    target = this.makeWord({
+    const challenge = Symbol(opts.word);
+    const target = this.makeWord({
       ...opts,
       onClaim: (mods) => {
         playClaimLine(
@@ -1455,17 +1432,10 @@ export class GreatBattleScene extends Phaser.Scene {
         );
         originalOnClaim?.(mods);
       },
-      onAdvance: (cursor, wordLength) => {
-        if (sourceAnchor.scene) {
-          playBodyTypePulse(this, sourceAnchor, {
-            kind: fx.kind,
-            color: fx.color,
-            depth: 6,
-            ringRadius: fx.ringRadius ?? 36,
-            durationMs: 240,
-          });
-        }
-        originalOnAdvance?.(cursor, wordLength);
+      burstColor: null,
+      onProgress: (cursor, length) => {
+        this.holdfast?.answer(challenge, cursor / length);
+        opts.onProgress?.(cursor, length);
       },
       onComplete: () => {
         const hit = this.quietLordClaimOrigin(sideOffset, QUIET_LORD_HIT_Y);
@@ -1519,15 +1489,14 @@ export class GreatBattleScene extends Phaser.Scene {
     swirl: Phaser.GameObjects.Graphics,
   ): TextWordTarget {
     const originalOnClaim = opts.onClaim;
-    const originalOnAdvance = opts.onAdvance;
     const originalOnComplete = opts.onComplete;
     const frost = PALETTE_HEX.frost;
 
-    let target!: TextWordTarget;
-    target = this.makeWord({
+    const challenge = Symbol(opts.word);
+    const target = this.makeWord({
       ...opts,
       onClaim: (mods) => {
-        const from = this.wrenDefenderClaimOrigin();
+        const from = this.wrenDefenderClaimOrigin(opts.x);
         playClaimLine(
           this,
           from.x,
@@ -1538,17 +1507,11 @@ export class GreatBattleScene extends Phaser.Scene {
         );
         originalOnClaim?.(mods);
       },
-      onAdvance: (cursor, wordLength) => {
-        if (swirl.scene) {
-          playBodyTypePulse(this, swirl, {
-            kind: "snow",
-            color: frost,
-            depth: 6,
-            ringRadius: 42,
-            durationMs: 240,
-          });
-        }
-        originalOnAdvance?.(cursor, wordLength);
+      burstColor: null,
+      onProgress: (cursor, length) => {
+        if (swirl.scene) unwind(swirl, cursor / length, reducedFlashes(this));
+        this.holdfast?.answer(challenge, cursor / length);
+        opts.onProgress?.(cursor, length);
       },
       onComplete: () => {
         this.clearTargetAnchor(target);
@@ -1570,7 +1533,7 @@ export class GreatBattleScene extends Phaser.Scene {
             durationMs: 440,
           });
         }
-        this.playWallWardPulse("hold");
+        this.pulseWrenDefender("hold");
         originalOnComplete();
       },
     });
@@ -1592,232 +1555,63 @@ export class GreatBattleScene extends Phaser.Scene {
     return target;
   }
 
-  /** A short-lived ground mark lets each final phrase word read as part of the courtyard. */
-  private createFinalPhraseWordTrace(
-    x: number,
-    y: number,
-    word: string,
-  ): FinalPhraseWordTrace {
-    const halfWidth = Math.max(68, Math.min(126, word.length * 16 + 28));
-    const floorY = 30;
-    const trace = this.add.container(x, y).setDepth(5).setAlpha(0).setScale(0.96);
-    const paving = this.add.graphics();
-    const fragments = this.add.graphics().setAlpha(0.64);
-
-    paving.fillStyle(0x0b0a0d, 0.34);
-    paving.fillPoints(
-      [
-        { x: -halfWidth + 8, y: floorY + 18 },
-        { x: -halfWidth + 26, y: floorY + 2 },
-        { x: -halfWidth / 3, y: floorY - 7 },
-        { x: halfWidth - 18, y: floorY + 1 },
-        { x: halfWidth + 4, y: floorY + 17 },
-        { x: halfWidth - 14, y: floorY + 29 },
-        { x: -halfWidth / 2, y: floorY + 34 },
-        { x: -halfWidth + 18, y: floorY + 29 },
-      ],
-      true,
-    );
-    paving.fillStyle(0x2a2427, 0.78);
-    paving.fillPoints(
-      [
-        { x: -halfWidth + 4, y: floorY + 10 },
-        { x: -halfWidth + 26, y: floorY - 7 },
-        { x: -halfWidth / 4, y: floorY - 14 },
-        { x: halfWidth - 22, y: floorY - 6 },
-        { x: halfWidth - 3, y: floorY + 10 },
-        { x: halfWidth - 20, y: floorY + 20 },
-        { x: -halfWidth / 2, y: floorY + 25 },
-        { x: -halfWidth + 18, y: floorY + 21 },
-      ],
-      true,
-    );
-    paving.fillStyle(0x3a3030, 0.38);
-    paving.fillPoints(
-      [
-        { x: -halfWidth + 30, y: floorY - 4 },
-        { x: -halfWidth / 3, y: floorY - 11 },
-        { x: -halfWidth / 2 + 9, y: floorY + 5 },
-        { x: -halfWidth + 35, y: floorY + 11 },
-      ],
-      true,
-    );
-    paving.lineStyle(1.5, 0x100d12, 0.76);
-    paving.beginPath();
-    paving.moveTo(-halfWidth + 20, floorY + 13);
-    paving.lineTo(-halfWidth / 2 + 2, floorY + 2);
-    paving.lineTo(-halfWidth / 5, floorY + 12);
-    paving.lineTo(halfWidth / 7, floorY + 1);
-    paving.lineTo(halfWidth / 2, floorY + 11);
-    paving.lineTo(halfWidth - 20, floorY + 3);
-    paving.strokePath();
-    paving.beginPath();
-    paving.moveTo(-halfWidth / 4, floorY + 12);
-    paving.lineTo(-halfWidth / 7, floorY + 28);
-    paving.lineTo(halfWidth / 12, floorY + 20);
-    paving.lineTo(halfWidth / 6, floorY + 32);
-    paving.strokePath();
-    paving.lineStyle(1, UI_HEX.brass, 0.16);
-    paving.lineBetween(-halfWidth + 32, floorY - 1, -halfWidth / 3, floorY - 7);
-    paving.lineBetween(halfWidth / 3, floorY + 2, halfWidth - 24, floorY + 8);
-
-    fragments.fillStyle(0x120d15, 0.62);
-    fragments.fillTriangle(-halfWidth - 9, floorY + 14, -halfWidth + 1, floorY + 10, -halfWidth + 4, floorY + 19);
-    fragments.fillTriangle(halfWidth + 6, floorY + 17, halfWidth + 15, floorY + 10, halfWidth + 19, floorY + 21);
-    fragments.fillStyle(PALETTE_HEX.ember, 0.38);
-    fragments.fillCircle(-halfWidth / 3, floorY + 23, 2.2);
-    fragments.fillCircle(halfWidth / 2, floorY + 18, 1.8);
-    fragments.fillStyle(0xd4b8ff, 0.22);
-    fragments.fillCircle(-halfWidth / 7, floorY + 5, 1.6);
-    fragments.fillCircle(halfWidth / 5, floorY + 26, 1.5);
-    trace.add([paving, fragments]);
-
-    this.tweens.add({
-      targets: trace,
-      alpha: 0.88,
-      scale: 1,
-      duration: 220,
-      ease: "Sine.easeOut",
-    });
-
-    let dissolved = false;
-    const pulse = (color: number, radius: number, durationMs: number): void => {
-      if (dissolved || !trace.scene) return;
-      playBodyTypePulse(this, trace, {
-        kind: "ember",
-        color,
-        offsetY: floorY + 10,
-        depth: 6,
-        ringRadius: radius,
-        durationMs,
-      });
-      this.tweens.add({
-        targets: fragments,
-        alpha: { from: 0.64, to: 0.96 },
-        duration: Math.max(120, durationMs - 30),
-        yoyo: true,
-        ease: "Sine.easeOut",
-      });
+  /** Each new word catches the same light as the hillside. Its reflection
+   * follows the spelling under the baseline and retreats on correction. */
+  private createFinalPhraseWordTrace(x: number, y: number, word: string): FinalPhraseWordTrace {
+    const half = Math.max(34, Math.min(109, word.length * 12 + 12));
+    const prop = this.add.container(x, y).setDepth(5);
+    const mark = this.add.graphics();
+    prop.add(mark);
+    const write = (f: number) => {
+      const dim = reducedFlashes(this);
+      mark.clear().setAlpha(dim ? .6 : 1);
+      wash(mark, 0, 30, half * 3.1, 49, 0xffb662, .23 + .32 * f);
+      const stroke = [[-half, 30], [-half * .48, 33], [0, 31], [half * .37, 32], [half, 29]] as const;
+      trace(mark, stroke, 1, 0xcc9e64, 1, .48);
+      trace(mark, stroke, f, 0xffe8a2, 2.5);
+      if (f) wash(mark, half * (2 * f - 1), 30, 43, 35, 0xffc263, .89);
     };
-
-    return {
-      prop: trace,
-      claim: () => {
-        pulse(UI_HEX.brass, Math.min(42, halfWidth * 0.38), 260);
-        this.tweens.add({
-          targets: trace,
-          scaleX: { from: 1, to: 1.025 },
-          scaleY: { from: 1, to: 1.012 },
-          duration: 160,
-          yoyo: true,
-          ease: "Sine.easeOut",
-        });
-      },
-      advance: () => pulse(0xd4b8ff, Math.min(34, halfWidth * 0.3), 210),
-      dissolve: () => {
-        if (dissolved || !trace.scene) return;
-        dissolved = true;
-        playBodyImpact(this, trace, {
-          kind: "ember",
-          color: PALETTE_HEX.ember,
-          offsetY: floorY + 10,
-          depth: 6,
-          ringRadius: Math.min(44, halfWidth * 0.42),
-          count: 6,
-          durationMs: 280,
-        });
-        this.tweens.add({
-          targets: trace,
-          alpha: 0,
-          scaleX: 0.9,
-          scaleY: 0.82,
-          y: trace.y + 8,
-          duration: 240,
-          ease: "Sine.easeIn",
-          onComplete: () => trace.destroy(),
-        });
-      },
-    };
+    write(0);
+    return { write, dissolve: () => {
+      if (prop.scene) this.tweens.add({
+        targets: prop, alpha: 0, duration: 165, onComplete: () => prop.destroy(),
+      });
+    }};
   }
 
   /** Final phrase words rebuild the revealed `Again`, rather than floating alone. */
   private makeFinalPhraseWord(opts: TextWordTargetOptions): TextWordTarget {
-    const originalOnClaim = opts.onClaim;
-    const originalOnAdvance = opts.onAdvance;
     const originalOnComplete = opts.onComplete;
     const phraseColor = 0xd4b8ff;
-    const trace = this.createFinalPhraseWordTrace(opts.x, opts.y, opts.word);
+    const line = this.createFinalPhraseWordTrace(opts.x, opts.y, opts.word);
 
-    let target!: TextWordTarget;
-    target = this.makeWord({
+    return this.makeWord({
       ...opts,
-      onClaim: (mods) => {
-        const from = this.wrenDefenderClaimOrigin();
-        playClaimLine(
-          this,
-          from.x,
-          from.y,
-          trace.prop.x,
-          trace.prop.y + 40,
-          { color: phraseColor, depth: 8, durationMs: 440 },
-        );
-        trace.claim();
-        this.pulseWrenDefender("hold");
-        originalOnClaim?.(mods);
+      onSettled: () => {
+        // Start releasing the reflection at the accepted letter. A fast
+        // typist can already be writing the next word during this fade.
+        line.dissolve();
+        opts.onSettled?.();
       },
-      onAdvance: (cursor, wordLength) => {
-        trace.advance();
-        playBodyTypePulse(this, this.againText, {
-          kind: "mote",
-          color: phraseColor,
-          offsetY: 4,
-          depth: 11,
-          ringRadius: 30,
-          durationMs: 240,
-        });
-        originalOnAdvance?.(cursor, wordLength);
+      burstColor: null,
+      onProgress: (cursor, length) => {
+        line.write(cursor / length);
+        opts.onProgress?.(cursor, length);
       },
       onComplete: () => {
-        this.clearTargetAnchor(target);
-        playClaimLine(
-          this,
-          trace.prop.x,
-          trace.prop.y + 40,
-          this.againText.x,
-          this.againText.y + 4,
-          { color: phraseColor, depth: 8, durationMs: 300 },
-        );
-        trace.dissolve();
         playBodyImpact(this, this.againText, {
           kind: "mote",
           color: phraseColor,
           offsetY: 4,
           depth: 11,
-          ringRadius: 54,
-          count: 10,
-          durationMs: 430,
+          ringRadius: 34,
+          count: 5,
+          durationMs: 320,
         });
-        this.pulseWrenDefender("clean");
         originalOnComplete();
       },
     });
 
-    this.trackTargetAnchor(
-      target,
-      attachWordBodyAnchor(
-        this,
-        this.againText,
-        () => ({ x: target.getAnchorX(), y: target.getAnchorY() }),
-        {
-          color: phraseColor,
-          alpha: 0.15,
-          depth: 9,
-          sourceOffsetY: 22,
-          targetOffsetY: 24,
-        },
-      ),
-    );
-    return target;
   }
 
   private trackTargetAnchor(
@@ -1840,6 +1634,7 @@ export class GreatBattleScene extends Phaser.Scene {
 
   private clearActiveTargets(): void {
     this.betweenPhraseWords = false;
+    this.stitches?.clear();
     this.brassSongbirdStallTimer?.remove();
     this.brassSongbirdStallTimer = null;
     this.brassSongbirdActiveTarget = null;
@@ -1862,44 +1657,15 @@ export class GreatBattleScene extends Phaser.Scene {
       .setDepth(2)
       .setAlpha(0.76);
     const base = this.add.graphics();
-    base.fillStyle(0x15100d, 0.28);
-    base.fillEllipse(0, 23, WALL_WARD.width * 0.9, 28);
-    base.fillStyle(UI_HEX.panel, 0.22);
-    base.fillRoundedRect(-WALL_WARD.width / 2 + 74, 5, WALL_WARD.width - 148, 18, 8);
-    base.lineStyle(2, UI_HEX.brass, 0.3);
-    base.strokeRoundedRect(-WALL_WARD.width / 2 + 74, 5, WALL_WARD.width - 148, 18, 8);
-    base.lineStyle(1, 0x8b6ad8, 0.18);
-    base.lineBetween(-WALL_WARD.width / 2 + 116, 14, WALL_WARD.width / 2 - 116, 14);
-    base.lineStyle(2, UI_HEX.brass, 0.22);
-    const arcHalf = WALL_WARD.width * 0.36;
-    let previousX = -arcHalf;
-    let previousY = 18;
-    for (let step = 1; step <= 24; step++) {
-      const t = -1 + (step / 24) * 2;
-      const nextX = t * arcHalf;
-      const nextY = 14 + Math.abs(t) * 12;
-      base.lineBetween(previousX, previousY, nextX, nextY);
-      previousX = nextX;
-      previousY = nextY;
-    }
-    base.lineStyle(1, 0x8b6ad8, 0.13);
-    base.lineBetween(-arcHalf + 28, 26, -arcHalf - 48, 38);
-    base.lineBetween(arcHalf - 28, 26, arcHalf + 48, 38);
-
-    for (let i = -4; i <= 4; i++) {
-      const tickX = i * 92;
-      base.lineStyle(1, UI_HEX.brass, i === 0 ? 0.34 : 0.2);
-      base.lineBetween(tickX, 5, tickX, 23);
-      if (Math.abs(i) <= 2) {
-        base.fillStyle(0x8b6ad8, i === 0 ? 0.16 : 0.09);
-        base.fillCircle(tickX, 14, i === 0 ? 5 : 3);
-      }
-    }
-
+    // A pool on the earth beneath three low brass holders. Leave the
+    // middle of the courtyard open for Wren's boots and cloak.
+    wash(base, 0, -9, 529, 65, 0xe28a32, .12);
+    base.lineStyle(1.5, 0xffc67a, .21).strokeEllipse(0, -4, 415, 48);
+    base.lineStyle(1, 0xffd093, .28).strokeEllipse(0, -4, 385, 38);
     ward.add(base);
 
     for (let i = 0; i < WAVE_CANDLES; i++) {
-      const flame = this.add.graphics().setPosition((i - 1) * 92, 4);
+      const flame = this.add.graphics().setPosition((i - 1) * 185, i === 1 ? 14 : -11);
       this.wallWardFlames.push(flame);
       ward.add(flame);
     }
@@ -1913,22 +1679,16 @@ export class GreatBattleScene extends Phaser.Scene {
       const flame = this.wallWardFlames[i]!;
       const lit = i < this.candles;
       flame.clear();
-      flame.fillStyle(0x0b0908, 0.34);
-      flame.fillEllipse(0, 25, 42, 12);
-      flame.fillStyle(UI_HEX.panel, 0.48);
-      flame.fillRoundedRect(-19, 5, 38, 14, 5);
-      flame.lineStyle(1, UI_HEX.brass, lit ? 0.42 : 0.22);
-      flame.strokeRoundedRect(-19, 5, 38, 14, 5);
-      flame.lineStyle(2, lit ? UI_HEX.brass : 0x746957, lit ? 0.44 : 0.24);
-      flame.lineBetween(-13, 5, -5, -3);
-      flame.lineBetween(13, 5, 5, -3);
+      if (lit) wash(flame, 0, 9, 128, 37, 0xffab45, .48);
+      flame.fillStyle(0x0b0908, .57).fillEllipse(2, 10, 57, 10);
+      flame.fillStyle(0x713f24).fillEllipse(0, 7, 41, 10);
+      flame.lineStyle(2, 0xf9b658, lit ? .88 : .34).strokeEllipse(0, 5, 37, 8);
       flame.fillStyle(lit ? 0xe8dcb5 : 0x4a4236, lit ? 0.9 : 0.56);
       flame.fillRoundedRect(-5, -20, 10, 25, 3);
       flame.fillStyle(0x1f170f, lit ? 0.9 : 0.6);
       flame.fillRect(-1, -26, 2, 7);
       if (lit) {
-        flame.fillStyle(0xf2be68, 0.18);
-        flame.fillEllipse(0, -30, 32, 42);
+        wash(flame, 0, -32, 91, 106, 0xffa039, .65);
         flame.fillStyle(PALETTE_HEX.ember, 0.78);
         flame.fillEllipse(0, -34, 11, 21);
         flame.fillStyle(0xffe5a0, 0.44);
@@ -1943,6 +1703,8 @@ export class GreatBattleScene extends Phaser.Scene {
   private playWallWardPulse(
     mode: "arrival" | "wave" | "breach" | "clean" | "hold",
   ): void {
+    // Wren can still take a hit after leaving the rampart for the duel.
+    this.pulseWrenDefender(mode);
     if (!this.wallWard?.active) return;
 
     const color = mode === "breach"
@@ -1958,7 +1720,6 @@ export class GreatBattleScene extends Phaser.Scene {
       scale: mode === "breach" ? 1.055 : 1.025,
       durationMs: mode === "breach" ? 320 : 240,
     });
-    this.pulseWrenDefender(mode);
     playSceneEventPulse(this, {
       kind: impactKind,
       color,
@@ -1990,12 +1751,12 @@ export class GreatBattleScene extends Phaser.Scene {
       ease: "Sine.easeIn",
       onComplete: () => ward.destroy(),
     });
-    this.dismissWrenDefender(durationMs);
+    if (!this.runOver) this.stepDefender(452, 816, 1.8);
   }
 
   private drawWrenDefender(
     x: number = WALL_WARD.x,
-    y: number = WALL_WARD.y + 10,
+    y: number = WALL_WARD.y - 31,
     depth: number = 1.8,
   ): void {
     this.dismissWrenDefender(0);
@@ -2003,16 +1764,18 @@ export class GreatBattleScene extends Phaser.Scene {
     const c = this.add
       .container(x, y)
       .setDepth(depth)
+      .setData("planted", true)
       .setAlpha(0);
     c.add(addLocalGroundShadow(this, 122, 22, { y: 5, alpha: 0.34 }));
 
     const sprite = makeWrenSprite(this);
-    const displayHeight = 204;
-    const scale = displayHeight / sprite.height;
+    const scale = DEFENDER_HEIGHT / sprite.height;
     sprite.setScale(scale);
     sprite.setTint(0xe5e0d4);
     c.add(sprite);
 
+    this.staff = this.add.graphics().setName("wren-staff");
+    c.add(this.staff);
     this.wrenDefender = c;
     this.wrenDefenderSprite = sprite;
 
@@ -2035,12 +1798,71 @@ export class GreatBattleScene extends Phaser.Scene {
     });
   }
 
+  private poseDefender(pose: "cast" | "listen" | "walk" | "front", left = false): void {
+    const image = this.wrenDefenderSprite;
+    if (!image?.scene) return;
+    setWrenPose(image, pose, left);
+    const scale = DEFENDER_HEIGHT / image.height;
+    image.setScale(left ? -scale : scale, scale);
+    this.staff?.clear().setVisible(true);
+  }
+
+  private stepDefender(x: number, y: number, depth: number): void {
+    const wren = this.wrenDefender;
+    const sprite = this.wrenDefenderSprite;
+    if (!wren?.scene || !sprite?.scene) return;
+    this.casting = undefined;
+    this.tweens.killTweensOf(wren);
+    wren.setDepth(depth).setAlpha(1);
+    const settle = () => {
+      if (!sprite.scene || sprite !== this.wrenDefenderSprite) return;
+      wren.setPosition(x, y);
+      sprite.y = 0;
+      if (!this.casting) this.poseDefender("listen");
+      addIdleBreath(this, wren, { dy: -3, durationMs: 2400 });
+    };
+    if (reducedMotion(this)) { settle(); return; }
+    this.poseDefender("walk", x < wren.x);
+    this.tweens.add({ targets: wren, x, y, duration: 580, ease: "Sine.easeInOut",
+      onUpdate: t => { sprite.y = -6 * Math.abs(Math.sin(t.progress * Math.PI * 4)); },
+      onComplete: settle });
+  }
+
+  private castWord(opts: TextWordTargetOptions, progress: number): void {
+    const wren = this.wrenDefender, g = this.staff;
+    if (!wren?.scene || !g?.active) return;
+    // A fading word or an ally's assist cannot lower a newer cast.
+    if (!progress) {
+      if (this.casting === opts) {
+        this.casting = undefined;
+        this.poseDefender(this.wallWard ? "front" : "listen");
+      }
+      return;
+    }
+    const left = opts.x < wren.x;
+    this.casting = opts;
+    this.poseDefender("cast", left);
+    const { x: tip } = this.wrenDefenderClaimOrigin(opts.x);
+    const x = tip - wren.x;
+    const k = reducedFlashes(this) ? .55 : 1;
+    wash(g, x, -176, 45 + 50 * progress, 53 + 55 * progress, 0xffb960, k * (.32 + .51 * progress));
+    wash(g, x, -176, 31, 31, 0xffcc6b, k);
+    g.fillStyle(0xffebb3, k).fillEllipse(x, -176, 4 + 7 * progress, 5 + 8 * progress);
+    wash(g, x, 0, 127, 32, 0xff9643, k * progress * .24);
+  }
+
   private pulseWrenDefender(mode: "arrival" | "wave" | "breach" | "clean" | "hold"): void {
     const defender = this.wrenDefender;
     if (!defender?.scene) return;
     if (mode === "breach") {
       if (this.wrenDefenderSprite?.scene) {
-        playWrenHurt(this.wrenDefenderSprite, { knockX: 0 });
+        const staff = this.staff;
+        staff?.setVisible(false);
+        const sprite = this.wrenDefenderSprite;
+        playWrenHurt(sprite, { knockX: 0, onComplete: () => staff?.setVisible(true) });
+        // The shared hurt drawing normally belongs to a taller Wren.
+        const scale = DEFENDER_HEIGHT / sprite.height;
+        sprite.setScale(sprite.scaleX < 0 ? -scale : scale, scale);
       }
       playBodyImpact(this, defender, {
         kind: "ash",
@@ -2059,18 +1881,21 @@ export class GreatBattleScene extends Phaser.Scene {
     });
   }
 
-  private wrenDefenderClaimOrigin(): { x: number; y: number } {
+  private wrenDefenderClaimOrigin(toward?: number): { x: number; y: number } {
     const defender = this.wrenDefender;
     if (!defender?.scene) {
       return { x: this.scale.width / 2, y: this.scale.height - 250 };
     }
-    return { x: defender.x, y: defender.y - 112 };
+    if (toward === undefined) return { x: defender.x, y: defender.y - 112 };
+    return { x: defender.x + (toward < defender.x ? -55 : 55), y: defender.y - 176 };
   }
 
   private dismissWrenDefender(durationMs = 420): void {
     const defender = this.wrenDefender;
     this.wrenDefender = undefined;
     this.wrenDefenderSprite = undefined;
+    this.staff = undefined;
+    this.casting = undefined;
     if (!defender?.scene) return;
     this.tweens.killTweensOf(defender);
     if (durationMs <= 0) {
@@ -2172,6 +1997,8 @@ export class GreatBattleScene extends Phaser.Scene {
       this.defeatEnemy(enemy);
       return;
     }
+    // Discard this partial window before the body and its hooks retire.
+    this.holdfast?.wall(enemy.realmId, enemy.lane, 0);
     enemy.defeated = true;
     enemy.advanceTween?.stop();
     enemy.advanceTween = null;
@@ -2218,11 +2045,22 @@ export class GreatBattleScene extends Phaser.Scene {
     if (this.runOver) return;
     this.runOver = true;
     // Sever the in-flight phase flow: cancel every pending timer, drop all live
-    // targets, and stop listening for keystrokes.
+    // targets and retire the attack caption. Escape still opens the pause menu.
     this.time.removeAllEvents();
+    for (const enemy of this.enemies) {
+      if (enemy.defeated) continue;
+      enemy.arrivalTimer = null;
+      enemy.wordAnchor?.destroy();
+      enemy.wordAnchor = null;
+      enemy.target = null;
+      enemy.advanceTween?.stop();
+      enemy.advanceTween = null;
+      this.stopFinaleEnemyMotion(enemy);
+    }
     this.clearActiveTargets();
     this.dismissWallWard(760);
-    this.input.keyboard?.off("keydown", this.onKeyDown, this);
+    this.dismissWrenDefender(760);
+    this.narration.clear();
     this.band.setObjective("The candles are out. Returning to the library to try again…");
     this.soundscape?.setMood("finale-loss");
 
@@ -2242,11 +2080,13 @@ export class GreatBattleScene extends Phaser.Scene {
       const y = this.againText?.scene
         ? (parent ? parent.y + this.againText.y * parent.scaleY : this.againText.y)
         : this.scale.height / 2 - 40;
-      flashQuietLordFragment(this, { text: "Again.", durationMs: 2600, x, y });
+      this.closingWord = "Again.";
+      flashQuietLordFragment(this, { text: this.closingWord, durationMs: 2600, x, y });
     });
-    this.time.delayedCall(2600, () =>
-      this.narration.say("finale_loss_we_begin_again"),
-    );
+    this.time.delayedCall(2600, () => {
+      this.closingWord = null;
+      this.narration.say("finale_loss_we_begin_again");
+    });
     this.time.delayedCall(7000, () => {
       this.cameras.main.fadeOut(1200, 0, 0, 0);
       this.cameras.main.once(
@@ -2301,13 +2141,8 @@ export class GreatBattleScene extends Phaser.Scene {
       return;
     }
 
-    // §5.5.11 — Firefly Drift: dusk becomes dawn — all enemy words render brighter
+    // Firefly Drift lights the word on each arriving echo.
     if (state.satchel.includes("firefly-lantern")) {
-      // Lay a very subtle warm-light overlay; individual enemy targets will use
-      // brighter color (handled in spawnEnemy via this flag)
-      const dawnLight = this.add.graphics().setDepth(1);
-      dawnLight.fillStyle(0xfff4c0, 0.06);
-      dawnLight.fillRect(0, 0, this.scale.width, this.scale.height);
       this.time.delayedCall(900, () => {
         this.playFireflyLanternCue();
         this.showRelicNotice("finale_ally_firefly_lantern", "lantern");
@@ -2390,7 +2225,7 @@ export class GreatBattleScene extends Phaser.Scene {
     const xPositions = this.waveSpawnXs(waveDef);
 
     for (let i = 0; i < 3; i++) {
-      this.spawnEnemy(waveDef, xPositions[i]!, words[i]!, this.currentWaveIdx);
+      this.spawnEnemy(waveDef, xPositions[i]!, words[i]!, this.currentWaveIdx, i);
     }
 
     const allyWave = this.currentWaveIdx;
@@ -2426,7 +2261,8 @@ export class GreatBattleScene extends Phaser.Scene {
       return [0.22, 0.64, 0.84].map((ratio) => this.scale.width * ratio);
     }
 
-    return [0.25, 0.5, 0.75].map((ratio) => this.scale.width * ratio);
+    // A descending spirit can otherwise cover the raised staff at the wall.
+    return [0.18, 0.36, 0.76].map((ratio) => this.scale.width * ratio);
   }
 
   // Stop the actual approach for the duration of the visible interruption.
@@ -2453,11 +2289,13 @@ export class GreatBattleScene extends Phaser.Scene {
     this.time.delayedCall(640, () => {
       if (this.runOver || target.defeated || target.advanceTween !== advance) return;
       target.graphic.x = x;
+      target.target?.setAnchorX(x + target.body.x);
       advance.resume();
     });
     if (!reducedMotion(this)) this.tweens.add({
       targets: target.graphic,
       x: { from: x, to: x + 10 },
+      onUpdate: () => target.target?.setAnchorX(target.graphic.x + target.body.x),
       duration: 80,
       yoyo: true,
       repeat: 3,
@@ -2547,7 +2385,7 @@ export class GreatBattleScene extends Phaser.Scene {
     this.defeatEnemy(victim);
   }
 
-  private spawnEnemy(waveDef: WaveDef, x: number, word: string, waveIdx: number): void {
+  private spawnEnemy(waveDef: WaveDef, x: number, word: string, waveIdx: number, lane: number): void {
     const enemyArt = this.drawFinaleEnemyBody(waveDef.realmId, x, waveDef.baseY);
     const graphic = enemyArt.container
       .setDepth(3)
@@ -2563,6 +2401,8 @@ export class GreatBattleScene extends Phaser.Scene {
     const enemy: Enemy = {
       graphic,
       body: enemyArt.body,
+      respond: echoResponse(enemyArt.body, enemyArt.sprite, waveDef.realmId, word),
+      lane,
       target: null,
       wordAnchor: null,
       advanceTween: null,
@@ -2627,18 +2467,29 @@ export class GreatBattleScene extends Phaser.Scene {
   }
 
   private attachEnemyWord(enemy: Enemy, waveDef: WaveDef): void {
-    // §5.5.11 — firefly-lantern: enemy word text rendered brighter via the
-    // dawn-light overlay applied in startPhase1 (TextWordTarget doesn't expose
-    // a per-instance color override; the overlay tints the whole battlefield).
     const wordOffsetY = finaleEnemyWordOffsetForRealm(waveDef.realmId);
+    // The lantern follows each word on the march and retires with its echo.
+    const lantern = this.store.get().satchel.includes("firefly-lantern");
+    if (lantern) {
+      const light = this.add.graphics().setName("firefly-lantern").setPosition(0, wordOffsetY);
+      enemy.body.add(light);
+      light.setAlpha(reducedFlashes(this) ? .6 : 1);
+      const edge = 23 + enemy.word.length * 9;
+      wash(light, 0, 0, edge * 2 + 85, 94, 0xffb84c, .23);
+      for (const side of [-1, 1]) {
+        wash(light, side * edge, 0, 50, 45, 0xffbd46, .62);
+        light.fillStyle(0xffeba1, .92).fillEllipse(side * edge, 0, 5, 7);
+      }
+    }
     const target = this.makeWord({
       scene: this,
       word: enemy.word,
       x: enemy.graphic.x + enemy.body.x,
       y: enemy.graphic.y + enemy.body.y + wordOffsetY,
       fontSize: 34,
+      outline: lantern ? "sunlit" : true,
       onClaim: () => {
-        const from = this.wrenDefenderClaimOrigin();
+        const from = this.wrenDefenderClaimOrigin(enemy.graphic.x + enemy.body.x);
         playClaimLine(
           this,
           from.x,
@@ -2648,13 +2499,12 @@ export class GreatBattleScene extends Phaser.Scene {
           { color: finaleClaimColorForRealm(waveDef.realmId) },
         );
       },
-      onAdvance: () =>
-        playBodyTypePulse(this, enemy.graphic, {
-          ...finaleTypedPulseForRealm(waveDef.realmId),
-          offsetX: enemy.body.x,
-          offsetY: enemy.body.y + wordOffsetY,
-          depth: 6,
-        }),
+      burstColor: null,
+      onProgress: (cursor, length) => {
+        if (enemy.defeated) return;
+        enemy.respond(cursor, length);
+        this.holdfast?.wall(enemy.realmId, enemy.lane, cursor / length);
+      },
       onComplete: () => this.defeatEnemy(enemy),
     });
     enemy.target = target;
@@ -2774,7 +2624,7 @@ export class GreatBattleScene extends Phaser.Scene {
     realmId: string,
     x: number,
     y: number,
-  ): { container: Phaser.GameObjects.Container; body: Phaser.GameObjects.Container } {
+  ): { container: Phaser.GameObjects.Container; body: Phaser.GameObjects.Container; sprite: Phaser.GameObjects.Image } {
     const c = this.add.container(0, 0);
     const spec = finaleEnemyArtForRealm(realmId);
     const body = this.add.container(x, y);
@@ -2803,7 +2653,7 @@ export class GreatBattleScene extends Phaser.Scene {
     if (spec.alpha !== undefined) sprite.setAlpha(spec.alpha);
     if (this.shouldFlipFinaleEnemySprite(realmId, spec, x)) sprite.setFlipX(true);
     body.add(sprite);
-    return { container: c, body };
+    return { container: c, body, sprite };
   }
 
   private shouldFlipFinaleEnemySprite(
@@ -2930,7 +2780,9 @@ export class GreatBattleScene extends Phaser.Scene {
   }
 
   private defeatEnemy(enemy: Enemy): void {
-    if (enemy.defeated) return;
+    if (enemy.defeated || this.runOver) return;
+    // Etta or the Ghost King can answer an unclaimed word themselves.
+    if (!enemy.target?.isComplete()) this.holdfast?.wall(enemy.realmId, enemy.lane, 1);
     playChime();
     enemy.defeated = true;
     enemy.advanceTween?.stop();
@@ -3017,8 +2869,9 @@ export class GreatBattleScene extends Phaser.Scene {
     const spec = this.companionCameoSpec(waveDef);
     if (!spec) return;
 
+    const still = reducedMotion(this);
     const container = this.add
-      .container(spec.startX, spec.y)
+      .container(still ? spec.endX : spec.startX, spec.y)
       .setDepth(7)
       .setAlpha(0);
     container.add(
@@ -3033,7 +2886,7 @@ export class GreatBattleScene extends Phaser.Scene {
     if (spec.flipX) sprite.setFlipX(true);
     container.add(sprite);
 
-    addContainerWake(this, container, {
+    if (!still) addContainerWake(this, container, {
       ...spec.wake,
       depth: spec.wake.depth ?? 6,
     });
@@ -3045,7 +2898,7 @@ export class GreatBattleScene extends Phaser.Scene {
       duration: 640,
       ease: "Sine.easeOut",
     });
-    this.tweens.add({
+    if (!still) this.tweens.add({
       targets: container,
       y: spec.y - (spec.liftY ?? 8),
       duration: spec.bobMs ?? 820,
@@ -3053,7 +2906,7 @@ export class GreatBattleScene extends Phaser.Scene {
       repeat: 1,
       ease: "Sine.easeInOut",
     });
-    this.tweens.add({
+    if (!still) this.tweens.add({
       targets: sprite,
       angle: { from: -2, to: 2 },
       duration: 360,
@@ -3065,7 +2918,7 @@ export class GreatBattleScene extends Phaser.Scene {
       if (!container.scene) return;
       this.tweens.add({
         targets: container,
-        x: spec.exitX,
+        x: still ? spec.endX : spec.exitX,
         alpha: 0,
         duration: 680,
         ease: "Sine.easeIn",
@@ -3078,9 +2931,13 @@ export class GreatBattleScene extends Phaser.Scene {
     companionId: FinaleCompanionActionId,
   ): Phaser.GameObjects.Container {
     const width = this.scale.width;
+    // Keep the light and the word on the same mark, even without a fly-in.
+    const stage = (spec: CompanionCameoOptions) => stageCompanionCameo(this, reducedMotion(this)
+      ? { ...spec, startX: spec.x, startY: spec.y, wake: undefined, arrivalImpact: false }
+      : spec);
     switch (companionId) {
       case "glass-fish":
-        return stageCompanionCameo(this, {
+        return stage({
           textureKey: "finale-companion-glass-fish",
           startX: width + 110,
           startY: 700,
@@ -3106,12 +2963,12 @@ export class GreatBattleScene extends Phaser.Scene {
           },
         });
       case "lantern-moth":
-        return stageCompanionCameo(this, {
+        return stage({
           textureKey: "finale-companion-lantern-moth",
-          startX: width + 95,
-          startY: 530,
-          x: width * 0.32,
-          y: 575,
+          startX: -85,
+          startY: 615,
+          x: width * 0.15,
+          y: 637,
           height: 92,
           depth: 8,
           flipX: true,
@@ -3132,12 +2989,12 @@ export class GreatBattleScene extends Phaser.Scene {
           },
         });
       case "wisp-cat":
-        return stageCompanionCameo(this, {
+        return stage({
           textureKey: "finale-companion-wisp-cat",
-          startX: -100,
-          startY: 770,
-          x: width * 0.73,
-          y: 760,
+          startX: width + 100,
+          startY: 725,
+          x: width * 0.85,
+          y: 700,
           height: 108,
           depth: 8,
           shadowWidth: 86,
@@ -3157,7 +3014,7 @@ export class GreatBattleScene extends Phaser.Scene {
           },
         });
       case "brass-songbird":
-        return stageCompanionCameo(this, {
+        return stage({
           textureKey: "finale-companion-brass-songbird",
           startX: width + 90,
           startY: 485,
@@ -3190,9 +3047,10 @@ export class GreatBattleScene extends Phaser.Scene {
     exitX: number,
     exitY: number,
   ): void {
+    const still = reducedMotion(this);
     dismissCompanionCameo(this, companion, {
-      x: exitX,
-      y: exitY,
+      x: still ? companion.x : exitX,
+      y: still ? companion.y : exitY,
       durationMs: 680,
     });
   }
@@ -3305,7 +3163,7 @@ export class GreatBattleScene extends Phaser.Scene {
     this.preparePhase2RelicState();
     this.soundscape?.setMood(this.isKindnessDuel ? "finale-duel-kind" : "finale-duel");
 
-    this.band.setObjective("Face the Quiet Lord; watch for realm facets.");
+    this.band.setObjective("Watch for the echoes of the realms.");
     this.drawQuietLord(this.isForceDuel, this.isKindnessDuel);
 
     const lordX = this.quietLordContainer.x;
@@ -3359,7 +3217,7 @@ export class GreatBattleScene extends Phaser.Scene {
       alpha: forceDuel ? 0.5 : 0.4,
     });
 
-    const lordFigure = this.add.container(0, 0);
+    const lordFigure = this.add.container(0, 0).setData("planted", true);
     const lordSprite = makeQuietLordSprite(this).setPosition(0, 0);
     if (forceDuel) lordSprite.setTint(0xffd0d0);
 
@@ -3372,6 +3230,7 @@ export class GreatBattleScene extends Phaser.Scene {
     eyes.fillEllipse(-52, QUIET_LORD_EYE_Y - QUIET_LORD_FOOT_Y, 20, 12);
     eyes.fillEllipse(-24, QUIET_LORD_EYE_Y - QUIET_LORD_FOOT_Y, 20, 12);
     lordFigure.add([lordSprite, eyes]);
+    this.stitches = new LordStitches(this, lordFigure);
 
     // §5.5.11 — ≥3 kindness relics: Lord is slightly smaller (he shrinks rather than cracks)
     if (kindnessDuel) {
@@ -3488,7 +3347,7 @@ export class GreatBattleScene extends Phaser.Scene {
 
     let descLine: string;
     if (clearedCount >= 5) {
-      descLine = "He is smaller than the stories said. The realms you carried home flicker at his edges.";
+      descLine = "He is smaller than the stories said. Look closely. His cloak is coming apart at the seams.";
     } else if (clearedCount >= 3) {
       descLine = "He is vast but unsteady. Each realm you visited is a crack in his silence.";
     } else {
@@ -3523,7 +3382,7 @@ export class GreatBattleScene extends Phaser.Scene {
       return;
     }
     this.narration.say("finale_facets_intro");
-    this.band.setObjective("Watch each realm facet and answer any defense word.");
+    this.band.setObjective("A keepsake may answer for you. Type when a word appears.");
     this.time.delayedCall(2000, () => this.runFacetSequence(facets, 0));
   }
 
@@ -3537,17 +3396,20 @@ export class GreatBattleScene extends Phaser.Scene {
     // Telegraph — name the facet so the player learns the counter over replays.
     this.showFacetSigil(facet, counteredBy ? "countered" : "threat");
     this.narration.say(FACET_LINES[facet.id].telegraph);
-    this.band.setObjective(
-      counteredBy
-        ? `${facet.name} rises; a relic is ready to answer.`
-        : `${facet.name} rises; prepare to type its defense word.`,
-    );
+    const keepsake = counteredBy && RELICS[counteredBy]?.name;
+    this.band.setObjective(keepsake
+      ? `${keepsake} will answer ${facet.name} for you.`
+      : `Watch the sign of ${facet.name}. A word is coming.`);
     this.time.delayedCall(1700, () => {
       if (this.runOver) return;
       if (counteredBy) {
         // A relic answers it — neutralized, no challenge. The Lord flickers.
         this.narration.say(FACET_LINES[facet.id].countered);
-        this.band.setObjective(`${facet.name} is answered; hold steady.`);
+        const reply = `${keepsake} turns aside ${facet.name}.`;
+        this.band.setObjective(reply);
+        this.band.showNotice(reply, { label: "ally", itemId: counteredBy, durationMs: 1550 });
+        this.holdfast?.answer(facet.id, 1);
+        this.stitches?.answer(this.facetClaimOrigin().x, 1, facetInk[facet.id]);
         const from = this.facetClaimOrigin();
         const to = this.quietLordBodyTarget();
         playClaimLine(
@@ -3577,7 +3439,7 @@ export class GreatBattleScene extends Phaser.Scene {
   private runFacetChallenge(facet: Facet, onDone: () => void): void {
     if (this.runOver) return;
     // Dynamic prompt (the word varies) — same shape as the Phase-2c spell cue.
-    this.setNarrator(`${facet.name} crashes down — type:  ${facet.defenseWord}`);
+    this.setNarrator(`Answer ${facet.name} with “${facet.defenseWord}”`);
     this.band.setObjective(`Type ${facet.defenseWord} before the facet lands.`);
 
     let resolved = false;
@@ -3596,6 +3458,7 @@ export class GreatBattleScene extends Phaser.Scene {
       // success callback for another 320ms and must not turn into a late hit.
       if (target?.isComplete()) return;
       resolved = true;
+      this.holdfast?.answer(facet.id, 0);
       this.clearTargetAnchor(target);
       this.clearActiveTargets();
       this.playFacetImpact(facet, "landed");
@@ -3627,16 +3490,20 @@ export class GreatBattleScene extends Phaser.Scene {
           { color: UI_HEX.brass, depth: 6 },
         );
       },
-      onAdvance: () =>
-        this.facetSigil &&
-        playBodyTypePulse(this, this.facetSigil, {
-          kind: this.facetParticleKind(facet),
-          color: UI_HEX.brass,
-          offsetY: 0,
-          depth: 7,
-          ringRadius: 34,
-          durationMs: 260,
-        }),
+      burstColor: null,
+      onProgress: (cursor, length) => {
+        if (!this.facetSigil || resolved) return;
+        const f = cursor / length;
+        const color = facetInk[facet.id];
+        this.drawFacetSigilInto(this.facetSigil, facet.id, color, "threat");
+        castFacet(this, this.facetSigil, f, color);
+        this.stitches?.answer(wordPos.x, f, color);
+        this.holdfast?.answer(facet.id, f);
+      },
+      onSettled: () => {
+        this.narration.clear();
+        this.band.setObjective("");
+      },
       onComplete: () => {
         if (resolved) return;
         resolved = true;
@@ -3647,7 +3514,7 @@ export class GreatBattleScene extends Phaser.Scene {
         this.playFacetImpact(facet, "held");
         this.clearFacetSigil();
         this.narration.say("finale_facet_held");
-        this.band.setObjective(`${facet.name} is answered. Hold steady.`);
+        this.band.setObjective(`You turned aside ${facet.name}.`);
         finish();
       },
     });
@@ -3674,17 +3541,24 @@ export class GreatBattleScene extends Phaser.Scene {
   private showFacetSigil(facet: Facet, mode: "countered" | "threat"): void {
     this.clearFacetSigil(false);
 
-    const color = mode === "countered" ? UI_HEX.brass : UI_HEX.ember;
-    const alpha = mode === "countered" ? 0.46 : 0.6;
+    const color = mode === "countered" ? UI_HEX.brass : facetInk[facet.id];
+    const alpha = mode === "countered" ? .76 : .87;
+    const side = facet.id === "toll" || facet.id === "light" ? 1 : -1;
+    // Let the symbol emerge from the hem on its own side of the cloak.
+    // Leave his face and the letters of Again unobscured.
+    const x = this.scale.width / 2 + side * 262;
+    const y = 332;
     const channel = this.add
       .graphics()
       .setDepth(2.8)
       .setAlpha(0)
-      .setPosition(this.scale.width / 2, 0);
-    this.drawFacetChannelInto(channel, color, mode);
+      .setPosition(x, y);
+    const edge = this.quietLordClaimOrigin(side > 0 ? 40 : -106, 491);
+    channel.lineStyle(2, color, .7).lineBetween(-side * 75, 61, edge.x - x, edge.y - y);
+    wash(channel, 0, 0, 290, 290, color, .33);
     this.facetChannel = channel;
 
-    const g = this.add.graphics().setDepth(3).setAlpha(0).setPosition(this.scale.width / 2, 300);
+    const g = this.add.graphics().setDepth(3).setAlpha(0).setPosition(x, y);
     this.drawFacetSigilInto(g, facet.id, color, mode);
     this.facetSigil = g;
 
@@ -3702,22 +3576,11 @@ export class GreatBattleScene extends Phaser.Scene {
       duration: 520,
       ease: "Sine.easeOut",
     });
-    this.tweens.add({
-      targets: channel,
-      alpha: mode === "countered" ? 0.18 : 0.28,
-      duration: 1400,
-      yoyo: true,
-      repeat: -1,
-      ease: "Sine.easeInOut",
-    });
-    this.tweens.add({
+    decorativeTween(this, this.tweens.add({
       targets: g,
       angle: mode === "countered" ? 3 : -3,
-      duration: 1700,
-      yoyo: true,
-      repeat: -1,
-      ease: "Sine.easeInOut",
-    });
+      duration: 1700, yoyo: true, repeat: -1, ease: "Sine.easeInOut",
+    }));
   }
 
   private clearFacetSigil(fade = true): void {
@@ -3725,6 +3588,7 @@ export class GreatBattleScene extends Phaser.Scene {
     const channel = this.facetChannel;
     this.facetSigil = null;
     this.facetChannel = null;
+    this.stitches?.clear();
     if (sigil) this.tweens.killTweensOf(sigil);
     if (channel) this.tweens.killTweensOf(channel);
     if (!fade) {
@@ -3785,32 +3649,6 @@ export class GreatBattleScene extends Phaser.Scene {
     }
   }
 
-  private drawFacetChannelInto(
-    g: Phaser.GameObjects.Graphics,
-    color: number,
-    mode: "countered" | "threat",
-  ): void {
-    const alpha = mode === "countered" ? 0.38 : 0.48;
-    g.clear();
-    g.lineStyle(3, color, alpha);
-    g.beginPath();
-    g.moveTo(0, 372);
-    g.lineTo(-72, 432);
-    g.lineTo(-36, 505);
-    g.lineTo(0, 548);
-    g.lineTo(36, 505);
-    g.lineTo(72, 432);
-    g.lineTo(0, 372);
-    g.strokePath();
-
-    g.lineStyle(1, color, alpha * 0.72);
-    g.lineBetween(0, 396, 0, 542);
-    g.lineBetween(-58, 444, 58, 444);
-    g.lineBetween(-28, 502, 28, 502);
-    g.fillStyle(color, mode === "countered" ? 0.1 : 0.14);
-    g.fillCircle(0, 548, 36);
-  }
-
   private drawFacetSigilInto(
     g: Phaser.GameObjects.Graphics,
     facetId: FacetId,
@@ -3818,10 +3656,8 @@ export class GreatBattleScene extends Phaser.Scene {
     mode: "countered" | "threat",
   ): void {
     g.clear();
-    g.lineStyle(3, color, mode === "countered" ? 0.82 : 0.74);
-    g.strokeCircle(0, 0, 96);
-    g.lineStyle(1, color, mode === "countered" ? 0.38 : 0.32);
-    g.strokeCircle(0, 0, 122);
+    g.lineStyle(1.5, color, mode === "countered" ? .45 : .32).strokeCircle(0, 0, 96);
+    g.lineStyle(3.5, color, .94);
 
     if (facetId === "cold") {
       for (let i = 0; i < 6; i++) {
@@ -3887,12 +3723,13 @@ export class GreatBattleScene extends Phaser.Scene {
       this.band.setObjective("Bell's Tongue strikes; brace for the next counter.");
       this.time.delayedCall(1800, () => {
         this.playBellsTongueStrikeCue();
-        if (!reducedFlashes(this)) this.cameras.main.flash(300, 200, 200, 255, false);
+        this.stitches?.answer(this.quietLordContainer.x, 1, 0xa7d2dd);
+        this.holdfast?.answer("bells-tongue", 1);
         this.tweens.add({
           targets: this.quietLordContainer,
           alpha: 0.5,
-          scaleX: 0.95,
-          scaleY: 0.95,
+          scaleX: this.quietLordContainer.scaleX * .95,
+          scaleY: this.quietLordContainer.scaleY * .95,
           duration: 400,
           yoyo: true,
           ease: "Sine.easeInOut",
@@ -3937,10 +3774,9 @@ export class GreatBattleScene extends Phaser.Scene {
       onComplete: () => {
         playChime();
 
-        // §5.5.11 — force duel: camera flash + shake on each defeat
+        // Force fractures the cloak with each answer.
         if (this.isForceDuel) {
           this.playForceLordCrackCue("strike");
-          if (!reducedFlashes(this)) this.cameras.main.flash(200, 255, 180, 100, false);
           if (!reducedMotion(this)) this.cameras.main.shake(180, 0.006);
         }
 
@@ -3971,11 +3807,13 @@ export class GreatBattleScene extends Phaser.Scene {
       this.tetherCordBindUsed = true;
       this.showRelicNotice("finale_relic_tether_cord");
       this.playTetherCordBindCue();
-      this.band.setObjective("Type bound while the tether-cord holds him.");
+      const cord = windCord(this, this.quietLordContainer);
+      this.band.setObjective("Type bound while the Tether Cord holds him.");
       const wordPos = this.lordDuelWordPosition(0, 1, 492);
       const bindTarget = this.makeLordWord({
         scene: this,
         word: "bound",
+        onProgress: cord.respond,
         x: wordPos.x,
         y: wordPos.y,
         fontSize: 44,
@@ -3983,6 +3821,7 @@ export class GreatBattleScene extends Phaser.Scene {
         onComplete: () => {
           playChime();
           this.clearActiveTargets();
+          cord.release();
           this.narration.say("finale_phase2_breaks_free");
           this.time.delayedCall(600, () => this.runPhase2bRounds());
         },
@@ -4001,18 +3840,20 @@ export class GreatBattleScene extends Phaser.Scene {
     if (satchel.includes("master-key") && !this.masterKeyFlankUsed) {
       this.masterKeyFlankUsed = true;
       this.showRelicNotice("finale_relic_master_key");
-      this.playMasterKeyOpeningCue();
-      this.band.setObjective("Type flank through the Master-Key opening.");
+      const key = this.playMasterKeyOpeningCue();
+      this.band.setObjective("Type flank to turn the Master Key in the gate.");
       const flankTarget = this.makeWindowStrikeWord({
         scene: this,
         word: "flank",
-        x: this.scale.width * 0.15,
-        y: 500,
+        onProgress: key.respond,
+        x: 1370,
+        y: 651,
         fontSize: 38,
         onSettled: () => this.band.setObjective(""),
         onComplete: () => {
           playChime();
           this.clearActiveTargets();
+          key.release();
           // Deal bonus damage — Lord flickers
           this.tweens.add({
             targets: this.quietLordContainer,
@@ -4025,8 +3866,8 @@ export class GreatBattleScene extends Phaser.Scene {
       }, {
         kind: "mote",
         color: UI_HEX.brass,
-        sourceX: this.scale.width * 0.15,
-        sourceY: 548,
+        sourceX: 1383,
+        sourceY: 573,
         ringRadius: 36,
       });
       this.registerActiveTarget(flankTarget, { idleFloat: true });
@@ -4059,6 +3900,7 @@ export class GreatBattleScene extends Phaser.Scene {
     this.phase2Round1Words = round1Words;
 
     let remaining = 3;
+    let closeMoth: (() => void) | undefined;
     const round1Targets: TextWordTarget[] = [];
     for (let i = 0; i < 3; i++) {
       const word = round1Words[i]!;
@@ -4069,6 +3911,12 @@ export class GreatBattleScene extends Phaser.Scene {
         x: wordPos.x,
         y: wordPos.y,
         fontSize: 40,
+        onSettled: () => {
+          if (round1Targets.every(other => other.isComplete())) {
+            closeMoth?.();
+            this.band.setObjective("");
+          }
+        },
         onComplete: () => {
           playChime();
           remaining -= 1;
@@ -4099,7 +3947,7 @@ export class GreatBattleScene extends Phaser.Scene {
 
     // §5.5.9 — lantern-moth: lights throne when shadow falls (injected ~halfway through)
     if (hasLanternMoth) {
-      this.time.delayedCall(4000, () => this.applyLanternMothHitWindow(round1Targets));
+      this.time.delayedCall(4000, () => { closeMoth = this.applyLanternMothHitWindow(round1Targets); });
     }
   }
 
@@ -4114,6 +3962,7 @@ export class GreatBattleScene extends Phaser.Scene {
     const bonusTarget = this.makeWindowStrikeWord({
       scene: this,
       word: "light",
+      onProgress: companionLight(this, companion, "light"),
       x: wordPos.x,
       y: wordPos.y,
       fontSize: 40,
@@ -4145,7 +3994,7 @@ export class GreatBattleScene extends Phaser.Scene {
   }
 
   // §5.5.9 — lantern-moth: lights throne when shadow falls
-  private applyLanternMothHitWindow(roundTargets: readonly TextWordTarget[]): void {
+  private applyLanternMothHitWindow(roundTargets: readonly TextWordTarget[]): (() => void) | undefined {
     // The timer belongs to round 1. Another round's targets must not revive
     // this bonus or replace its objective after a fast clear, and fully typed
     // words waiting for their exit animation are already finished.
@@ -4154,24 +4003,13 @@ export class GreatBattleScene extends Phaser.Scene {
     this.showRelicNotice("finale_companion_lantern_moth", "ally");
     this.band.setObjective("Type throne to light the hall, or finish the duel words.");
     const companion = this.showFinaleCompanionAction("lantern-moth");
-    // Warm light overlay
-    const throneLight = this.add.graphics().setDepth(3).setAlpha(0);
-    throneLight.fillStyle(0xffd080, 0.18);
-    throneLight.fillRect(0, 0, this.scale.width, this.scale.height);
-    this.tweens.add({
-      targets: throneLight,
-      alpha: 1,
-      duration: 400,
-      yoyo: true,
-      hold: 1200,
-      onComplete: () => throneLight.destroy(),
-    });
     this.playLanternMothThroneCue();
 
     // Spawn a bonus hit-window word on the side
     const bonusTarget = this.makeWindowStrikeWord({
       scene: this,
       word: "throne",
+      onProgress: companionLight(this, companion, "throne"),
       onSettled: () => {
         if (roundTargets.some(target => this.activeTargets.includes(target) && !target.isComplete())) {
           this.band.setObjective("Clear the remaining duel words to weaken the Quiet Lord.");
@@ -4190,7 +4028,7 @@ export class GreatBattleScene extends Phaser.Scene {
           yoyo: true,
         });
         playActorAttention(this, companion, { scale: 1.05, durationMs: 220 });
-        this.dismissFinaleCompanionAction(companion, 330, 510);
+        this.dismissFinaleCompanionAction(companion, -85, 540);
         this.typingInput.unregister(bonusTarget);
         const idx = this.activeTargets.indexOf(bonusTarget);
         if (idx >= 0) this.activeTargets.splice(idx, 1);
@@ -4204,9 +4042,18 @@ export class GreatBattleScene extends Phaser.Scene {
       ringRadius: 36,
     });
     this.registerActiveTarget(bonusTarget, { idleFloat: true });
-    this.time.delayedCall(5200, () => {
-      if (companion.scene) this.dismissFinaleCompanionAction(companion, 330, 510);
-    });
+    // A player can take as long as needed. The last required answer
+    // retires the unplayed opening immediately, before its own fade.
+    return () => {
+      if (bonusTarget.isComplete()) return;
+      const index = this.activeTargets.indexOf(bonusTarget);
+      if (index < 0) return;
+      this.clearTargetAnchor(bonusTarget);
+      this.typingInput.unregister(bonusTarget);
+      this.activeTargets.splice(index, 1);
+      bonusTarget.destroy();
+      this.dismissFinaleCompanionAction(companion, -85, 540);
+    };
   }
 
   // §5.5.11 — the Lord's whirlwind attack between rounds. Wren must type
@@ -4220,21 +4067,7 @@ export class GreatBattleScene extends Phaser.Scene {
         this.whirlwindCancelAnnounced = true;
         this.showRelicNotice("finale_relic_windphrase_chant");
         this.band.setObjective("Wind-Phrase and Quiet-Chant cancel the whirlwind.");
-        this.playWhirlwindCancelCue();
-        const pulse = this.add.graphics().setDepth(3).setAlpha(0);
-        pulse.fillStyle(PALETTE_HEX.frost, 0.22);
-        pulse.fillRect(0, 0, this.scale.width, this.scale.height);
-        this.tweens.add({
-          targets: pulse,
-          alpha: 1,
-          duration: 350,
-          yoyo: true,
-          hold: 250,
-          onComplete: () => {
-            pulse.destroy();
-            this.time.delayedCall(1100, () => onDone());
-          },
-        });
+        this.playWhirlwindCancelCue(onDone);
         return;
       }
       onDone();
@@ -4244,32 +4077,19 @@ export class GreatBattleScene extends Phaser.Scene {
     this.narration.say("finale_phase2_whirlwind");
     this.band.setObjective("Type hold to brace through the whirlwind.");
 
-    const overlay = this.add.graphics().setDepth(2).setAlpha(0);
-    overlay.fillStyle(PALETTE_HEX.dim, 0.28);
-    overlay.fillRect(0, 0, this.scale.width, this.scale.height);
-
     const swirl = this.add.graphics().setDepth(4).setAlpha(0);
-    swirl.lineStyle(2, PALETTE_HEX.frost, 0.6);
-    for (let r = 30; r <= 110; r += 20) {
-      swirl.strokeCircle(0, 0, r);
-    }
-    swirl.x = this.scale.width / 2;
-    swirl.y = 250;
-
-    this.tweens.add({
-      targets: [overlay, swirl],
-      alpha: 1,
-      duration: 350,
-    });
+    // Wind forms above the answer, away from the hood and the caption.
+    const wordPos = this.lordDuelWordPosition(1, 2, 480);
+    swirl.setPosition(wordPos.x, wordPos.y - 156);
+    unwind(swirl, 0, reducedFlashes(this));
+    this.tweens.add({ targets: swirl, alpha: 1, duration: 350 });
     const swirlTween = this.tweens.add({
-      targets: swirl,
-      rotation: Math.PI * 4,
-      duration: 6000,
+      targets: swirl, rotation: Math.PI * 2, duration: 4200, repeat: -1,
     });
+    decorativeTween(this, swirlTween);
 
     if (!reducedMotion(this)) this.cameras.main.shake(240, 0.004);
 
-    const wordPos = this.lordDuelWordPosition(1, 2, 480);
     const defenseTarget = this.makeWhirlwindDefenseWord({
       scene: this,
       word: "hold",
@@ -4285,11 +4105,10 @@ export class GreatBattleScene extends Phaser.Scene {
         swirlTween.stop();
         this.clearActiveTargets();
         this.tweens.add({
-          targets: [overlay, swirl],
+          targets: swirl,
           alpha: 0,
           duration: 350,
           onComplete: () => {
-            overlay.destroy();
             swirl.destroy();
             this.time.delayedCall(400, () => onDone());
           },
@@ -4308,6 +4127,7 @@ export class GreatBattleScene extends Phaser.Scene {
     const flankTarget = this.makeWindowStrikeWord({
       scene: this,
       word: "flank",
+      onProgress: companionLight(this, companion, "flank"),
       x: this.scale.width * 0.85,
       y: 500,
       fontSize: 38,
@@ -4332,7 +4152,7 @@ export class GreatBattleScene extends Phaser.Scene {
       kind: "mist",
       color: 0x9fb69a,
       sourceX: this.scale.width * 0.85,
-      sourceY: 550,
+      sourceY: 609,
       ringRadius: 36,
     });
     this.registerActiveTarget(flankTarget, { idleFloat: true });
@@ -4441,7 +4261,7 @@ export class GreatBattleScene extends Phaser.Scene {
       duration: 500,
       onComplete: () => this.strikeLineGraphic.destroy(),
     });
-    // "Again." now glows
+    // The name is legible. The period still belongs to the final sentence.
     this.tweens.add({
       targets: this.againText,
       duration: 700,
@@ -4536,8 +4356,7 @@ export class GreatBattleScene extends Phaser.Scene {
   private playKindnessMissCue(target?: TextWordTarget): void {
     const sourceX = target?.getAnchorX() ?? this.scale.width / 2;
     const sourceY = target?.getAnchorY() ?? this.scale.height / 2;
-    const wardX = this.wallWard?.scene ? this.wallWard.x : WALL_WARD.x;
-    const wardY = this.wallWard?.scene ? this.wallWard.y - 34 : WALL_WARD.y - 34;
+    const { x: wardX, y: wardY } = this.wrenDefenderClaimOrigin();
 
     playClaimLine(
       this,
@@ -4580,6 +4399,9 @@ export class GreatBattleScene extends Phaser.Scene {
 
   private startPhase3(): void {
     this.clearActiveTargets();
+    // The last line is safe. Retire the stakes before the player types it.
+    this.candleGroup.setAlpha(0);
+    this.candleLabel.setAlpha(0);
 
     const satchel = this.store.get().satchel;
     const hasAnyCompanion = COMPANION_IDS.some((id) => satchel.includes(id));
@@ -4589,17 +4411,17 @@ export class GreatBattleScene extends Phaser.Scene {
     // final words. Keep that silence owned so pause/resume cannot revive combat.
     this.soundscape?.setMood(walkedAlone || !hasAnyCompanion ? "finale-silence" : "finale-phrase");
 
-    // Pull the surviving word out of the Quiet Lord, then bring Wren back into
-    // the courtyard. The final phrase now travels between a visible speaker
-    // and a wounded remnant instead of resolving as text floating over the UI.
+    // The cloak vanishes. Leave his name over the very same footprints.
+    this.stitches = undefined;
     this.quietLordContainer.remove(this.againText);
     this.quietLordContainer.destroy();
     if (this.strikeLineGraphic?.scene) {
       this.strikeLineGraphic.destroy();
     }
-    const remnantX = this.scale.width / 2 + 120;
+    // The period needs a dark patch of sky beside it, clear of the tower.
+    const remnantX = this.scale.width / 2 - 64;
     const remnantY = 430;
-    this.drawWrenDefender(this.scale.width / 2 - 320, 806, 6);
+    this.stepDefender(this.scale.width / 2 - 320, 806, 6);
     this.againText.setPosition(remnantX, remnantY);
     this.againText.setColor("#d4b8ff");
     this.againText.setDepth(10);
@@ -4620,98 +4442,24 @@ export class GreatBattleScene extends Phaser.Scene {
       durationMs: 560,
     });
 
-    // Let the remnant settle into the scar while Wren steps into frame.
-    this.tweens.add({
-      targets: this.againText,
-      x: remnantX,
-      y: remnantY,
-      duration: 600,
-      ease: "Sine.easeOut",
-      onComplete: () => {
-        this.againText.setStyle({ fontSize: `${FINAL_AGAIN_FONT_SIZE}px` });
-      },
-    });
-
-    // Slightly dim the castle background
-    const dimOverlay = this.add.graphics().setDepth(2);
-    dimOverlay.fillStyle(0x000000, 0.25);
-    dimOverlay.fillRect(0, 0, this.scale.width, this.scale.height);
-
+    this.againText.setStyle({ fontSize: `${FINAL_AGAIN_FONT_SIZE}px` });
     this.time.delayedCall(800, () => this.deliverFinalPhrase());
   }
 
   private drawAgainRemnant(): void {
-    const remnant = this.add
-      .container(this.againText.x, this.againText.y + 68)
-      .setDepth(7)
-      .setAlpha(0)
-      .setScale(0.92);
-
-    const scar = this.add.graphics();
-    scar.fillStyle(0x05040a, 0.4);
-    scar.fillPoints([
-      new Phaser.Geom.Point(-194, 18),
-      new Phaser.Geom.Point(-148, -7),
-      new Phaser.Geom.Point(-82, 4),
-      new Phaser.Geom.Point(-28, -12),
-      new Phaser.Geom.Point(36, 1),
-      new Phaser.Geom.Point(92, -9),
-      new Phaser.Geom.Point(154, 5),
-      new Phaser.Geom.Point(196, 22),
-      new Phaser.Geom.Point(132, 34),
-      new Phaser.Geom.Point(52, 29),
-      new Phaser.Geom.Point(-26, 37),
-      new Phaser.Geom.Point(-112, 31),
-    ], true);
-    scar.fillStyle(0x21172f, 0.38);
-    scar.fillTriangle(-142, 5, -112, -30, -86, 11);
-    scar.fillTriangle(-32, 3, -6, -42, 20, 6);
-    scar.fillTriangle(86, 7, 118, -25, 142, 14);
-
-    scar.lineStyle(2, 0xd4b8ff, 0.4);
-    for (const crack of [
-      [-182, 18, -120, 6, -70, 15],
-      [-96, 28, -38, 8, 18, 20],
-      [24, 20, 78, 5, 152, 18],
-      [-8, -5, -2, -26, 6, -39],
-    ] as const) {
-      scar.beginPath();
-      scar.moveTo(crack[0], crack[1]);
-      scar.lineTo(crack[2], crack[3]);
-      scar.lineTo(crack[4], crack[5]);
-      scar.strokePath();
+    const g = this.add.graphics().setPosition(this.scale.width / 2, QUIET_LORD_FOOT_Y).setDepth(5);
+    g.setAlpha(reducedFlashes(this) ? .6 : 1);
+    wash(g, -64, -225, 433, 181, 0xae86ed, .27);
+    wash(g, -14, 5, 324, 48, 0x9871ce, .34);
+    for (const sign of [-1, 1]) {
+      const x = sign * 39 - 11;
+      wash(g, x, 0, 89, 20, 0xe2cbff, .54);
+      trace(g, [[x - 12, 0], [x + 8, -4], [x + sign * 32, -1], [x + sign * 51, -5]], 1, 0xc2a5fb, 1.4, .48);
+      for (let i = 0; i < 13; i++) {
+        const px = x - i * 4 + Math.sin(i * .7) * 16 + sign * Math.cos(i * .53) * 19;
+        g.fillStyle(0xc9b6ff, .3 + .14 * Math.sin(i)).fillEllipse(px, -12 - i * 13, 2 + i % 3, 4 + i % 5);
+      }
     }
-    scar.lineStyle(1, UI_HEX.brass, 0.28);
-    scar.lineBetween(-146, 24, -78, 14);
-    scar.lineBetween(42, 16, 116, 25);
-    scar.fillStyle(0xd4b8ff, 0.24);
-    scar.fillCircle(-64, 13, 4);
-    scar.fillCircle(74, 10, 3.5);
-    scar.fillStyle(UI_HEX.brass, 0.24);
-    scar.fillCircle(164, 20, 3);
-
-    remnant.add(scar);
-    this.tweens.add({
-      targets: remnant,
-      alpha: 0.82,
-      scale: 1,
-      duration: 420,
-      ease: "Sine.easeOut",
-    });
-
-    addContainerWake(this, remnant, {
-      kind: "mote",
-      intervalMs: 520,
-      spreadX: 165,
-      spreadY: 28,
-      color: 0xd4b8ff,
-      alpha: 0.14,
-      size: 2.6,
-      depth: 7.2,
-      driftX: 22,
-      driftY: -40,
-      durationMs: 1050,
-    });
   }
 
   private deliverFinalPhrase(): void {
@@ -4734,14 +4482,17 @@ export class GreatBattleScene extends Phaser.Scene {
     this.betweenPhraseWords = idx > 0;
     const finalWord = idx === words.length - 1;
     const wordPos = this.finalPhraseWordPosition(idx);
+    const prefix = words.slice(0, idx).join("").length;
+    const total = words.join("").length;
     const target = this.makeFinalPhraseWord({
       scene: this,
       word,
       x: wordPos.x,
       y: wordPos.y,
       fontSize: 44,
-      onAdvance: () => {
-        this.betweenPhraseWords = false;
+      onProgress: cursor => {
+        this.betweenPhraseWords = idx > 0 && cursor === 0;
+        this.holdfast?.phrase((prefix + cursor) / total);
         // The same scene clock pauses with the chapter. Assistance consumes
         // its timer before advancing, so it cannot trigger a second song.
         if (this.brassSongbirdActiveTarget === target && this.brassSongbirdStallTimer) {
@@ -4766,26 +4517,12 @@ export class GreatBattleScene extends Phaser.Scene {
       onComplete: () => {
         if (finalWord) this.commitFinalVictory();
         playChime();
-        // Brighten the Again. text slightly
-        const currentAlpha = this.againText.alpha;
-        this.tweens.add({
-          targets: this.againText,
-          alpha: Math.min(1, currentAlpha + 0.05),
-          duration: 200,
-        });
-        // Step up screen brightness overlay
-        this.brightnessAlpha = Math.min(0.15, this.brightnessAlpha + 0.02);
-        this.screenBrightnessOverlay.clear();
-        this.screenBrightnessOverlay.fillStyle(0xffffff, this.brightnessAlpha);
-        this.screenBrightnessOverlay.fillRect(0, 0, this.scale.width, this.scale.height);
-        this.screenBrightnessOverlay.setAlpha(1);
-
         if (finalWord) {
           this.time.delayedCall(200, () => this.runFinalPhraseWords(words, idx + 1));
         }
       },
     });
-    this.registerActiveTarget(target, { idleFloat: true, idleIndex: idx });
+    this.registerActiveTarget(target);
     this.brassSongbirdActiveTarget = target;
 
     // §5.5.9 — brass-songbird: if Wren stalls >4s on a word, sing the next 3 letters
@@ -4840,7 +4577,7 @@ export class GreatBattleScene extends Phaser.Scene {
     // §5.5.10 — the period click-in. The word the realms spelled out letter by
     // letter (A → Ag → … → Again, no period) completes HERE: after a still beat
     // on "Again", the period SNAPS into place — "that's been the word the whole
-    // time." A discrete beat before the white-out.
+    // time." A discrete beat before the fade.
     this.runPeriodSeal(() => this.runWinFlash());
   }
 
@@ -4851,6 +4588,7 @@ export class GreatBattleScene extends Phaser.Scene {
 
   private runPeriodSeal(onDone: () => void): void {
     this.narration.clear();
+    this.band.fadeForEnding();
     this.closingWord = "Again";
     // The period, slammed in at the right edge of the grounded "Again". Same
     // serif/size/colour so it reads as the word completing, not a new element.
@@ -4881,43 +4619,35 @@ export class GreatBattleScene extends Phaser.Scene {
         count: 9,
         durationMs: 360,
       });
-      this.tweens.add({
-        targets: period,
-        alpha: 1,
-        scale: 1,
-        duration: 160,
-        ease: "Back.easeOut",
-      });
-      // A small punch on the whole word as the period seats.
-      this.tweens.add({
-        targets: this.againText,
-        scale: { from: 1, to: 1.06 },
-        duration: 160,
-        yoyo: true,
-        ease: "Sine.easeOut",
-      });
-      // Hold the realization, then carry on to the white-out.
+      if (reducedMotion(this)) period.setScale(1).setAlpha(1);
+      else {
+        this.tweens.add({ targets: period, alpha: 1, scale: 1, duration: 160, ease: "Back.easeOut" });
+        this.tweens.add({
+          targets: this.againText, scale: { from: 1, to: 1.06 }, duration: 160,
+          yoyo: true, ease: "Sine.easeOut",
+        });
+      }
+      // Hold the realization, then carry the light home.
       this.time.delayedCall(1700, onDone);
     });
   }
 
   private runWinFlash(): void {
-    // White flash
-    const whiteFlash = this.add.graphics().setDepth(50);
-    whiteFlash.fillStyle(reducedFlashes(this) ? 0x0b0a0f : 0xffffff, 1);
-    whiteFlash.fillRect(0, 0, this.scale.width, this.scale.height);
-    whiteFlash.setAlpha(0);
+    // Carry the warmth of the lit windows into the study.
+    const cover = this.add.graphics().setDepth(1951);
+    cover.fillStyle(reducedFlashes(this) ? 0x0b0a0f : 0xffe8bd, 1);
+    cover.fillRect(0, 0, this.scale.width, this.scale.height);
+    cover.setAlpha(0);
 
     this.tweens.add({
-      targets: whiteFlash,
+      targets: cover,
       alpha: 1,
       duration: 600,
       ease: "Sine.easeIn",
       onComplete: () => {
-        // Hold white for 500ms
+        // Hold the cover through the camera fade so the battlefield
+        // cannot flash back between the seal and the study.
         this.time.delayedCall(500, () => {
-          // Fade to black via camera
-          whiteFlash.setAlpha(0);
           this.cameras.main.fadeOut(1000, 0, 0, 0);
           this.cameras.main.once(
             Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE,

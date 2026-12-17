@@ -1,4 +1,6 @@
 import { assert, assertEqual, suite } from "./_assert";
+import { HomeStudy } from "../src/game/homeStudy";
+import { selectFinalPhrase } from "../src/game/relicAlignment";
 import { homecomingLines } from "../src/game/homecoming";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
@@ -32,13 +34,13 @@ function reunionHarness(reduced: boolean, onLight: () => void, onBreath: () => v
   const code = ts.transpileModule(`class Harness { ${method.getText(source)} }`, {
     compilerOptions: { target: ts.ScriptTarget.ES2022 },
   }).outputText;
-  return new Function("reducedMotion", "addLocalGroundShadow", "applySceneActorLighting", "addIdleBreath",
-    `${code}; return Harness;`)(() => reduced, () => ({ shadow: true }), onLight, onBreath);
+  return new Function("setWrenPose", "reducedMotion", "addLocalGroundShadow", "applySceneActorLighting", "addIdleBreath",
+    `${code}; return Harness;`)(() => {}, () => reduced, () => ({ shadow: true }), onLight, onBreath);
 }
 
 function actor(x: number, y = 950) {
   return { scene: true, x, y, visible: true, children: [] as unknown[],
-    setDepth() { return this; },
+    setData() { return this; }, setDepth() { return this; },
     setVisible(value: boolean) { this.visible = value; return this; },
     add(child: unknown) { this.children.push(child); return this; },
   };
@@ -58,7 +60,7 @@ await suite("Homecoming reunion: both siblings meet Wren before their held embra
     const wren = actor(1000);
     const sibling = actor(1430);
     Object.assign(s, {
-      leaving: false, wrenActor: wren, siblingActor: sibling, reunionActor: null,
+      leaving: false, wrenImage: { setScale() {}, height: 320 }, wrenActor: wren, siblingActor: sibling, reunionActor: null,
       store: { get: () => ({ wrenGender: gender }) },
       add: {
         container(x: number, y: number) { pairs += 1; return actor(x, y); },
@@ -107,7 +109,7 @@ await suite("Homecoming reunion: legacy saves and leaving during movement remain
   let finish: (() => void) | undefined;
   let ready = 0;
   Object.assign(moving, {
-    leaving: false, wrenActor: actor(1000), siblingActor: actor(1430), reunionActor: null,
+    leaving: false, wrenImage: { setScale() {}, height: 320 }, wrenActor: actor(1000), siblingActor: actor(1430), reunionActor: null,
     store: { get: () => ({ wrenGender: "girl" }) },
     add: { container: actor, image: () => ({ height: 1600,
       setOrigin() { return this; }, setScale() { return this; } }) },
@@ -154,6 +156,7 @@ function homecomingFixture(gender: "boy" | "girl" | null = "boy", reduced = fals
   const noop = () => {};
   const node = (x = 0, y = 0): any => ({ scene: true, x, y, width: 100, height: 30, scaleX: 1, scaleY: 1,
     visible: true, children: [], parentContainer: null, commands: [],
+    setData() { return this; }, setResolution() { return this; },
     setDepth(value: number) { this.depth = value; return this; },
     setOrigin(x: number, y = x) { this.origin = [x, y]; return this; },
     setPosition(x: number, y: number) { this.x = x; this.y = y; return this; },
@@ -176,12 +179,13 @@ function homecomingFixture(gender: "boy" | "girl" | null = "boy", reduced = fals
       return { transformPoint: (x: number, y: number) => ({ x: at.x + x * this.scaleX, y: at.y + y * this.scaleY }) };
     },
     clear() { this.commands = []; return this; },
-    ...Object.fromEntries(["fillStyle", "fillRoundedRect", "lineStyle", "strokeRoundedRect", "lineBetween", "strokeCircle"].map(name =>
+    ...Object.fromEntries(["fillStyle", "fillRoundedRect", "fillEllipse", "fillCircle", "fillPoints", "strokeEllipse", "lineStyle", "strokeRoundedRect", "lineBetween", "strokeCircle"].map(name =>
       [name, function(this: any, ...args: any[]) { this.commands.push([name, ...args]); return this; }])),
   });
-  const Arrival = new Function("installSoundscape", "beginAssetLoad", "assetLoadBlocked", ...Object.keys(assets), "preloadWren", "installChapterMenu", "addLocalGroundShadow",
+  const Arrival = new Function("HomeStudy", "selectFinalPhrase", "makeWrenCarryHands", "setWrenPose", "installSoundscape", "beginAssetLoad", "assetLoadBlocked", ...Object.keys(assets), "preloadWren", "installChapterMenu", "addLocalGroundShadow",
     "applySceneActorLighting", "addIdleBreath", "makeWrenSprite", "makeSiblingDrawing", "NarrationManager", "ChapterReading",
     "homecomingLines", "reducedMotion", "rememberLocalSaveNotice", "CloudSaveError", "SERIF", "UI_CSS", "UI_HEX", "cornerTicks", `${code}; return Arrival;`)(
+    HomeStudy, selectFinalPhrase, node, noop,
     // Artwork failure lifecycle is covered separately; this fixture isolates the homecoming.
     () => ({ setMood: noop, stop: noop }), noop, () => false,
     ...Object.values(assets), noop, () => ({ handleKey: () => false, destroy: noop }), () => node(), noop, noop,
@@ -194,6 +198,7 @@ function homecomingFixture(gender: "boy" | "girl" | null = "boy", reduced = fals
   state.realms["great-battle"] = { cleared: true, choices: { homecomingStarted: "yes" } };
   const store = overrideStore ?? { get: () => state, update(mutator: (state: SaveState) => void) { mutator(state); }, async flush() {} };
   Object.assign(scene, {
+    data: { get: () => ({ get: () => ({ reducedMotion: reduced }) }) },
     scale: { width: 1920 }, time: { now: 0 },
     load: { image: (key: string, path: string) => loaded.set(key, path) },
     add: {
@@ -206,7 +211,7 @@ function homecomingFixture(gender: "boy" | "girl" | null = "boy", reduced = fals
       graphics() { const graphic = node(); graphics.push(graphic); return graphic; },
       rectangle: node, text: node,
     },
-    tweens: { add(tween: any) { tweens.push(tween); }, killTweensOf(target: any) { tweens.filter(t => t.targets === target).forEach(t => { t.cancelled = true; }); } },
+    tweens: { addCounter(t: any) { t.onUpdate({ getValue: () => .55 }); t.onComplete(); }, add(tween: any) { tweens.push(tween); }, killTweensOf(target: any) { tweens.filter(t => t.targets === target).forEach(t => { t.cancelled = true; }); } },
     input: { keyboard: { on(_name: string, callback: typeof onKey) { onKey = callback; }, off() { onKey = undefined; } } },
     events: { on: noop, off: noop, emit: noop, once(_name: string, callback: () => void) { shutdown.push(callback); } },
     cameras: { main: { fadeIn: noop } }, scene: { start: (...args: any[]) => starts.push(args) },
@@ -247,7 +252,7 @@ await suite("Homecoming drawing: one carried opening sketch unfolds, rests besid
     assertEqual(paper.commands.filter((c: any[]) => c[0] === "lineBetween"), [
       ["lineBetween", -14, -5, -3, -14], ["lineBetween", -3, -14, 10, 3], ["lineBetween", -10, 6, 14, 6],
     ], "the visible keepsake retains the exact three-stroke Opening drawing");
-    assertEqual(paper.getWorldTransformMatrix().transformPoint(0, 0), { x: 1020, y: 838 }, "the paper starts at Opening's accepted local hand anchor");
+    assertEqual(paper.getWorldTransformMatrix().transformPoint(0, 0), { x: 1000, y: 779 }, "the paper sits just above both painted palms");
     f.key();
     assertEqual(f.captions.length, 2, "the unchanged Saga caption is readable during the return, without a new card");
     assertEqual(f.captions[1], homecomingLines("boy")[1].text, "the authored emotional line is retained exactly");
@@ -257,27 +262,27 @@ await suite("Homecoming drawing: one carried opening sketch unfolds, rests besid
       assertEqual([f.captions.length, f.tweens.length], [2, 1], "early Continue keys cannot duplicate or bypass the unfold");
       assertEqual([wren.x, wren.y, sibling.x, sibling.y], [1000, 950, 1430, 950], "unfolding cannot move the accepted world foot anchors");
       f.finish(f.tweens[0]);
-      assertEqual(paper.getWorldTransformMatrix().transformPoint(0, 0), { x: 1020, y: 838 }, "release from the hand has no world-position jump");
+      assertEqual(paper.getWorldTransformMatrix().transformPoint(0, 0), { x: 1000, y: 779 }, "release from the hand has no world-position jump");
       assertEqual(paper.parentContainer, null, "the same paper leaves the hand rather than spawning a second drawing");
       f.finish(f.tweens[1]);
       assert(!s.reading.next && !s.reunionActor.visible, "the paper reaches the desk before the existing embrace starts");
       f.finish(f.tweens[2]); f.finish(f.tweens[3]);
     } else assertEqual(f.tweens.length, 0, "reduced motion settles both return and embrace without travel tweens");
     assertEqual(s.returnedDrawing, paper, "the same single keepsake persists through the hand-to-desk transition");
-    assertEqual([paper.x, paper.y, paper.scaleX, paper.scaleY, paper.angle], [786, 664, 1.3, .7, -7], "the returned paper lies flat on the painted desktop");
+    assertEqual([paper.x, paper.y, paper.scaleX, paper.scaleY, paper.angle], [800, 651, 1.3, .7, -7], "the returned paper lies flat on the painted desktop");
     assert(s.drawingOnDesk && !paper.parentContainer && s.reunionActor.visible && s.reading.next, "only the settled embrace unlocks the original sibling Continue");
-    assertEqual([s.deskAlmanac.x, s.deskAlmanac.y], [708, 655], "the returned drawing rests beside the visible desk Almanac");
+    assertEqual([s.study.book.x, s.study.book.y], [708, 655], "the returned drawing rests beside the visible desk Almanac");
     f.key("Enter", true);
     assertEqual(f.captions.length, 2, "a held Continue key cannot skip the sibling response");
     f.key();
     assertEqual(f.captions, homecomingLines("boy").map(line => line.text), "there are still exactly the original three story cards");
-    assert(s.deskAlmanac.commands.some((c: any[]) => c[0] === "strokeCircle"), "Runa's original final card closes the visible Almanac");
+    assert(s.study.book.commands.some((c: any[]) => c[0] === "strokeCircle"), "Runa's original final card closes the visible Almanac");
     f.key();
     assert(s.reading.next && paper.scene, "the original credits gate retains the returned drawing on the desk");
     f.key(); f.key();
     await f.settle();
     assertEqual(f.starts.map(args => args[0]), ["PortalChamberScene"], "the fourth original Continue returns to the library exactly once");
-    assert(!paper.scene && !s.returnedDrawing && !s.deskAlmanac, "leaving clears both owned desk props");
+    assert(!paper.scene && !s.returnedDrawing && !s.study, "leaving clears both owned desk props");
   }
 });
 
@@ -287,12 +292,12 @@ await suite("Homecoming drawing: leaving, shutdown and scene reuse cannot revive
     f.key();
     if (phase !== "unfold") f.finish(f.tweens[0]);
     if (phase === "embrace") f.finish(f.tweens[1]);
-    const paper = s.returnedDrawing, book = s.deskAlmanac, before = f.captions.length;
+    const paper = s.returnedDrawing, book = s.study.book, before = f.captions.length;
     if (exit === "leave") await s.returnToLibrary();
     else if (exit === "shutdown") f.shutdown();
     else s.init({ store: f.store });
     for (const tween of [...f.tweens]) tween.onComplete?.();
-    assert(!paper.scene && !book.scene && !s.returnedDrawing && !s.deskAlmanac, `${phase}/${exit}: no carried or desk keepsake survives cleanup`);
+    assert(!paper.scene && !book.scene && !s.returnedDrawing && !s.study, `${phase}/${exit}: no carried or desk keepsake survives cleanup`);
     assertEqual(f.captions.length, before, `${phase}/${exit}: late callbacks cannot replay a story card`);
     assert(!s.reading.next, `${phase}/${exit}: late callbacks cannot reopen the consumed Continue`);
   }
@@ -304,12 +309,15 @@ await suite("Homecoming drawing: leaving, shutdown and scene reuse cannot revive
 await suite("Homecoming drawing: Magnus and legacy returns retain their original cards without Saga's props", async () => {
   for (const gender of ["girl", null] as const) for (const reduced of [false, true]) {
     const f = homecomingFixture(gender, reduced), s = f.scene;
-    assert(!s.returnedDrawing && !s.deskAlmanac, "the other identity and old saves cannot inherit Saga's drawing/book staging");
+    assert(!s.returnedDrawing && s.study?.book?.scene, "the Almanac is always present, but the drawing belongs to Saga");
     f.key();
     if (gender && !reduced) f.tweens.forEach(f.finish);
     assert(s.reading.next, "the original sibling/neutral card retains its one Continue");
     assertEqual(f.captions, homecomingLines(gender).slice(0, 2).map(line => line.text), "the original narrative sequence remains unchanged");
-    f.key(); f.key(); f.key();
+    f.key();
+    assert(!s.study.page.visible && s.study.book.commands.some((c: any[]) => c[0] === "strokeCircle"),
+      "Runa closes a real book on every family route");
+    f.key(); f.key();
     await f.settle();
     assertEqual(f.starts.map(args => args[0]), ["PortalChamberScene"], "the original three cards and credits still return to the library");
   }
@@ -357,6 +365,25 @@ await suite("Homecoming recovery: the final phrase saves victory before its anim
   assertEqual(completed.get().runId, initial.runId, "completion never starts a new run");
 });
 
+await suite("Homecoming recovery: a late handoff cannot replace the retry prompt after a save failure", async () => {
+  for (const gender of ["boy", "girl"] as const) {
+    const f = homecomingFixture(gender);
+    f.key();
+    if (gender === "boy") f.finish(f.tweens[0]);
+    const before = [...f.captions];
+    f.store.flush = async () => { throw new Error("No space"); };
+    await f.scene.returnToLibrary();
+    const retry = f.scene.reading.next;
+    for (const t of f.tweens) f.finish(t);
+    assert(retry && f.scene.reading.next === retry, "only the failed save owns Continue");
+    assertEqual(f.captions, before, "another reunion caption cannot replace the retry");
+    f.store.flush = async () => {};
+    f.key();
+    await f.settle();
+    assertEqual(f.starts.length, 1, "the same Continue can still leave safely");
+  }
+});
+
 await suite("Homecoming recovery: local write failure keeps the reunion visible and retry waits for durability", async () => {
   const f = homecomingFixture("boy", true), s = f.scene;
   let fail = true; let writes = 0;
@@ -364,7 +391,7 @@ await suite("Homecoming recovery: local write failure keeps the reunion visible 
   f.key(); f.key(); f.key();
   await s.returnToLibrary();
   assertEqual([f.starts.length, s.leaving, writes], [0, false, 1], "a failed local save cannot depart or strand input behind a busy flag");
-  assert(s.returnedDrawing?.scene && s.deskAlmanac?.scene && s.reading.next, "failure retains the visible reunion/desk and a working retry Continue");
+  assert(s.returnedDrawing?.scene && s.study.book?.scene && s.reading.next, "failure retains the visible reunion/desk and a working retry Continue");
   assert(s.returnStatus.visible && s.returnStatus.text.includes("Saving could not finish") && s.returnStatus.depth > 25,
     "failure explains retry above the credits panel without hiding its message behind the ending artwork");
   fail = false; await s.returnToLibrary();
@@ -437,12 +464,11 @@ await suite("Finale recovery: the last target settles victory durably before its
     const scene = new Finale(); Object.assign(scene, {
       store, scale: { width: 1920, height: 1080 }, band: { setObjective: noop }, setNarrator: noop,
       finalPhraseWordPosition: () => ({ x: 960, y: 500 }),
-      createFinalPhraseWordTrace: () => ({ prop: { x: 960, y: 500 }, claim: noop, advance: noop, dissolve: noop }),
+      createFinalPhraseWordTrace: () => ({ write: noop, dissolve: noop }),
       makeWord(options: unknown) { targetOptions = options; return {}; },
       trackTargetAnchor: noop, clearTargetAnchor: noop, registerActiveTarget: noop,
       pulseWrenDefender: noop, clearActiveTargets: noop, runPeriodSeal: noop,
-      againText: { x: 960, y: 430, alpha: .8 }, brightnessAlpha: 0,
-      screenBrightnessOverlay: { clear: noop, fillStyle: noop, fillRect: noop, setAlpha: noop },
+      againText: { x: 960, y: 430, alpha: .8 },
       tweens: { add: noop }, time: { delayedCall(delay: number, next: () => void) { timers.push({ delay, next }); } },
     });
     scene.runFinalPhraseWords(["come", "home."], index);

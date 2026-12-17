@@ -72,6 +72,7 @@ await import("./mobileInput.test.ts");
 await import("./winterFireflyHandoff.test.ts");
 await import("./finaleWords.test.ts");
 await import("./finaleCompanionStaging.test.ts");
+await import("./finaleResponses.test.ts");
 await import("./chapterFlow.test.ts");
 await import("./quietLordReading.test.ts");
 await import("./consoleBand.test.ts");

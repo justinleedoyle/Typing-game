@@ -12,7 +12,7 @@ function compile(code: string, globals: Record<string, unknown>, result: string)
 }
 const battle = source("../src/scenes/GreatBattleScene.ts");
 const owner = battle.statements.find(ts.isClassDeclaration)!;
-const methods = ["showFinaleCompanionAction", "applyGlassFishHitWindow", "registerActiveTarget", "drawQuietLord",
+const methods = ["showFinaleCompanionAction", "dismissFinaleCompanionAction", "applyGlassFishHitWindow", "applyLanternMothHitWindow", "applyWispCatFlank", "registerActiveTarget", "drawQuietLord",
   "quietLordBodyTarget", "quietLordClaimOrigin", "updateStrikeLinePosition", "playBellsTongueStrikeCue", "lordDuelWordPosition"]
   .map(name => owner.members.find(member => member.name?.getText(battle) === name)!.getText(battle)).join("\n");
 const constants = battle.statements.filter(ts.isVariableStatement).flatMap(statement =>
@@ -28,7 +28,7 @@ const Stage = compile(stage.getText(living).replace(/^export\s+/, ""), {
 
 function node(x = 0, y = 0): any {
   return { x, y, alpha: 1, scaleX: 1, scaleY: 1, originX: 0, originY: 0, scene: true, children: [] as any[], ellipses: [] as number[][], lines: [] as number[][], pen: [0, 0],
-    setDepth() { return this; }, setAlpha(alpha: number) { this.alpha = alpha; return this; },
+    setData() { return this; }, setDepth() { return this; }, setAlpha(alpha: number) { this.alpha = alpha; return this; },
     setPosition(px: number, py: number) { this.x = px; this.y = py; return this; },
     setOrigin(px: number, py = px) { this.originX = px; this.originY = py; return this; },
     setScale(scale: number) { this.scaleX = this.scaleY = scale; return this; },
@@ -42,7 +42,7 @@ function node(x = 0, y = 0): any {
   };
 }
 
-function fixture(flashesReduced = false) {
+function fixture(flashesReduced = false, still = false) {
   const specs: any[] = [];
   const images: any[] = [];
   const graphics: any[] = [];
@@ -53,8 +53,10 @@ function fixture(flashesReduced = false) {
   const breaths: any[] = [];
   const impacts: any[] = [];
   const Finale = compile(`${constants}\nclass Finale { ${methods} }`, {
+    reducedMotion: () => still,
+    dismissCompanionCameo(_scene: any, body: any, options: any) { dismissals.push({ body, options }); },
     stageCompanionCameo(scene: any, options: any) { specs.push(options); return Stage(scene, options); },
-    reducedFlashes: () => flashesReduced, playChime: noop, playActorAttention: noop,
+    companionLight: () => noop, LordStitches: class {}, reducedFlashes: () => flashesReduced, playChime: noop, playActorAttention: noop,
     makeQuietLordSprite(scene: any) {
       return scene.add.image(0, 0, "quiet-lord").setOrigin(0.5, 1).setScale(480 / 930);
     },
@@ -72,6 +74,7 @@ function fixture(flashesReduced = false) {
       image(x: number, y: number, key: string) { const image = { ...node(x, y), key, height: key === "quiet-lord" ? 930 : 1024 }; images.push(image); return image; },
       text: (x: number, y: number, text: string) => ({ ...node(x, y), text, width: text.length * 24 }),
     },
+    playLanternMothThroneCue: noop, playWispCatFlankCue: noop,
     showRelicNotice: noop, band: { setObjective: noop }, playGlassFishCorridorCue: noop,
     time: { delayedCall(ms: number, next: () => void) { timers.push({ ms, next }); } },
     tweens: { add(options: any) { tweens.push(options); return options; } },
@@ -81,12 +84,24 @@ function fixture(flashesReduced = false) {
       targets.push(target); return target;
     },
     clearActiveTargets() { s.activeTargets = []; },
-    dismissFinaleCompanionAction(...args: any[]) { dismissals.push(args); },
+
     cameras: { main: { flash() { flashes += 1; } } },
     drawQuietLordGroundSeal: () => ({}),
   });
   return { s, specs, images, graphics, timers, tweens, targets, dismissals, breaths, impacts, flashes: () => flashes };
 }
+
+await suite("Finale companions: reduced motion keeps each helper at its own word through arrival and departure", () => {
+  for (const id of ["glass-fish", "wisp-cat", "lantern-moth", "brass-songbird"]) {
+    const f = fixture(false, true);
+    const body = f.s.showFinaleCompanionAction(id);
+    const spec = f.specs[0];
+    assertEqual([body.x, body.y, spec.wake, spec.arrivalImpact], [spec.x, spec.y, undefined, false],
+      "companions fade in beside the action without travel, trails or impact");
+    f.s.dismissFinaleCompanionAction(body, -100, 100);
+    assertEqual(f.dismissals[0].options, { x: spec.x, y: spec.y, durationMs: 680 }, "departure fades in place on the original beat");
+  }
+});
 
 await suite("Finale fish opening: actual cameo and word envelopes stay separate without changing its native action or continuation", () => {
   for (const flashesReduced of [false, true]) {
@@ -133,6 +148,26 @@ await suite("Finale grounding: both kindness sizes keep the painted feet, word s
     const feet = { x: lord.x + sprite.x * scale, y: lord.y + sprite.y * scale };
     assertEqual(feet, { x: 960, y: 660 }, "initial, kindness and later shrink retain the same world floor contact");
     assertEqual(f.s.quietLordBodyTarget(), feet, "arrival and facet feedback use that visible floor contact");
+  }
+});
+
+await suite("Finale companions: the moth and cat leave room for their own answers and the duel", () => {
+  for (const moth of [true, false]) {
+    const f = fixture();
+    f.s.drawQuietLord(false, true);
+    if (moth) {
+      const live = { isComplete: () => false };
+      f.s.activeTargets = [live];
+      f.s.applyLanternMothHitWindow([live]);
+    } else f.s.applyWispCatFlank(noop);
+    const spec = f.specs[0], word = f.targets[0];
+    assertEqual(word.word, moth ? "throne" : "flank", "companion and cue agree");
+    const top = Math.min(spec.startY, spec.y, spec.y + spec.breathDy) - spec.height;
+    const bottom = word.y + word.fontSize / 2 + Math.abs(word.float.dy) + 6;
+    assert(bottom + 10 < top, "the full painted body, entrance and breathing movement clear the type");
+    assertEqual(word.x, spec.x, "the word stays with its source");
+    const nearest = f.s.lordDuelWordPosition(moth ? 0 : 2, 3, 518);
+    assert(Math.abs(nearest.x - word.x) > 350, "the optional word has its own space");
   }
 });
 

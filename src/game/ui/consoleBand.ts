@@ -11,7 +11,7 @@
 
 import Phaser from "phaser";
 import { SERIF } from "../palette";
-import { tuckAwayForStory } from "../presentation";
+import { reducedMotion, tuckAwayForStory } from "../presentation";
 import { RELICS } from "../relics";
 import { satchelIconFor } from "./satchelIcons";
 import { UI_HEX } from "./uiTheme";
@@ -480,6 +480,13 @@ export class ConsoleBand {
     this.objectiveBg.fillRoundedRect(0, -OBJECTIVE_H / 2, this.objectiveWidth, OBJECTIVE_H, 7);
     this.objectiveBg.lineStyle(1, UI_HEX.frame, 0.72);
     this.objectiveBg.strokeRoundedRect(0, -OBJECTIVE_H / 2, this.objectiveWidth, OBJECTIVE_H, 7);
+  }
+
+  /** Retire the whole band once the last word has landed. Alpha stays
+   * independent of the touch reader toggling instrument visibility. */
+  fadeForEnding(): void {
+    if (reducedMotion(this.scene)) this.container.setAlpha(0);
+    else this.scene.tweens.add({ targets: this.container, alpha: 0, duration: 380, ease: "Sine.easeOut" });
   }
 
   private destroy(): void {

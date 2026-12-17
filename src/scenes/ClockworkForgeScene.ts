@@ -1,5 +1,6 @@
+import { playBrassTrill, playChime, playClack, playClaim, playInteraction } from "../audio/interactions";
 import { spellLetter } from "../mobileInput";
-import { rememberWords } from "../game/revisitMemory";
+import { MEMORY_HOLD_MS, rememberWords } from "../game/revisitMemory";
 import { chapterReadout, type PlayReadout } from "../game/ui/playReadout";
 import { beginAssetLoad, assetLoadBlocked } from "../game/assetLoadRecovery";
 import { installChapterMenu } from "../game/ui/pauseMenu";
@@ -18,9 +19,6 @@ import Phaser from "phaser";
 import { stageRealmFooting } from "../game/realmFooting";
 import { installSoundscape, type SceneSoundscape } from "../audio/soundscapes";
 import { forgeSoundscapeMood } from "../audio/forgeSoundscape";
-import { playBrassTrill, playChime } from "../audio/chime";
-import { playClack } from "../audio/clack";
-import { playClaim } from "../audio/claim";
 import { playDamageThud } from "../audio/damageThud";
 import { playSparkZap } from "../audio/sparkZap";
 import { playWaveSting } from "../audio/waveSting";
@@ -469,7 +467,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
       minCenterY: () => this.readingHintFloorY(),
     });
 
-    this.typingInput = new TypingInputController(this.store);
+    this.typingInput = new TypingInputController(this.store, playClack);
     this.director = new WaveDirector(this.typingInput.getStats());
     if (this.resumeCheckpoint) this.typingInput.getStats().restoreCheckpoint(this.resumeCheckpoint.data);
 
@@ -720,7 +718,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
       case "companion-gate": this.startCompanionGate(); break;
       case "companion-answer":
         this.showSongbirdCompanion();
-        this.perchSongbirdOnWren(() => this.showSongbirdAnswer(), true); break;
+        this.perchSongbirdOnWren(() => this.showSongbirdAnswer(true), true); break;
       case "true-name-intro": this.startTrueNamePassage(); break;
       case "true-name": this.deliverTrueNamePassage(); break;
       case "ending": this.startEnding(); break;
@@ -818,7 +816,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
       if (idx >= words.length) {
         this.band.returningToLibrary = true;
         this.band.setObjective("Returning to the portal library…");
-        this.time.delayedCall(800, () => {
+        this.time.delayedCall(MEMORY_HOLD_MS, () => {
           this.cameras.main.fadeOut(700, 26, 16, 8);
           this.cameras.main.once(
             Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE,
@@ -889,7 +887,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
     const narration = CATWALK_NARRATIONS[idx];
     const cueX = this.catwalkCueX(idx);
     const wordPos = this.catwalkWordPosition(idx);
-    this.band.setObjective(`Type ${word} to pass this catwalk obstacle.`);
+    this.band.setObjective(`Cross the catwalk · ${idx + 1} of ${CATWALK_WORDS.length}`);
     this.showCatwalkCue(idx, cueX);
     this.setNarrator(narration);
     const target = this.makeWord({
@@ -983,10 +981,9 @@ export class ClockworkForgeScene extends Phaser.Scene {
       onProgress: (c, n) => light?.(c / n),
       onSettled: () => this.settleStep("gregor-lesson"),
       onComplete: () => {
-        light?.(0);
         releaseReplyAnchor();
         playWrenAction(this.wrenSprite);
-        this.gregorStep2();
+        this.gregorStep2(light);
       },
     });
     replyAnchor = attachWordBodyAnchor(
@@ -1005,21 +1002,26 @@ export class ClockworkForgeScene extends Phaser.Scene {
     this.registerActiveTarget(reply1);
   }
 
-  private gregorStep2(): void {
+  private gregorStep2(light = this.gregorSprite ? lightMaker(this, this.gregorSprite, "gregor") : undefined): void {
     this.checkpoint("gregor-lesson");
     this.clearActiveTargets();
+    // The warm hands belong to Gregor's answer, even on a resumed lesson.
+    light?.(1);
     this.setNarrator(
       "Lowercase moves them. CAPITALS command them. Try both.",
       "Old Gregor",
     );
-    this.readThen(() => this.gregorTutorialMove());
+    this.readThen(() => {
+      light?.(0);
+      this.gregorTutorialMove();
+    });
   }
 
   private gregorTutorialMove(): void {
     this.checkpoint("tutorial-move");
-    this.band.setObjective("Type turn to nudge the training golem.");
+    this.band.setObjective("Use lowercase to move the golem.");
     this.setNarrator(
-      "Type ‘turn’. Watch its eye.",
+      "Watch its eye.",
       "Old Gregor",
     );
     // Spawn a tutorial golem that doesn't advance
@@ -1059,7 +1061,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
     this.checkpoint("tutorial-command");
     tutorialGolem.keeper.respond(1);
     this.clearActiveTargets();
-    this.band.setObjective("Type TURN in capitals to command the golem.");
+    this.band.setObjective("Command the golem in capitals.");
     this.setNarrator(
       "Now make the letters tall. A capital command tells the golem who’s in charge.",
       "Old Gregor",
@@ -1917,7 +1919,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
     this.setNarrator(
       "The last two guards wait. One command will open the lock and let them rest.",
     );
-    this.band.setObjective("Type STAND DOWN with capitals.");
+    this.band.setObjective("Give the order in capitals.");
 
     let spell = false;
     const standDown = this.makeForgeChoiceWord(
@@ -2094,7 +2096,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
         "A flash of brass among the pipes — something small and bright — then it's gone.",
       );
       this.showSongbirdCompanion();
-      this.time.delayedCall(900, () => this.dismissSongbirdCompanion(1560, 380));
+      this.time.delayedCall(1450, () => this.dismissSongbirdCompanion(1560, 380));
       this.readThen(() => {
         if (this.songbirdCompanion) this.dismissSongbirdCompanion(1560, 380);
         this.startTrueNamePassage();
@@ -2128,12 +2130,12 @@ export class ClockworkForgeScene extends Phaser.Scene {
     });
   }
 
-  private showSongbirdAnswer(): void {
+  private showSongbirdAnswer(restored = false): void {
     if (!this.pendingChoice) this.checkpoint("companion-answer");
     this.pendingChoice = null;
     this.setNarrator("The brass bird lands on your shoulder. It trills three notes — then goes still.");
     this.band.setObjective("Brass Songbird joined you. Press Enter or Space to continue.");
-    this.pulseSongbirdCompanion();
+    if (!restored) this.pulseSongbirdCompanion();
     this.readThen(() => this.startTrueNamePassage());
   }
 
@@ -2186,7 +2188,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
   private pulseSongbirdCompanion(): void {
     playActorAttention(this, this.songbirdCompanion, {
       scale: 1.045,
-      durationMs: 220,
+      durationMs: 940,
     });
   }
 
@@ -2194,7 +2196,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
     this.clearSongbirdWordAnchors();
     if (!this.songbirdCompanion) return;
     if (reducedMotion(this)) this.songbirdCompanion.destroy();
-    else dismissCompanionCameo(this, this.songbirdCompanion, { x, y, durationMs: 640 });
+    else dismissCompanionCameo(this, this.songbirdCompanion, { x, y, durationMs: 1350 });
     this.bird = undefined;
     this.songbirdCompanion = null;
   }
@@ -2743,7 +2745,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
         advance();
         return;
       }
-      this.band.setObjective(`Type the shown phrase (${step + 1}/${passages.length}), including spaces and punctuation.`);
+      this.band.setObjective(`Phrase ${step + 1} of ${passages.length} · Include spaces and punctuation.`);
       const naming = checkpointStep === "true-name";
       const pos = naming
         ? { x: this.scale.width * .517, y: 130 }
@@ -2964,13 +2966,13 @@ export class ClockworkForgeScene extends Phaser.Scene {
         ease: "Sine.easeInOut",
         onComplete: () => {
           if (idx < steps.length - 1) {
-            playClack();
+            playInteraction("step");
             walkStep(idx + 1);
             return;
           }
           this.swapWrenFootingToFoundry(true);
           setWrenPose(this.wrenSprite, "front");
-          playClack();
+          playInteraction("step");
           playBodyImpact(this, this.wrenContainer, {
             kind: "ember",
             color: PALETTE_HEX.ember,
@@ -3406,9 +3408,6 @@ export class ClockworkForgeScene extends Phaser.Scene {
       return;
     }
     const key = spellLetter(event);
-    if (key.length === 1 || key === " ") {
-      playClack();
-    }
     if (key.length === 1) {
       this.shiftHeld = event.shiftKey;
       this.altHeld = event.altKey;

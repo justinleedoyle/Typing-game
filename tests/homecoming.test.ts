@@ -1,6 +1,6 @@
 import { assert, assertEqual, suite } from "./_assert";
 import { HomeStudy } from "../src/game/homeStudy";
-import { selectFinalPhrase } from "../src/game/relicAlignment";
+import { COMPANION_IDS, selectFinalPhrase } from "../src/game/relicAlignment";
 import { homecomingLines } from "../src/game/homecoming";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
@@ -183,10 +183,11 @@ function homecomingFixture(gender: "boy" | "girl" | null = "boy", reduced = fals
     ...Object.fromEntries(["fillStyle", "fillRoundedRect", "fillEllipse", "fillCircle", "fillPoints", "strokeEllipse", "lineStyle", "strokeRoundedRect", "lineBetween", "strokeCircle"].map(name =>
       [name, function(this: any, ...args: any[]) { this.commands.push([name, ...args]); return this; }])),
   });
-  const Arrival = new Function("HomeStudy", "selectFinalPhrase", "makeWrenCarryHands", "setWrenPose", "installSoundscape", "beginAssetLoad", "assetLoadBlocked", ...Object.keys(assets), "preloadWren", "installChapterMenu", "addLocalGroundShadow",
+  const sounds: string[] = [];
+  const Arrival = new Function("playInteraction", "HomeStudy", "selectFinalPhrase", "makeWrenCarryHands", "setWrenPose", "installSoundscape", "beginAssetLoad", "assetLoadBlocked", ...Object.keys(assets), "preloadWren", "installChapterMenu", "addLocalGroundShadow",
     "applySceneActorLighting", "addIdleBreath", "makeWrenSprite", "makeSiblingDrawing", "NarrationManager", "ChapterReading",
     "homecomingLines", "reducedMotion", "rememberLocalSaveNotice", "CloudSaveError", "SERIF", "UI_CSS", "UI_HEX", "cornerTicks", `${code}; return Arrival;`)(
-    HomeStudy, selectFinalPhrase, node, noop,
+    (kind: string) => sounds.push(kind), HomeStudy, selectFinalPhrase, node, noop,
     // Artwork failure lifecycle is covered separately; this fixture isolates the homecoming.
     () => ({ setMood: noop, stop: noop }), noop, () => false,
     ...Object.values(assets), noop, () => ({ handleKey: () => false, destroy: noop }), () => node(), noop, noop,
@@ -218,7 +219,7 @@ function homecomingFixture(gender: "boy" | "girl" | null = "boy", reduced = fals
     cameras: { main: { fadeIn: noop } }, scene: { start: (...args: any[]) => starts.push(args) },
   });
   scene.init({ store }); scene.preload(); scene.create();
-  return { scene, loaded, containers, graphics, tweens, captions, starts, images, store,
+  return { scene, loaded, containers, graphics, tweens, captions, starts, images, store, sounds,
     async settle() { await Promise.resolve(); },
     key(key = "Enter", repeat = false) { scene.time.now += 200; onKey?.({ key, repeat, preventDefault: noop }); },
     finish(tween: any) {
@@ -273,11 +274,13 @@ await suite("Homecoming drawing: one carried opening sketch unfolds, rests besid
     assertEqual([paper.x, paper.y, paper.scaleX, paper.scaleY, paper.angle], [800, 651, 1.3, .7, -7], "the returned paper lies flat on the painted desktop");
     assert(s.drawingOnDesk && !paper.parentContainer && s.reunionActor.visible && s.reading.next, "only the settled embrace unlocks the original sibling Continue");
     assertEqual([s.study.book.x, s.study.book.y], [708, 655], "the returned drawing rests beside the visible desk Almanac");
+    assertEqual(f.sounds, ["page"], "just one paper rustle when the drawing settles");
     f.key("Enter", true);
     assertEqual(f.captions.length, 2, "a held Continue key cannot skip the sibling response");
     f.key();
     assertEqual(f.captions, homecomingLines("boy").map(line => line.text), "there are still exactly the original three story cards");
     assert(s.study.book.commands.some((c: any[]) => c[0] === "strokeCircle"), "Runa's original final card closes the visible Almanac");
+    assertEqual(f.sounds, ["page", "close"], "the cover lands once even on reduced motion or a skipped final tween frame");
     f.key();
     assert(s.reading.next && paper.scene, "the original credits gate retains the returned drawing on the desk");
     f.key(); f.key();
@@ -454,21 +457,23 @@ await suite("Finale recovery: the last target settles victory durably before its
     owner.members.find(member => member.name?.getText(source) === name)!.getText(source)).join("\n");
   const code = ts.transpileModule(`class Finale { ${methods} }`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
   const noop = () => {};
-  const Finale = new Function("playChime", "playClaimLine", "playBodyImpact", "attachWordBodyAnchor", `${code}; return Finale;`)(noop, noop, noop, () => ({}));
+  const Finale = new Function("COMPANION_IDS", "playChime", "playClaimLine", "playBodyImpact", "attachWordBodyAnchor", `${code}; return Finale;`)(COMPANION_IDS, () => { throw Error("A solitary phrase has no word chimes"); }, noop, noop, () => ({}));
   for (const index of [0, 1]) {
     const initial = emptySave(); initial.typewriterAwakened = true;
     let durable = JSON.stringify(initial), writes = 0;
     const backend = { async load() { return migrate(JSON.parse(durable)); }, async save(state: SaveState) { writes++; durable = JSON.stringify(state); } };
     const store = await SaveStore.load(backend, { saveDelayMs: 60000 });
     const timers: Array<{ delay: number; next: () => void }> = [];
+    const captions: string[] = [];
     let targetOptions: any;
     const scene = new Finale(); Object.assign(scene, {
-      store, scale: { width: 1920, height: 1080 }, band: { setObjective: noop }, setNarrator: noop,
+      store, scale: { width: 1920, height: 1080 }, band: { setObjective: noop },
+      setNarrator: (line: string) => captions.push(line),
       finalPhraseWordPosition: () => ({ x: 960, y: 500 }),
       createFinalPhraseWordTrace: () => ({ write: noop, dissolve: noop }),
       makeWord(options: unknown) { targetOptions = options; return {}; },
       trackTargetAnchor: noop, clearTargetAnchor: noop, registerActiveTarget: noop,
-      pulseWrenDefender: noop, clearActiveTargets: noop, runPeriodSeal: noop,
+      pulseWrenDefender: noop, clearActiveTargets: noop, runPeriodSeal: () => captions.push("Again"),
       againText: { x: 960, y: 430, alpha: .8 },
       tweens: { add: noop }, time: { delayedCall(delay: number, next: () => void) { timers.push({ delay, next }); } },
     });
@@ -487,12 +492,14 @@ await suite("Finale recovery: the last target settles victory durably before its
     const atSettle = store.get().updatedAt;
     first.onComplete();
     assert(targetOptions === next, "a late visual callback never replaces a word already being typed");
-    assertEqual(timers.map(timer => timer.delay), index === 1 ? [200] : [], "only the final word waits for the victory animation");
+    assertEqual(timers.length, index, "only the final word waits for the victory animation");
     assertEqual(titleHomecoming(store.get()), index === 1, "the last visual callback is also safe if invoked as a completion fallback");
     if (index === 1) {
-      const delayed = timers.shift()!; delayed.next();
-      assertEqual(timers.map(timer => timer.delay), [600], "the original period-preparation delay is retained");
-      timers.shift()!.next(); await store.flush();
+      const delayed = timers.shift()!;
+      assert(delayed.delay >= 2500 && delayed.delay <= 3500, "there is time to look up and read the answer");
+      assertEqual(captions, ["come home."], "Wren's whole line remains over the lit town");
+      delayed.next(); await store.flush();
+      assertEqual(captions, ["come home.", "Again"], "the original period sequence follows Wren's line exactly once");
       assertEqual([store.get().updatedAt, writes], [atSettle, 1], "settled, visual and final-mark callbacks share one idempotent victory commit");
     }
   }
@@ -524,8 +531,9 @@ function openingBody(kind: string, x = 0, y = 0): any {
 
 function openingFixture(gender: "boy" | "girl" = "boy", reduced = false, missingArt = false) {
   const prop = openingBody("drawing");
-  const Opening = new Function("makeSiblingDrawing", "makeWrenCarryHands", "makeWrenSprite", "addLocalGroundShadow", "setWrenPose", "reducedMotion", "playActorAttention", "PORTAL_TARGET", "OPENING_STEPS", "openingStep", "Phaser",
-    `${openingCode}; return Opening;`)(() => prop, () => openingBody("hands"), (_scene: any, pose: string) => ({ ...openingBody("wren-sprite"), pose }), () => openingBody("shadow"), (sprite: any, pose: string) => { sprite.pose = pose; },
+  const sounds: string[] = [];
+  const Opening = new Function("playInteraction", "makeSiblingDrawing", "makeWrenCarryHands", "makeWrenSprite", "addLocalGroundShadow", "setWrenPose", "reducedMotion", "playActorAttention", "PORTAL_TARGET", "OPENING_STEPS", "openingStep", "Phaser",
+    `${openingCode}; return Opening;`)((kind: string) => sounds.push(kind), () => prop, () => openingBody("hands"), (_scene: any, pose: string) => ({ ...openingBody("wren-sprite"), pose }), () => openingBody("shadow"), (sprite: any, pose: string) => { sprite.pose = pose; },
     (scene: any) => scene.motionReduced, () => {}, { x: 1510, y: 610 }, OPENING_STEPS, openingStep,
     { Cameras: { Scene2D: { Events: { FADE_OUT_COMPLETE: "fade-out-complete" } } } });
   const scene = new Opening();
@@ -548,8 +556,8 @@ function openingFixture(gender: "boy" | "girl" = "boy", reduced = false, missing
     scene: { start: (key: string) => transitions.push(key) },
     drawRuna() {}, drawSibling() { this.siblingActor = sibling; this.siblingPortrait = portrait; },
   });
-  return { scene, sibling, portrait, prop, tweens, gates, checkpoints, lines, state, timers, fades, transitions,
-    transfer: () => tweens.find(tween => tween.targets === prop && tween.duration === 420),
+  return { scene, sibling, portrait, prop, tweens, gates, checkpoints, lines, state, timers, fades, transitions, sounds,
+    transfer: () => tweens.find(tween => tween.targets === prop && tween.y === -171),
   };
 }
 
@@ -569,8 +577,11 @@ await suite("Opening keepsake: Saga gives the one drawing to grounded Wren witho
     if (reduced) assertEqual([f.prop.x, f.prop.y, f.transfer()], [0, -171, undefined], "reduced motion is already received, with no transfer tween");
     else {
       assertEqual(f.prop.getWorldTransformMatrix().transformPoint(0, 0), before, "reparenting keeps the drawing at its original world position before movement");
-      assertEqual(f.transfer().duration, 420, "normal presentation gives the handoff one finite movement");
+      assert(f.transfer().duration >= 700 && f.transfer().duration < 1000, "the drawing reaches Wren in one unhurried movement");
+      assertEqual(f.sounds, [], "a moving page waits for Wren's hands rather than covering the arch");
+      f.transfer().onComplete();
     }
+    assertEqual(f.sounds, ["page"], "one rustle when the drawing settles");
     assertEqual([f.gates.length, f.checkpoints.length, f.lines.length], [0, 0, 0], "the handoff creates no reading gate, save boundary or dialogue");
   }
   const sourcePng = readFileSync(new URL("../art/sibling/sibling-front.png", import.meta.url));
@@ -602,6 +613,7 @@ await suite("Opening keepsake: restored departure receives immediately while Mag
     f.state.checkpoint = { scene: "OpeningScene", step: "departure", data: {} };
     f.scene.resumeOpening();
     assertEqual([f.prop.x, f.prop.y, f.transfer(), f.gates.length], [0, -171, undefined, 1], "restoring the bridge settles the received prop without replaying an action or adding a gate");
+    assertEqual(f.sounds, [], "a drawing already in hand is silent after reload");
   }
   const magnus = openingFixture("girl"); magnus.scene.playSiblingFarewell(); magnus.scene.beat10();
   assertEqual([magnus.scene.openingWrenSprite.pose, magnus.scene.carriedKeepsake, magnus.portrait.texture], ["listen", null, undefined], "Wren turns to Magnus without borrowing Saga’s pose or drawing");

@@ -15,6 +15,7 @@ import { TitleScene } from "./scenes/TitleScene";
 import { WinterMountainScene } from "./scenes/WinterMountainScene";
 import { ensureGameFonts } from "./game/fonts";
 import { installKeyboardQueueDrain } from "./game/keyboardQueue";
+import { stopInteractions } from "./audio/interactions";
 import { installGameInterruptionTracker } from "./game/sceneInterruption";
 import { desktopBridge } from "./game/desktopBridge";
 import { installDesktopLifecycle } from "./game/desktopBackend";
@@ -108,6 +109,8 @@ async function startGame(): Promise<void> {
   game = new Phaser.Game({
   callbacks: { preBoot: current => { installGameInterruptionTracker(current); } },
   type: Phaser.AUTO,
+  // Music, ambience and contacts share the game's own Web Audio context.
+  audio: { noAudio: true },
   parent: "app",
   backgroundColor: "#0b0a0f",
   scale: {
@@ -119,6 +122,8 @@ async function startGame(): Promise<void> {
   scene: [TitleScene, OpeningScene, PortalChamberScene, WinterMountainScene, SunkenBellScene, ClockworkForgeScene, SkyIslandScene, HauntedWoodScene, GreatBattleScene, HomecomingScene, AlmanacScene, SettingsScene],
   });
   installKeyboardQueueDrain(game);
+  game.events.on("blur", stopInteractions);
+  game.events.on("hidden", stopInteractions);
   if (!desktopBridge()) installScreenKeyboard(game);
   if (desktopBridge()) {
     const appElement = document.querySelector<HTMLElement>("#app")!;

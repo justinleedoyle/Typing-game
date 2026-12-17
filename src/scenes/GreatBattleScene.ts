@@ -1,3 +1,4 @@
+import { playBrassTrill, playChime, playClack } from "../audio/interactions";
 import { chapterReadout, type PlayReadout } from "../game/ui/playReadout";
 import { beginAssetLoad, assetLoadBlocked } from "../game/assetLoadRecovery";
 import { installChapterMenu } from "../game/ui/pauseMenu";
@@ -7,8 +8,6 @@ import Phaser from "phaser";
 import { applySceneActorLighting } from "../game/actorLighting";
 import { addSoftLocalLight } from "../game/livingScene";
 import { installSoundscape, type SceneSoundscape } from "../audio/soundscapes";
-import { playChime } from "../audio/chime";
-import { playClack } from "../audio/clack";
 import { playDamageThud } from "../audio/damageThud";
 import { playPeriodSnapSting } from "../audio/quietLordSting";
 import { getRunaLine } from "../audio/runaLines";
@@ -802,7 +801,7 @@ export class GreatBattleScene extends Phaser.Scene {
     }
 
     // Input
-    this.typingInput = new TypingInputController(this.store);
+    this.typingInput = new TypingInputController(this.store, playClack);
     // §5.5.11 — shrine-token: forgive the camera-shake on the first miss of
     // each Phase 1 wave. Accuracy is still counted by recordKeystroke (inside
     // typingInput) — we only suppress the visible flinch.
@@ -916,7 +915,6 @@ export class GreatBattleScene extends Phaser.Scene {
       return;
     }
     if (!this.typingInput.hasLiveTarget()) return;
-    playClack();
     this.typingInput.handleChar(event.key);
   }
 
@@ -1174,6 +1172,7 @@ export class GreatBattleScene extends Phaser.Scene {
   }
 
   private playBrassSongbirdHintCue(target: TextWordTarget): void {
+    playBrassTrill();
     const songX = this.scale.width * 0.66;
     const songY = 470;
     playClaimLine(
@@ -3441,9 +3440,8 @@ export class GreatBattleScene extends Phaser.Scene {
 
   private runFacetChallenge(facet: Facet, onDone: () => void): void {
     if (this.runOver) return;
-    // Dynamic prompt (the word varies) — same shape as the Phase-2c spell cue.
-    this.setNarrator(`Answer ${facet.name} with “${facet.defenseWord}”`);
-    this.band.setObjective(`Type ${facet.defenseWord} before the facet lands.`);
+    this.setNarrator(`Answer ${facet.name}.`);
+    this.band.setObjective("Type before it strikes.");
 
     let resolved = false;
     const finish = (): void => {
@@ -3765,7 +3763,7 @@ export class GreatBattleScene extends Phaser.Scene {
       return;
     }
     const word = words[idx]!;
-    this.band.setObjective(`Counter ${idx + 1}/${words.length}: type "${word}"`);
+    this.band.setObjective(`Counter ${idx + 1} of ${words.length}`);
     const wordPos = this.lordDuelWordPosition(idx, words.length, 500);
     const target = this.makeLordWord({
       scene: this,
@@ -3844,7 +3842,7 @@ export class GreatBattleScene extends Phaser.Scene {
       this.masterKeyFlankUsed = true;
       this.showRelicNotice("finale_relic_master_key");
       const key = this.playMasterKeyOpeningCue();
-      this.band.setObjective("Type flank to turn the Master Key in the gate.");
+      this.band.setObjective("Turn the Master Key in the gate.");
       const flankTarget = this.makeWindowStrikeWord({
         scene: this,
         word: "flank",
@@ -3957,7 +3955,7 @@ export class GreatBattleScene extends Phaser.Scene {
   // §5.5.9 — glass-fish: a lit corridor through the duel
   private applyGlassFishHitWindow(onDone: () => void): void {
     this.showRelicNotice("finale_companion_glass_fish", "ally");
-    this.band.setObjective("Type light to follow the glass-fish through his shadow.");
+    this.band.setObjective("Follow the glass-fish through his shadow.");
     const companion = this.showFinaleCompanionAction("glass-fish");
     // The corridor is the cue. Keep the word readable and playable throughout.
     const wordPos = { x: this.scale.width * 0.64, y: 500 };
@@ -4124,7 +4122,7 @@ export class GreatBattleScene extends Phaser.Scene {
   // §5.5.9 — wisp-cat: extra phrase target spawns mid-phase (flank)
   private applyWispCatFlank(onDone: () => void): void {
     this.showRelicNotice("finale_companion_wisp_cat", "ally");
-    this.band.setObjective("Type flank through the wisp-cat opening.");
+    this.band.setObjective("Slip through with the wisp-cat.");
     const companion = this.showFinaleCompanionAction("wisp-cat");
     this.playWispCatFlankCue();
     const flankTarget = this.makeWindowStrikeWord({
@@ -4403,6 +4401,7 @@ export class GreatBattleScene extends Phaser.Scene {
   private startPhase3(): void {
     this.clearActiveTargets();
     // The last line is safe. Retire the stakes before the player types it.
+    this.typingInput.setKeystrokeHooks({});
     this.candleGroup.setAlpha(0);
     this.candleLabel.setAlpha(0);
 
@@ -4470,17 +4469,13 @@ export class GreatBattleScene extends Phaser.Scene {
     const phrase = selectFinalPhrase(this.store.get().satchel);
     const words = phrase.split(" ");
     this.setNarrator(`Type your answer, including punctuation. Spaces are optional.\n${phrase}`);
-    this.band.setObjective("Type the final phrase into Again.");
     this.runFinalPhraseWords(words, 0);
   }
 
   private runFinalPhraseWords(words: string[], idx: number): void {
-    if (idx >= words.length) {
-      this.time.delayedCall(600, () => this.onFinalPhraseComplete());
-      return;
-    }
+    if (idx >= words.length) return;
     const word = words[idx]!;
-    this.band.setObjective(`Final phrase ${idx + 1}/${words.length}: type the unfilled part of "${word}"`);
+    this.band.setObjective(`Word ${idx + 1} of ${words.length}`);
 
     this.betweenPhraseWords = idx > 0;
     const finalWord = idx === words.length - 1;
@@ -4507,7 +4502,7 @@ export class GreatBattleScene extends Phaser.Scene {
         this.brassSongbirdStallTimer = null;
         this.brassSongbirdActiveTarget = null;
         // The input controller has released the last word. Accept the next
-        // letter while the old inscription fades and its chime plays.
+        // letter while the old inscription fades.
         if (!finalWord) {
           this.runFinalPhraseWords(words, idx + 1);
           return;
@@ -4518,10 +4513,14 @@ export class GreatBattleScene extends Phaser.Scene {
         this.commitFinalVictory();
       },
       onComplete: () => {
-        if (finalWord) this.commitFinalVictory();
-        playChime();
         if (finalWord) {
-          this.time.delayedCall(200, () => this.runFinalPhraseWords(words, idx + 1));
+          this.commitFinalVictory();
+          // One musical answer for the sentence. On a solitary journey only
+          // the typewriter and the final period break the silence.
+          if (COMPANION_IDS.some(id => satchel.includes(id))) playChime();
+          // The victory is already safe. Let the player look up from the
+          // keys and see Wren's whole answer over the lit town before Again.
+          this.time.delayedCall(2800, () => this.onFinalPhraseComplete());
         }
       },
     });

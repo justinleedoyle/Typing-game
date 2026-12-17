@@ -343,8 +343,8 @@ await suite("Finale instructions: the sentence preview and exact word tasks pres
     for (let i = 0; i < words.length; i++) {
       w.runFinalPhraseWords(words, i);
       assertEqual(accepted, words[i], "the original word and authored punctuation remain the accepted target");
-      assert(objective.endsWith(`"${accepted}"`), "the task quotes the exact target without appending a misleading extra period");
-      assert(objective.includes("unfilled part"), "the task also applies after the Songbird fills some of the word");
+      assertEqual(objective, `Word ${i + 1} of ${words.length}`,
+        "the task counts words without a second copy of the active target and punctuation");
     }
   }
 });
@@ -418,7 +418,10 @@ await suite("Later realm traversal: instructions precede actions and success wai
     for (let i = 0; i < entry.words.length; i++) {
       const target = targets[i];
       assertEqual(target.word, entry.words[i], `${entry.method} preserves traversal word ${i + 1}`);
-      assert(caption.length > 0 && objective.includes(target.word), "a fresh action has a caption and its own current task");
+      assert(caption.length > 0 && objective.includes(`${i + 1} of ${entry.words.length}`),
+        "a fresh action has a caption and the current crossing step");
+      assert(!objective.split(" ").includes(target.word), "the live word is the only spelling prompt");
+      if (entry.source === wood) assert(objective.includes("punctuation"), "the Wood still teaches the final mark");
       const prompt = caption;
       target.onClaim();
       assertEqual(caption, prompt, "starting the word does not announce a completed action");
@@ -465,7 +468,7 @@ await suite("Later realm passages: the task follows each phrase and held respons
     else s.runPassageChain(words, responses, onDone);
     for (let i = 0; i < 2; i++) {
       assertEqual(targets[i].word, words[i], "the original phrase is still the accepted target");
-      assert(objective.includes(`${i + 1}/2`) && !objective.includes("Choose"), "the task names current phrase progress instead of the resolved choice");
+      assertEqual(objective, `Phrase ${i + 1} of 2 · Include spaces and punctuation.`, "progress and the exact typing rule replace the resolved choice");
       targets[i].onComplete();
       assertEqual(caption, responses[i], "the held response still matches the completed phrase");
       assert(objective.includes("Enter or Space"), "a held response explains Continue instead of requesting more typing");

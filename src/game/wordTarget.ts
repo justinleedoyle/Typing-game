@@ -586,6 +586,13 @@ export class TextWordTarget implements WordTarget {
     return this.container.y;
   }
 
+  /** Leave finished ink on its paper. The old target can exit on schedule
+   * while the page keeps the lettering in place, with no live input. */
+  leaveInkOn(paper: Phaser.GameObjects.Container): void {
+    if (!this.complete || !this.opts.paper || !this.opts.choice || !paper.scene) return;
+    paper.add(this.typedText);
+  }
+
   destroy(): void {
     this.idleFloatTween?.stop();
     this.idleFloatTween = null;

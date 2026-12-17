@@ -1,4 +1,5 @@
-import { rememberWords } from "../game/revisitMemory";
+import { playChime, playClack, playClaim } from "../audio/interactions";
+import { MEMORY_HOLD_MS, rememberWords } from "../game/revisitMemory";
 import { chapterReadout, type PlayReadout } from "../game/ui/playReadout";
 import { beginAssetLoad, assetLoadBlocked } from "../game/assetLoadRecovery";
 import { installChapterMenu } from "../game/ui/pauseMenu";
@@ -11,9 +12,6 @@ import Phaser from "phaser";
 import { stageRealmFooting } from "../game/realmFooting";
 import { installSoundscape, type SceneSoundscape } from "../audio/soundscapes";
 import { skySoundscapeMood } from "../audio/skySoundscape";
-import { playChime } from "../audio/chime";
-import { playClack } from "../audio/clack";
-import { playClaim } from "../audio/claim";
 import { playDamageThud } from "../audio/damageThud";
 import { playWaveSting } from "../audio/waveSting";
 import { playBellToll } from "../audio/bellToll";
@@ -575,7 +573,7 @@ export class SkyIslandScene extends Phaser.Scene {
     });
     this.reading = new ChapterReading(this, { below: () => this.narration.bottom() });
 
-    this.typingInput = new TypingInputController(this.store);
+    this.typingInput = new TypingInputController(this.store, playClack);
     if (this.resumeCheckpoint) this.typingInput.getStats().restoreCheckpoint(this.resumeCheckpoint.data);
     this.typingInput.setKeystrokeHooks({
       onCorrect: () => bobWrenSprite(this.wrenSprite),
@@ -881,12 +879,12 @@ export class SkyIslandScene extends Phaser.Scene {
     }
     const place = (): void => {
       this.checkpoint("etta-book", { nextTemple: 3, stage: "place" });
-      this.band.setObjective(`Type ${ETTA_CHAIN_2} to set the book safely on its shelf.`);
+      this.band.setObjective("Set the book safely on its shelf.");
       const target = this.makeEttaBookWord({ scene: this, word: ETTA_CHAIN_2, x: 870, y: ETTA_BOOK_WORD_Y, fontSize: 38,
         onAdvance: (cursor, length) => { if (cursor === length) this.ettaBookMoving = true; },
         onSettled: () => this.checkpoint("etta-book", { nextTemple: 3, stage: "shelved" }),
         onComplete: () => {
-          playChime(); this.clearActiveTargets();
+          this.clearActiveTargets();
           this.soundscape?.cue("sky-book");
           this.band.setObjective("Setting the book on its shelf…");
           this.moveEttaBook("shelved", () => this.finishRestoredEttaBook());
@@ -991,7 +989,7 @@ export class SkyIslandScene extends Phaser.Scene {
       if (idx >= words.length) {
         this.band.returningToLibrary = true;
         this.band.setObjective("Returning to the portal library…");
-        this.time.delayedCall(800, () => {
+        this.time.delayedCall(MEMORY_HOLD_MS, () => {
           this.cameras.main.fadeOut(700, 26, 16, 8);
           this.cameras.main.once(
             Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE,
@@ -1088,7 +1086,7 @@ export class SkyIslandScene extends Phaser.Scene {
       "You lift the lantern aside. Its flame stays lit as you pass.",
       "You step across the last stone and find firm footing.",
     ];
-    this.band.setObjective(`Type ${beat} to follow the lantern-lit path.`);
+    this.band.setObjective(`Follow the lanterns · ${idx + 1} of ${PATH_BEATS.length}`);
     this.showPathCue(beat);
     this.setNarrator(narrations[idx] ?? "");
     const wordPos = this.pathWordPosition(beat);
@@ -1112,7 +1110,6 @@ export class SkyIslandScene extends Phaser.Scene {
         playWrenAction(this.wrenSprite);
         this.pulsePathCue(true);
         this.soundscape?.cue(beat === "lantern" ? "sky-lantern" : "sky-stone");
-        playChime();
         this.clearActiveTargets();
         this.setNarrator(responses[idx] ?? "");
         this.band.setObjective("Path crossed. Press Enter or Space to continue.");
@@ -1367,7 +1364,7 @@ export class SkyIslandScene extends Phaser.Scene {
     }
     if (completion) {
       this.liftPathLanternAside();
-      playActorAttention(this, this.wrenSprite, { lightFrom: "right", scale: 1, tint: 0xffcf82, durationMs: 850 });
+      playActorAttention(this, this.wrenSprite, { lightFrom: "right", scale: 1, tint: 0xffcf82, durationMs: 1450 });
     }
     const sourceOffset = this.pathCueSourceOffset();
     playBodyImpact(this, this.pathCue, {
@@ -2214,7 +2211,7 @@ export class SkyIslandScene extends Phaser.Scene {
     if (resumeStage !== "lift") this.library?.present(this.ettaSprite, bookCue);
     const begin = (): void => {
       this.checkpoint("etta-book", { nextTemple: nextTempleIdx, stage: "lift" });
-      this.band.setObjective(`Type ${ETTA_CHAIN_1} to lift Etta's book.`);
+      this.band.setObjective("Lift Etta’s book.");
       // Both answers keep their clear lane while the physical book changes hands.
       const wordX = bookCue.x + 110;
       const liftTarget = this.makeEttaBookWord({
@@ -2226,7 +2223,6 @@ export class SkyIslandScene extends Phaser.Scene {
         onAdvance: (cursor, length) => { if (cursor === length) this.ettaBookMoving = true; },
         onSettled: () => this.checkpoint("etta-book", { nextTemple: nextTempleIdx, stage: "carried" }),
         onComplete: () => {
-          playChime();
           this.clearActiveTargets();
           this.soundscape?.cue("sky-book");
           this.band.setObjective("Lifting the book…");
@@ -2236,7 +2232,7 @@ export class SkyIslandScene extends Phaser.Scene {
             this.band.setObjective("Book lifted. Press Enter or Space to continue.");
             this.readThen(() => {
               this.checkpoint("etta-book", { nextTemple: nextTempleIdx, stage: "place" });
-              this.band.setObjective(`Type ${ETTA_CHAIN_2} to set the book safely on its shelf.`);
+              this.band.setObjective("Set the book safely on its shelf.");
               const placeTarget = this.makeEttaBookWord({
                 scene: this,
                 word: ETTA_CHAIN_2,
@@ -2246,7 +2242,6 @@ export class SkyIslandScene extends Phaser.Scene {
                 onAdvance: (cursor, length) => { if (cursor === length) this.ettaBookMoving = true; },
                 onSettled: () => this.checkpoint("etta-book", { nextTemple: nextTempleIdx, stage: "shelved" }),
                 onComplete: () => {
-                  playChime();
                   this.clearActiveTargets();
                   this.soundscape?.cue("sky-book");
                   this.band.setObjective("Setting the book on its shelf…");
@@ -2696,7 +2691,7 @@ export class SkyIslandScene extends Phaser.Scene {
     this.pulseSkyWave({ y: 560, ringWidth: 820, ringHeight: 190, count: 14 });
     this.playScholarStagePulse();
     this.setNarrator(RIDDLE_1_DISPLAY, "Scholar-Spirit");
-    this.band.setObjective("Read the riddle, then type the answer shown, including spaces. Take your time.");
+    this.band.setObjective("Type the answer with spaces. Take your time.");
     this.readThen(() => {
       const pos = this.scholarBossWordPosition(BOSS_PHASE1_ANSWER);
       const target = this.makeScholarBossWord({
@@ -2728,7 +2723,7 @@ export class SkyIslandScene extends Phaser.Scene {
     this.pulseSkyWave({ y: 560, ringWidth: 820, ringHeight: 190, count: 14 });
     this.playScholarStagePulse(true);
     this.setNarrator(RIDDLE_2_DISPLAY, "Scholar-Spirit");
-    this.band.setObjective("Read the second riddle, then type the answer shown, including spaces. Take your time.");
+    this.band.setObjective("Type the answer with spaces.");
     this.readThen(() => {
       const pos = this.scholarBossWordPosition(BOSS_PHASE2_ANSWER);
       const target = this.makeScholarBossWord({
@@ -2776,7 +2771,7 @@ export class SkyIslandScene extends Phaser.Scene {
     this.pulseSkyWave({ y: 560, ringWidth: 820, ringHeight: 190, count: 14 });
     this.playScholarStagePulse(true);
     this.setNarrator(RIDDLE_3_DISPLAY, "Scholar-Spirit");
-    this.band.setObjective("Type the answer shown. The spirit fades as you complete it; there is no timer.");
+    this.band.setObjective("The spirit fades as you type. Take your time.");
     this.readThen(() => {
       const pos = this.scholarBossWordPosition(BOSS_PHASE3_ANSWER);
       const target = this.makeScholarBossWord({
@@ -2926,7 +2921,7 @@ export class SkyIslandScene extends Phaser.Scene {
     if (resume.reading === true) { response(); return; }
     const begin = (): void => {
       this.checkpoint("answer-kindly", { typing: true });
-      this.band.setObjective("Type you kept the light to answer the spirit.");
+      this.band.setObjective("Answer the spirit.");
       const pos = this.skyOwnedWordPosition(this.fork2Scholar, -42, "you kept the light", { side: "left" });
       const target = this.makeSkyForkWord(this.fork2Scholar, {
         scene: this, word: "you kept the light", x: pos.x, y: pos.y, fontSize: 36,
@@ -2935,7 +2930,7 @@ export class SkyIslandScene extends Phaser.Scene {
           this.terrace?.lamps(cursor / length, .16);
         },
         onSettled: () => this.checkpoint("answer-kindly", { reading: true }),
-        onComplete: () => { playChime(); this.soundscape?.cue("sky-lantern"); this.clearActiveTargets(); response(); },
+        onComplete: () => { this.soundscape?.cue("sky-lantern"); this.clearActiveTargets(); response(); },
       }, -42);
       this.registerActiveTarget(target);
     };
@@ -3122,7 +3117,7 @@ export class SkyIslandScene extends Phaser.Scene {
   private pulseLanternMothCompanion(): void {
     playActorAttention(this, this.lanternMothCompanion, {
       scale: 1.045,
-      durationMs: 220,
+      durationMs: 940,
     });
   }
 
@@ -3132,7 +3127,7 @@ export class SkyIslandScene extends Phaser.Scene {
     dismissCompanionCameo(this, this.lanternMothCompanion, {
       x: quiet ? this.lanternMothCompanion?.x : x,
       y: quiet ? this.lanternMothCompanion?.y : y,
-      durationMs: quiet ? 160 : 720,
+      durationMs: quiet ? 160 : 1700,
     });
     this.lanternMothCompanion = null;
   }
@@ -3749,7 +3744,7 @@ export class SkyIslandScene extends Phaser.Scene {
       }
       if (checkpointStep) this.checkpoint(checkpointStep, { ...checkpointData, index: step, reading: false });
       const word = passages[step] ?? "";
-      this.band.setObjective(`Type the shown phrase (${step + 1}/${passages.length}), including spaces and punctuation.`);
+      this.band.setObjective(`Phrase ${step + 1} of ${passages.length} · Include spaces and punctuation.`);
       const book = Boolean(owner?.bookHandoff && step < 2);
       const body = owner?.beaconAt === step ? this.beaconFlameCue : owner?.body;
       const pos = book ? { x: 870, y: ETTA_BOOK_WORD_Y }
@@ -3836,7 +3831,6 @@ export class SkyIslandScene extends Phaser.Scene {
     if (this.chapterMenu?.handleKey(event)) return;
     if (this.reading.handleKey(event)) return;
     if (this.ettaBookMoving || this.pendingChoice) { event.preventDefault(); return; }
-    if (event.key.length === 1 || event.key === " ") playClack();
     this.typingInput.handleChar(event.key);
     // The last erased letter reopens a pair of choices. Keep single scrolls
     // and spirits selected so a correction cannot jump to a different line.

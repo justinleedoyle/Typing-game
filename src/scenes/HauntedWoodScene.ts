@@ -1,4 +1,5 @@
-import { rememberWords } from "../game/revisitMemory";
+import { playChime, playClack, playClaim } from "../audio/interactions";
+import { MEMORY_HOLD_MS, rememberWords } from "../game/revisitMemory";
 import { chapterReadout, type PlayReadout } from "../game/ui/playReadout";
 import { beginAssetLoad, assetLoadBlocked } from "../game/assetLoadRecovery";
 import { installChapterMenu } from "../game/ui/pauseMenu";
@@ -11,9 +12,6 @@ import Phaser from "phaser";
 import { stageRealmFooting } from "../game/realmFooting";
 import { installSoundscape, type SceneSoundscape } from "../audio/soundscapes";
 import { woodSoundscapeMood } from "../audio/woodSoundscape";
-import { playChime } from "../audio/chime";
-import { playClack } from "../audio/clack";
-import { playClaim } from "../audio/claim";
 import { playDamageThud } from "../audio/damageThud";
 import { playWaveSting } from "../audio/waveSting";
 import { playBellToll } from "../audio/bellToll";
@@ -477,7 +475,7 @@ export class HauntedWoodScene extends Phaser.Scene {
     });
     this.reading = new ChapterReading(this, { below: () => this.narration.bottom() });
 
-    this.typingInput = new TypingInputController(this.store);
+    this.typingInput = new TypingInputController(this.store, playClack);
     this.typingInput.setKeystrokeHooks({
       onCorrect: () => bobWrenSprite(this.wrenSprite),
       onMiss: () => {
@@ -782,7 +780,7 @@ export class HauntedWoodScene extends Phaser.Scene {
       if (idx >= words.length) {
         this.band.returningToLibrary = true;
         this.band.setObjective("Returning to the portal library…");
-        this.time.delayedCall(800, () => {
+        this.time.delayedCall(MEMORY_HOLD_MS, () => {
           this.cameras.main.fadeOut(700, 14, 18, 14);
           this.cameras.main.once(
             Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE,
@@ -883,7 +881,7 @@ export class HauntedWoodScene extends Phaser.Scene {
       const beat = beats[i];
       if (!beat) return;
       this.checkpoint("path", { index: i });
-      this.band.setObjective(`Type “${beat.word}” with the punctuation.`);
+      this.band.setObjective(`Include the punctuation · ${i + 1} of ${beats.length}`);
       this.clearing?.place(i, 0, this.wrenContainer, true);
       this.setNarrator(beat.prompt);
       if (this.clearing) listenToSpeaker(this.wrenSprite, 1805);
@@ -899,7 +897,7 @@ export class HauntedWoodScene extends Phaser.Scene {
         onSettled: () => this.checkpoint("path", { index: i, response: true }),
         onComplete: () => {
           if (i === 0) this.soundscape?.cue("wood-root");
-          playChime();
+          else playChime();
           this.clearActiveTargets();
           this.setNarrator(beat.narrator);
           if (this.clearing) listenToSpeaker(this.wrenSprite, 1805);
@@ -1441,10 +1439,10 @@ export class HauntedWoodScene extends Phaser.Scene {
 
   private startIngaNameReveal(): void {
     this.checkpoint("inga-name");
-    this.setNarrator("Inga. Type her name back to her.");
+    this.setNarrator("The little ghost looks up. She’s listening.");
     this.clearing?.remember(.55);
     this.ingaLantern?.setAlpha(.28);
-    this.band.setObjective("Type inga to return the lost ghost's name to her.");
+    this.band.setObjective("Give her back her name.");
     const pos = this.ownerPassageWordPosition(this.ingaFigure, -62);
     const target = this.makeIngaWord({
       scene: this,
@@ -1536,7 +1534,6 @@ export class HauntedWoodScene extends Phaser.Scene {
         s.satchel.push("bone-flute");
       }
     });
-    playChime();
     this.fadeOutForkCue(this.boneFluteCue);
     this.boneFluteCue = null;
     this.setNarrator("The Bone-Flute joins your satchel. Restless whispers follow you beyond the shrine. The lost ghost still waits by the trees, her name unfound.");
@@ -1589,7 +1586,7 @@ export class HauntedWoodScene extends Phaser.Scene {
       this.tweens.killTweensOf(inga);
       this.tweens.add({
         targets: inga, ...(reducedMotion(this) ? {} : { x: 792, y: 604, scale: .54 }),
-        alpha: 0, duration: reducedMotion(this) ? 0 : 1050, ease: "Sine.easeIn",
+        alpha: 0, duration: reducedMotion(this) ? 0 : 1750, ease: "Sine.easeIn",
         onComplete: () => inga.destroy(),
       });
       this.ingaFigure = null;
@@ -2130,7 +2127,7 @@ export class HauntedWoodScene extends Phaser.Scene {
   private pulseWispCatCompanion(): void {
     playActorAttention(this, this.wispCatCompanion, {
       scale: 1.04,
-      durationMs: 220,
+      durationMs: 940,
     });
   }
 
@@ -2579,7 +2576,7 @@ export class HauntedWoodScene extends Phaser.Scene {
       const step = steps[idx];
       if (!step) return;
       if (owner?.checkpoint) this.checkpoint(owner.checkpoint, { index: idx, begun: true });
-      this.band.setObjective(`Type the shown phrase (${idx + 1}/${steps.length}), including spaces and punctuation.`);
+      this.band.setObjective((steps.length > 1 ? `Phrase ${idx + 1} of ${steps.length} · ` : "") + "Include spaces and punctuation.");
       const ownerWordPos = owner?.body?.scene
         ? this.ownerPassageWordPosition(owner.body, owner.sourceOffsetY, {
             side: owner.side,
@@ -2605,7 +2602,7 @@ export class HauntedWoodScene extends Phaser.Scene {
         },
         onComplete: () => {
           step.onLiveComplete?.();
-          playChime();
+          if (!step.onLiveComplete && owner?.checkpoint !== "flute") playChime();
           this.clearActiveTargets();
           if (step.beforeResponse) step.beforeResponse(respond);
           else respond();
@@ -2687,9 +2684,6 @@ export class HauntedWoodScene extends Phaser.Scene {
       const next = target?.remaining()[0];
       if (target && next) this.band.setObjective(`Type “${this.wardPracticeExample}” · Next key “${next}”`);
       return;
-    }
-    if (event.key.length === 1 || event.key === " ") {
-      playClack();
     }
     this.typingInput.handleChar(event.key);
     // Reopen the other choice as soon as the last letter is erased.
@@ -3206,7 +3200,7 @@ export class HauntedWoodScene extends Phaser.Scene {
   private attendInga(): void {
     playActorAttention(this, this.ingaFigure, {
       towardX: this.wrenContainer.x, scale: 1.035,
-      durationMs: 220,
+      durationMs: 1100,
     });
   }
 

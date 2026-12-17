@@ -1,5 +1,6 @@
+import { playChime, playClack, playClaim } from "../audio/interactions";
 import { spellLetter } from "../mobileInput";
-import { rememberWords } from "../game/revisitMemory";
+import { MEMORY_HOLD_MS, rememberWords } from "../game/revisitMemory";
 import { chapterReadout, type PlayReadout } from "../game/ui/playReadout";
 import { beginAssetLoad, assetLoadBlocked } from "../game/assetLoadRecovery";
 import Phaser from "phaser";
@@ -7,9 +8,6 @@ import { stageRealmFooting } from "../game/realmFooting";
 import { applySceneActorLighting } from "../game/actorLighting";
 import { type SceneSoundscape, installSoundscape } from "../audio/soundscapes";
 import { winterSoundscapeMood } from "../audio/winterSoundscape";
-import { playChime } from "../audio/chime";
-import { playClack } from "../audio/clack";
-import { playClaim } from "../audio/claim";
 import { playDamageThud } from "../audio/damageThud";
 import { playWaveSting } from "../audio/waveSting";
 import { flashDamageVignette } from "../game/vfx";
@@ -362,8 +360,8 @@ export class WinterMountainScene extends Phaser.Scene {
     const display = chapterReadout(this.typingInput, this.narration, this.reading, this.band);
     if (this.riverCueBeat === "lift" && !this.trailTransitionPending && display.words?.length) {
       display.task = this.guide?.cue?.text ? "" : display.back === "Release"
-        ? "Tap ⌫ to undo a letter or Release to start the word over."
-        : "Type lift. Tap ⌫ to undo a letter.";
+        ? "⌫ undoes a letter. Release starts over."
+        : "⌫ undoes a letter.";
     }
     if (display.presentation !== "story" && (this.waveActive || this.coldDecayTimer)) {
       display.status = `${this.candles}\u00a0${this.candles === 1 ? "candle" : "candles"}`;
@@ -668,7 +666,7 @@ export class WinterMountainScene extends Phaser.Scene {
       this.stageWinterMeterObject(this.chargeGroup, 140, { offsetY: 8 });
     }
 
-    this.typingInput = new TypingInputController(this.store);
+    this.typingInput = new TypingInputController(this.store, playClack);
     this.director = new WaveDirector(this.typingInput.getStats());
     const checkpointData = this.resumeCheckpoint?.data;
     if (checkpointData) {
@@ -887,7 +885,7 @@ export class WinterMountainScene extends Phaser.Scene {
       if (idx >= words.length) {
         this.band.returningToLibrary = true;
         this.band.setObjective("Returning to the portal library…");
-        this.time.delayedCall(800, () => {
+        this.time.delayedCall(MEMORY_HOLD_MS, () => {
           this.cameras.main.fadeOut(700, 11, 10, 15);
           this.cameras.main.once(
             Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE,
@@ -921,8 +919,9 @@ export class WinterMountainScene extends Phaser.Scene {
           this.typingInput.unregister(target);
           const activeIdx = this.activeTargets.indexOf(target);
           if (activeIdx >= 0) this.activeTargets.splice(activeIdx, 1);
+          this.releaseRevisitMemoryWordAnchor();
           this.time.delayedCall(260, () => {
-            this.dismissRevisitMemoryCue();
+            if (idx < words.length) this.dismissRevisitMemoryCue();
             this.time.delayedCall(120, advance);
           });
         },
@@ -1029,8 +1028,8 @@ export class WinterMountainScene extends Phaser.Scene {
     this.tweens.add({
       targets: cue,
       alpha: 0,
-      duration: 220,
-      ease: "Sine.easeIn",
+      duration: 1000,
+      ease: "Sine.easeOut",
       onComplete: () => cue.destroy(),
     });
   }
@@ -1121,7 +1120,6 @@ export class WinterMountainScene extends Phaser.Scene {
         this.trailTransitionPending = true;
         this.ambientHandle?.cue(beat === "lift" ? "wood" : beat === "step" ? "snow" : "bough");
         this.completeRiverBeat(beat);
-        playChime();
         this.releaseRiverCueWordAnchor();
         this.clearActiveTargets();
         if (idx + 1 < RIVER_BEATS.length) this.checkpoint("trail", { index: idx + 1 });
@@ -1384,7 +1382,7 @@ export class WinterMountainScene extends Phaser.Scene {
       onProgress: (cursor, length) => this.heldurResponse?.show(idx + cursor / length),
       onComplete: () => {
         playWrenAction(this.wrenSprite, { faceLeft: true });
-        playClack();
+        this.ambientHandle?.cue("stone");
         this.clearActiveTargets();
         this.showHeldurAnswer(idx);
       },
@@ -1405,7 +1403,7 @@ export class WinterMountainScene extends Phaser.Scene {
     this.narration.say("winter_heldur_eyes_open");
     this.band.setObjective("Act I · The wayshrine wakes; keep Wren's candles lit.");
     if (this.heldurSprite) {
-      playActorAttention(this, this.heldurSprite, { tint: 0xffe5a2, lightFrom: "below", durationMs: 490 });
+      playActorAttention(this, this.heldurSprite, { tint: 0xffe5a2, lightFrom: "below", durationMs: 1400 });
     }
     this.readThen(() => this.onHeldurSpoken());
   }
@@ -1485,7 +1483,7 @@ export class WinterMountainScene extends Phaser.Scene {
     if (this.combatCandlesActive) return;
     this.checkpoint("kindle");
     this.narration.say("winter_kindle_prompt");
-    this.band.setObjective("Type kindle before the cold takes a candle.");
+    this.band.setObjective("Relight the candles before one goes out.");
     const x = this.scale.width / 2 + 135;
     const candles = new WinterCandles(this, this.wrenSprite, x, WINTER_WREN_STAGE_Y);
     this.waysideCandles = candles;
@@ -1501,7 +1499,6 @@ export class WinterMountainScene extends Phaser.Scene {
       onComplete: () => {
         if (this.waysideCandles !== candles) return;
         this.ambientHandle?.cue("flame");
-        playChime();
         this.restoreCandles();
         this.narration.say("winter_kindle_steady");
         this.band.setObjective("The candles are steady. Continue when you are ready to meet the pack.");
@@ -2139,7 +2136,7 @@ export class WinterMountainScene extends Phaser.Scene {
       if (this.bossBodySprite) {
         playActorAttention(this, this.bossBodySprite, { tint: 0xffdf91, lightFrom: "above", durationMs: 360 });
       }
-      this.band.setObjective("Type the Old One, STIRRING. Match capitals and punctuation; Shift is free required typing here.");
+      this.band.setObjective("Match capitals and punctuation. Hold Shift for capitals.");
       playBodyImpact(this, boss.container, {
         kind: "snow",
         color: PALETTE_HEX.frost,
@@ -2328,6 +2325,7 @@ export class WinterMountainScene extends Phaser.Scene {
     this.band.setObjective("Give her a moment.");
     this.band.interlude = this.narration.currentText();
     this.foxCareStage = new WinterFoxCareStage(this, { wren: this.wrenContainer, sprite: this.wrenSprite, fox: this.foxCompanion! });
+    if (!restored) this.ambientHandle?.cue(approach === "light" ? "flame" : "snow");
     this.foxCareStage.present(approach, restored, () => {
       if (generation !== this.foxCareGeneration || this.foxDecided) return;
       this.foxCareTransitionPending = false;
@@ -3627,7 +3625,7 @@ export class WinterMountainScene extends Phaser.Scene {
 
   private dismissFoxCompanion(x: number, y: number): void {
     this.clearFoxWordAnchors();
-    dismissCompanionCameo(this, this.foxCompanion, { x, y, durationMs: 760 });
+    dismissCompanionCameo(this, this.foxCompanion, { x, y, durationMs: reducedMotion(this) ? 0 : 1650 });
     this.foxCompanion = null;
   }
 
@@ -3858,7 +3856,7 @@ export class WinterMountainScene extends Phaser.Scene {
       if (checkpointStep) this.checkpoint(checkpointStep, { index: step, reading: false });
       const word = passages[step];
       if (!word) return;
-      if (owner === "firefly") this.band.setObjective(`Type ${word}.`);
+      if (owner === "firefly") this.band.setObjective(step === 0 ? "Find the hollow tree." : "Bring its light with you.");
       const pos = ownerBinding
         ? this.winterPassageWordPosition(ownerBinding.body, ownerBinding.vfx.sourceOffsetY, word)
         : { x: this.scale.width / 2, y: this.scale.height / 2 };
@@ -3960,7 +3958,6 @@ export class WinterMountainScene extends Phaser.Scene {
       // keyup. The printable event is the source of truth when typing resumes.
       this.setShiftHeld(event.shiftKey);
       this.setAltHeld(event.altKey);
-      playClack();
     }
     const canCast =
       this.typingInput.getStats().canCast(SPELL_COST) && this.waveActive;

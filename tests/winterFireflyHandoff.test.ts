@@ -201,18 +201,18 @@ await suite("Winter firefly task: each live phrase names the current action afte
   for (const reducedMotion of [false, true]) {
     const initial = emptySave(); initial.reducedMotion = reducedMotion;
     const f = fixture(initial); f.scene.startFireflyBranch(2); f.continue();
-    assertEqual(f.objectives.at(-1), `Type ${f.target().word}.`, "the first live task names the visible follow phrase");
+    assertEqual([f.target().word, f.objectives.at(-1)], ["follow the lights", "Find the hollow tree."], "the task explains why to follow the lights");
     f.target().onComplete();
     const restored = await f.reload(); restored.scene.startFireflyBranch(2);
     assert(restored.gate() && !restored.target(), "restoring the earned response preserves its original reading gate");
     for (const active of [f, restored]) {
       active.continue();
       assertEqual(active.target().word, "take the lantern", "the native next phrase is unchanged");
-      assertEqual(active.objectives.at(-1), `Type ${active.target().word}.`, "taking the lantern never retains the earlier following task");
+      assertEqual(active.objectives.at(-1), "Bring its light with you.", "taking the lantern never retains the earlier following task");
       assertEqual(active.store.get().satchel, [], "task updates cannot award the branch's keepsake");
     }
     const live = await restored.reload(); live.scene.startFireflyBranch(2);
-    assertEqual([live.target().word, live.objectives.at(-1)], ["take the lantern", "Type take the lantern."], "restoring the live second phrase restores its matching task without an extra Continue");
+    assertEqual([live.target().word, live.objectives.at(-1)], ["take the lantern", "Bring its light with you."], "restoring the live second phrase restores its matching task without an extra Continue");
   }
 });
 

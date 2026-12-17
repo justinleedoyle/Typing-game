@@ -109,6 +109,10 @@ function makeReadout(toggle: HTMLButtonElement) {
     marks.append(el("span", "", directions[direction] + " " + mark));
   }
   const words = el("div", "inscriptions");
+  // Announce the opening choices and library destination without reading
+  // the changing ink back to the player on each keystroke.
+  const destination = el("span", "destination-announcement");
+  destination.setAttribute("role", "status");
   copy.setAttribute("aria-live", "polite");
   copy.setAttribute("aria-atomic", "true");
   const options = makePauseOptions(task);
@@ -117,7 +121,7 @@ function makeReadout(toggle: HTMLButtonElement) {
     scroll.addEventListener("scroll", () =>
       scroll.classList.toggle("more", scroll.scrollHeight > scroll.clientHeight + scroll.scrollTop + 4), { passive: true });
   }
-  panel.append(top, copy, selected, timing, marks, help, words);
+  panel.append(top, copy, selected, timing, marks, help, destination, words);
   const refreshOverflow = (node: HTMLElement) => {
     const extra = node.scrollHeight - node.clientHeight;
     node.classList.toggle("more", extra > node.scrollTop + 4);
@@ -191,7 +195,7 @@ function makeReadout(toggle: HTMLButtonElement) {
     setKeyText(timing, cue ? (cue.ready ? ring + (cue.boundary ? " · hyphen now" : " · start now")
       : "Wait for " + ring.toLowerCase() + (cue.boundary ? " · hyphen" : "")) : "");
     const caseCue = keys.caseCue(display.words ?? []);
-    const nextWords = JSON.stringify([browsing, display.reading, display.words, display.revisits, display.movingScrolls, caseCue, cue?.ready]);
+    const nextWords = JSON.stringify([scene, browsing, display.reading, display.words, display.revisits, display.travel, display.movingScrolls, caseCue, cue?.ready]);
     if (lastWords === nextWords) return;
     lastWords = nextWords;
     const position = words.scrollTop;
@@ -200,6 +204,15 @@ function makeReadout(toggle: HTMLButtonElement) {
     words.classList.toggle("portal-choices", display.revisits !== undefined);
     words.classList.remove("story-choices");
     words.replaceChildren();
+    const target = display.travel && display.words?.[0];
+    let announcement = "";
+    if (target) {
+      announcement = (browsing ? "Show keys, then type " : "Type ") + target.remaining +
+        (display.travel === "defend" ? "." : " to " + display.travel + ".");
+    } else if (scene === "OpeningScene" && display.words?.length && !display.words.some(word => word.typed)) {
+      announcement = "Type " + display.words.map(word => word.remaining).join(" or ") + ".";
+    }
+    setKeyText(destination, announcement);
     if (!display.reading && display.words?.length) {
       const isRevisit = (word: VisibleWord) => display.revisits?.includes(word.typed + word.remaining);
       const revisits = display.words.filter(isRevisit);
@@ -208,7 +221,9 @@ function makeReadout(toggle: HTMLButtonElement) {
       if (actions.length) {
         const choosing = actions.length > 1 && actions.every(w => w.choice);
         words.classList.toggle("story-choices", choosing);
-        const prompt = browsing ? "Show keys, then type"
+        const prompt = browsing ? (display.travel === "resume" ? "Show keys, then type to resume" : "Show keys, then type")
+          : display.travel === "enter" || display.travel === "resume" ? "Type to " + display.travel
+          : display.travel === "defend" ? "Type"
           : cue && !cue.ready ? "Next" : caseCue || (choosing ? "Type one" : "Type");
         // A long single passage already has its own typing instruction.
         // Reserve the full line for its first letters on short phones.

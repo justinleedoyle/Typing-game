@@ -1,5 +1,5 @@
+import { playClack } from "../audio/interactions";
 import Phaser from "phaser";
-import { playClack } from "../audio/clack";
 import { setAudioLevel } from "../audio/context";
 import { applyDevUnlock, parseDevTarget } from "../game/devUnlock";
 import { SceneRunGuard } from "../game/sceneRunGuard";

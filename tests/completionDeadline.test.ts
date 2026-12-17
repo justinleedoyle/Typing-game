@@ -205,7 +205,7 @@ await suite("completion deadline: finale facets honor the final matched letter b
       },
     });
     battle.runFacetChallenge({ id: "cold", name: "the Cold", defenseWord: "endure" }, () => { advances += 1; });
-    assertEqual(objective, "Type endure before the facet lands.", "the live timed defense retains its original instruction");
+    assertEqual(objective, "Type before it strikes.", "the instruction gives the deadline without repeating the target");
     if (finishAt !== null) {
       now = finishAt;
       completed = true;

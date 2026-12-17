@@ -133,7 +133,7 @@ function fixture(satchel: string[] = [], cleared = 0, motionReduced = false) {
     returnThought, TextWordTarget: Target, chapterReadout, keepsakeNotes, REALM_GLYPHS, drawRealmGlyph, RELICS, SERIF: "Iowan Old Style", UI_HEX: { panel: 0, brass: 0xc8a85f, frame: 0 }, PALETTE: { cream: "cream", brass: "brass" }, PALETTE_HEX: { brass: 0xc8a85f },
     Phaser: { Scenes: { Events: { SHUTDOWN: "shutdown", POST_UPDATE: "postupdate" } }, Geom: { Polygon: { Earcut: earcut } } }, navigationAction,
     decorativeTween, reducedMotion, PRESENTATION_CHANGED, playSceneEventPulse: noop,
-    isPuristToggleKey: () => false, playClack: noop, playChime: noop,
+    isPuristToggleKey: () => false, playClack: noop, playInteraction: noop, playChime: noop,
     addBackdropDrift: (_s: any, body: any) => drifts.push(body), addIdleBreath: (_s: any, body: any) => breaths.push(body),
     addAmbientDrift: noop, addLivingLight: (_scene: unknown, opts: any) => {
       const light = graphics().setPosition(opts.x, opts.y).setAlpha(opts.alpha).setBlendMode(1);
@@ -489,6 +489,31 @@ await suite("Shelf inspection follows earned items through the last cabinet row 
   assertEqual(JSON.stringify(f.state), before, "inspection does not equip, remove or award anything");
 });
 
+await suite("Library reflections wait for the reader through a mistake and a released word in every realm", () => {
+  for (let cleared = 1; cleared <= 5; cleared++) {
+    const f = fixture([], cleared, true);
+    for (const arch of f.geometry.ARCHES) f.hub.drawArch(arch);
+    f.hub.updateAllArchAppearances(); f.hub.enterZone("portals", false); f.hub.placeWren();
+    let speaker = "", text = "";
+    f.hub.narration = {
+      currentText: () => text, speaker: () => speaker,
+      sayRaw(line: string, opts: { speakerName: string }) { speaker = opts.speakerName; text = line; },
+      clearAfter(ms: number) { f.hub.time.delayedCall(ms, () => { text = speaker = ""; }); },
+      clear() { text = speaker = ""; },
+      say(line: string) { speaker = "Runa"; text = line; },
+    };
+    f.hub.hubArrival = f.geometry.ARCHES[cleared - 1].id;
+    f.hub.playHubArrival();
+    const thought = f.hub.playReadout().caption;
+    assert(thought && speaker === "Wren", "a return starts with Wren");
+    f.tick(30000); f.type("z"); f.type("w"); f.key("Escape"); f.tick(30000);
+    const later = f.hub.playReadout();
+    assertEqual([later.speaker, later.caption, later.task], ["Wren", thought, ""], "no expiry or competing instruction");
+    f.type("runa"); f.tick(500);
+    assertEqual([f.hub.activeZone, speaker], ["desk", "Runa"], "a chosen station takes over without another Continue");
+  }
+});
+
 await suite("Hub phone readout keeps the next arch separate from earned visits and locks travel during the fade", () => {
   for (let cleared = 0; cleared <= 5; cleared++) {
     const f = fixture([], cleared);
@@ -526,7 +551,7 @@ await suite("Library: only the active arch with a saved place promises to resume
       assertEqual(f.objects.filter(o => o.text?.startsWith("type to ")).map(o => [o.x, o.text]),
         [[next.x, "type to " + verb]], "the plaque stays inside the matching arch");
       const display = f.hub.playReadout();
-      assertEqual(display.task, "Type " + next.label + " to " + verb + ".", "the phone makes the same promise");
+      assertEqual([display.task, display.travel], ["", verb], "the phone puts that verb beside the destination only once");
       assertEqual(display.words[0].remaining, next.label, "the player types the name, never the verb");
       f.type(next.label.toLowerCase());
       assertEqual(f.hub.playReadout().task, (saved ? "Resuming " : "Entering ") + next.label + "…",
@@ -560,9 +585,9 @@ await suite("Runa's desk: the next arch works here, with the same checkpoint and
       assertEqual(card, cleared ? 1 : 0, "the first stamp earns the desk bookmark");
       assert(f.hub.portalInstructionObjects.length && f.hub.portalInstructionObjects.every((o: any) => o.visible), "the lit arch stays labelled at the desk");
       assertEqual(page.words.map((w: any) => w.remaining), [next.label, "almanac"], "next arch then the book");
-      assertEqual(page.task, "Type " + next.label + (saved ? " to resume." : " to enter."), "tell the player what the arch will do");
+      assertEqual([page.task, page.travel], ["", saved ? "resume" : "enter"], "the arch's action belongs with its inscription");
       f.type("al");
-      assert(!f.hub.playReadout().task, "no competing travel prompt during a different word");
+      assert(!f.hub.playReadout().task && !f.hub.playReadout().travel, "no competing travel prompt during a different word");
       f.key("Escape");
       f.type(next.label.toLowerCase());
       f.type("portals");
@@ -576,7 +601,7 @@ await suite("Runa's desk: the next arch works here, with the same checkpoint and
   defense.hub.enterGreatBattle = () => { starts++; };
   defense.hub.enterZone("desk", false);
   const call = defense.hub.playReadout();
-  assertEqual(call.task, "Type defend holdfast.", "the command Runa suggests works at her desk");
+  assertEqual([call.task, call.travel, call.revisits], ["", "defend", []], "the desk promotes the defense without repeating the command");
   assertEqual(call.words.map((w: any) => w.remaining), ["defend holdfast", "almanac"], "the battle and the book are distinct choices");
   defense.type("defend");
   defense.key("Escape");

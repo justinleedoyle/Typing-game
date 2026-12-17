@@ -61,7 +61,7 @@ const globals = {
   almanacAnswer, drawRealmGlyph, REALM_GLYPHS, ALMANAC_LORE_PAGES, lorePageIdsForRealm, REALM_LORE, REALM_ORDER, quietLordFragment, chapterRecord,
   winterLorePageBody, discoveryMatchesJourney, RELICS, TypingInputController, navigationAction,
   TextWordTarget: FooterTarget, SERIF: "serif", UI_CSS: { ink: "#2a1f12" }, UI_HEX: { brass: 1 }, PALETTE_HEX: {},
-  iconFor: () => null, playChime() {}, playClack() {},
+  iconFor: () => null, playInteraction() {}, playChime() {}, playClack() {},
   attachWordBodyAnchor: (scene: any, body: Display, point: () => unknown) => {
     const anchor = { body, point, destroyed: 0, destroy() { this.destroyed++; } }; scene.testAnchors.push(anchor); return anchor;
   },

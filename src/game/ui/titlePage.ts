@@ -1,5 +1,5 @@
+import { playChime, playClack } from "../../audio/interactions";
 import { chooseScreenKeys, screenKeysChosen } from "../../mobileInput";
-import { playClack } from "../../audio/clack";
 import { titleAction } from "../titleResume";
 import type { SaveState } from "../saveState";
 import { showRecoveryDialog, type RecoveryDialog } from "./recoveryDialog";
@@ -39,10 +39,20 @@ function guide(close: () => void): RecoveryDialog {
   sample.append(lamp, letters);
   let progress = 0;
   const press = (k: string) => {
-    if (k === "Backspace") progress = Math.max(0, progress - 1);
-    else if (progress === 5) return;
-    else if ("light"[progress] === k.toLowerCase()) { progress++; playClack(); }
-    else { hint.textContent = "That key can wait. Try " + "light"[progress] + " next."; return; }
+    if (k === "Backspace") {
+      if (progress === 0) return;
+      playClack(k);
+      progress--;
+    } else {
+      if (progress === 5) return;
+      playClack(k);
+      if ("light"[progress] !== k.toLowerCase()) {
+        hint.textContent = "That key can wait. Try " + "light"[progress] + " next.";
+        return;
+      }
+      progress++;
+      if (progress === 5) playChime();
+    }
     complete.textContent = "light".slice(0, progress);
     remaining.textContent = "light".slice(progress);
     sample.classList.toggle("kindled", progress === 5);

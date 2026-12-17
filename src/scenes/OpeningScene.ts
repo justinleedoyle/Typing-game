@@ -1,10 +1,8 @@
+import { playChime, playClack, playClaim, playInteraction } from "../audio/interactions";
 import { chapterReadout, type PlayReadout } from "../game/ui/playReadout";
 import { beginAssetLoad, assetLoadBlocked } from "../game/assetLoadRecovery";
 import Phaser from "phaser";
 import { applySceneActorLighting } from "../game/actorLighting";
-import { playChime } from "../audio/chime";
-import { playClack } from "../audio/clack";
-import { playClaim } from "../audio/claim";
 import { NarrationManager } from "../game/narrationManager";
 import { OPENING_STEPS, openingStep, type OpeningStep } from "../game/chapterFlow";
 import { ChapterReading } from "../game/ui/chapterReading";
@@ -217,7 +215,7 @@ export class OpeningScene extends Phaser.Scene {
     });
 
     // ── Input ────────────────────────────────────────────────────────────────
-    this.typingInput = new TypingInputController(this.store);
+    this.typingInput = new TypingInputController(this.store, playClack);
     this.guide = new TypingGuide(this, this.typingInput,
       () => this.reading?.prompt() || this.awaitingSibling ? undefined
         : this.beat2_5Targets.length ? "identity" : "study",
@@ -271,7 +269,7 @@ export class OpeningScene extends Phaser.Scene {
       identity: () => this.beat2_5(), sibling: () => this.beat3(),
       name: () => this.beat4(), typewriter: () => this.beat5(),
       almanac: () => this.beat6(), "portal-wakes": () => this.beat7(),
-      "portal-name": () => this.beat8(), farewell: () => this.beat9(),
+      "portal-name": () => this.beat8(), farewell: () => this.beat9(true),
       departure: () => this.beat10(),
     };
     routes[step]();
@@ -339,7 +337,7 @@ export class OpeningScene extends Phaser.Scene {
     if (this.wrenGender !== null) { this.beat3(); return; }
     this.checkpoint("identity");
     this.setNarrator(
-      "Who have I called downstairs? Type boy or girl, one letter at a time.",
+      "Who have I called downstairs? Type your answer, one letter at a time.",
       "Runa",
     );
     this.drawIdentityChoiceCards();
@@ -351,8 +349,8 @@ export class OpeningScene extends Phaser.Scene {
         this.typingInput.unregister(t);
         if (!t.isComplete()) t.destroy();
       }
+      this.clearIdentityChoiceCards(gender);
       this.beat2_5Targets = [];
-      this.clearIdentityChoiceCards(true);
       this.narration.clear();
       this.awaitingSibling = true;
       this.wrenGender = gender;
@@ -524,13 +522,13 @@ export class OpeningScene extends Phaser.Scene {
   }
 
   private onBeat8Complete(): void {
-    playChime();
+    playInteraction("arch");
     this.beat9();
   }
 
   /** Beat 9 — Sibling farewell. Spec-locked dialogue per §5.5.2: Saga keeps
    *  the drawing line; Magnus says he'll be here, don't take long. */
-  private beat9(): void {
+  private beat9(restored = false): void {
     this.checkpoint("farewell");
     const isBoy = this.wrenGender === "boy";
     this.setNarrator(
@@ -539,7 +537,7 @@ export class OpeningScene extends Phaser.Scene {
         : "Magnus looks from you to the open door. “Wren. I’ll be here. Don’t take long.”",
       isBoy ? "Saga" : "Magnus",
     );
-    this.playSiblingFarewell();
+    this.playSiblingFarewell(restored);
     this.readThen(() => this.beat10());
   }
 
@@ -675,6 +673,7 @@ export class OpeningScene extends Phaser.Scene {
     wren.add(this.carryingHands);
     if (immediate || reducedMotion(this)) {
       finish(paper);
+      if (!immediate) playInteraction("page");
       return;
     }
     // Keep the paper at full opacity as the receiving figure comes into view.
@@ -683,7 +682,11 @@ export class OpeningScene extends Phaser.Scene {
     paper.setPosition(start.x, start.y).setScale(1.08, 1.55).setAngle(-6);
     this.tweens.add({
       targets: paper, x: 0, y: -171, scaleX: 1.32, scaleY: 1.28, angle: -2,
-      alpha: 1, duration: 420, ease: "Sine.easeInOut",
+      alpha: 1, duration: 780, ease: "Sine.easeInOut",
+      // Let the arch finish ringing before the drawing reaches Wren's hands.
+      onComplete: () => {
+        if (this.carriedKeepsake === paper && paper.scene && !this.openingDepartureStarted) playInteraction("page");
+      },
     });
   }
 
@@ -738,9 +741,6 @@ export class OpeningScene extends Phaser.Scene {
     if (event.ctrlKey || event.metaKey) return;
     if (this.chapterMenu?.handleKey(event)) return;
     if (this.reading.handleKey(event)) return;
-    if (event.key.length === 1 || event.key === " ") {
-      playClack();
-    }
     this.typingInput.handleChar(event.key);
   }
 
@@ -754,19 +754,19 @@ export class OpeningScene extends Phaser.Scene {
     if (speakerName === "Runa") {
       playActorAttention(this, this.runaActor, { scale: 1.015, durationMs: 190 });
     } else if (speakerName === "Saga" || speakerName === "Magnus") {
-      playActorAttention(this, this.siblingActor, { scale: 1.025, durationMs: 190 });
+      playActorAttention(this, this.siblingActor, { scale: 1.025, durationMs: 780 });
     }
   }
 
-  private playSiblingFarewell(): void {
+  private playSiblingFarewell(restored = false): void {
     playActorAttention(this, this.siblingActor, {
       scale: 1.03,
-      durationMs: 260,
+      durationMs: 1100,
     });
     const wren = this.showOpeningWren();
-    this.receiveSiblingKeepsake();
+    this.receiveSiblingKeepsake(restored);
     if (this.wrenGender === "girl") {
-      playActorAttention(this, this.openingWrenSprite, { towardX: wren.x + 240, scale: 1.045, durationMs: 580 });
+      playActorAttention(this, this.openingWrenSprite, { towardX: wren.x + 240, scale: 1.045, durationMs: 1150 });
     }
   }
 
@@ -812,7 +812,7 @@ export class OpeningScene extends Phaser.Scene {
     const side = word === "boy" ? -1 : 1;
     const x = IDENTITY_CHOICE_TARGET.x + IDENTITY_CARD_OFFSET_X * side;
     const y = IDENTITY_CHOICE_TARGET.y + 2 * side;
-    const card = this.add.container(x, y).setDepth(-0.35);
+    const card = this.add.container(x, y).setName(word).setDepth(-0.35);
     const g = this.add.graphics();
     // A folded scrap held by a brass tack. The narrow spine follows the
     // book's shadow, and the near, lit edge meets the shelf under the word.
@@ -847,20 +847,25 @@ export class OpeningScene extends Phaser.Scene {
     return card;
   }
 
-  private clearIdentityChoiceCards(animated = false): void {
+  private clearIdentityChoiceCards(chosen?: "boy" | "girl"): void {
     const cards = [...this.identityChoiceCards];
     this.identityChoiceCards = [];
     for (const card of cards) {
       this.tweens.killTweensOf(card);
-      if (!animated || !card.scene) {
+      if (!chosen || !card.scene) {
         card.destroy();
         continue;
       }
       card.disableInteractive();
+      // Keep the chosen ink and its pen stroke together during the existing
+      // sibling entrance. Both cards stop accepting input on the last key.
+      const signed = card.name === chosen;
+      if (signed) this.beat2_5Targets.find(t => t.isComplete())?.leaveInkOn(card);
       this.tweens.add({
         targets: card,
         alpha: 0,
-        duration: 285,
+        delay: signed ? 640 : 0,
+        duration: signed ? 340 : 285,
         ease: "Sine.easeIn",
         onComplete: () => card.destroy(),
       });

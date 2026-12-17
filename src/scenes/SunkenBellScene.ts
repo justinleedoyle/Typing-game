@@ -1,4 +1,5 @@
-import { rememberWords } from "../game/revisitMemory";
+import { playChime, playClack, playClaim } from "../audio/interactions";
+import { MEMORY_HOLD_MS, rememberWords } from "../game/revisitMemory";
 import { chapterReadout, type PlayReadout } from "../game/ui/playReadout";
 import { beginAssetLoad, assetLoadBlocked } from "../game/assetLoadRecovery";
 import { installChapterMenu } from "../game/ui/pauseMenu";
@@ -11,9 +12,6 @@ import { stageRealmFooting } from "../game/realmFooting";
 import { applySceneActorLighting } from "../game/actorLighting";
 import { installSoundscape, type SceneSoundscape } from "../audio/soundscapes";
 import { bellSoundscapeMood } from "../audio/bellSoundscape";
-import { playChime } from "../audio/chime";
-import { playClack } from "../audio/clack";
-import { playClaim } from "../audio/claim";
 import { playDamageThud } from "../audio/damageThud";
 import { playWaveSting } from "../audio/waveSting";
 import { playBellToll } from "../audio/bellToll";
@@ -472,7 +470,7 @@ export class SunkenBellScene extends Phaser.Scene {
       spreadY: 36,
     });
 
-    this.typingInput = new TypingInputController(this.store);
+    this.typingInput = new TypingInputController(this.store, playClack);
     this.typingInput.getStats().restoreCheckpoint(this.resumeCheckpoint?.data ?? {});
 
     // Tier 4 — resolve the in-realm relic loadout. A revisit is a free-passage
@@ -788,7 +786,7 @@ export class SunkenBellScene extends Phaser.Scene {
       if (idx >= words.length) {
         this.band.returningToLibrary = true;
         this.band.setObjective("Returning to the portal library…");
-        this.time.delayedCall(800, () => {
+        this.time.delayedCall(MEMORY_HOLD_MS, () => {
           this.cameras.main.fadeOut(700, 8, 24, 32);
           this.cameras.main.once(
             Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE,
@@ -819,8 +817,9 @@ export class SunkenBellScene extends Phaser.Scene {
           this.typingInput.unregister(target);
           const activeIdx = this.activeTargets.indexOf(target);
           if (activeIdx >= 0) this.activeTargets.splice(activeIdx, 1);
+          this.releaseRevisitMemoryWordAnchor();
           this.time.delayedCall(260, () => {
-            this.dismissRevisitMemoryCue();
+            if (idx < words.length) this.dismissRevisitMemoryCue();
             this.time.delayedCall(120, advance);
           });
         },
@@ -916,8 +915,8 @@ export class SunkenBellScene extends Phaser.Scene {
     this.tweens.add({
       targets: cue,
       alpha: 0,
-      duration: 220,
-      ease: "Sine.easeIn",
+      duration: 1000,
+      ease: "Sine.easeOut",
       onComplete: () => cue.destroy(),
     });
   }
@@ -1377,8 +1376,6 @@ export class SunkenBellScene extends Phaser.Scene {
     // touching breath, a relic charge, or the practice coach.
     if (!printable || !this.typingInput.hasLiveTarget()) return;
 
-    playClack();
-
     // This one-target rehearsal has no accuracy/Heart cost. Correct keys still
     // pass through the real rhythm gate and controller; a slip simply waits.
     if (this.rhythmPracticeActive &&
@@ -1535,7 +1532,7 @@ export class SunkenBellScene extends Phaser.Scene {
   // ─── Act 1: The Descent (lanterns) ────────────────────────────────────────
 
   private startDescent(): void {
-    this.setStoryObjective("Light the descent lanterns. Type the words shown freely.");
+    this.setStoryObjective("Light the lanterns on the way down.");
     let index = bellIndex(this.takeStageData("descent").index, DESCENT_LANTERN_WORDS.length);
     for (let lit = 0; lit < index; lit++) {
       const lantern = this.showDescentLantern(lit);
@@ -1596,7 +1593,7 @@ export class SunkenBellScene extends Phaser.Scene {
           if (Math.abs(lantern.container.x - this.wrenContainer.x) < 305) {
             playActorAttention(this, this.wrenSprite, {
               lightFrom: lantern.container.x < this.wrenContainer.x ? "left" : "right",
-              scale: 1, durationMs: 890, tint: 0xffeac0,
+              scale: 1, durationMs: 1450, tint: 0xffeac0,
             });
           }
           this.clearActiveTargets();
@@ -1894,7 +1891,7 @@ export class SunkenBellScene extends Phaser.Scene {
     const index = bellIndex(this.takeStageData("olin").index, 3);
     this.clearActiveTargets();
     this.dismissDescentLanterns();
-    this.setStoryObjective("Answer Old Olin. Type the words shown freely.");
+    this.setStoryObjective("Answer Old Olin at your own pace.");
     this.drawOlin();
     if (index === 3) this.setNarrator("i taught the bell its name once. i can teach you how to listen.", "Old Olin");
     this.showOlinExchange(index);
@@ -2103,7 +2100,7 @@ export class SunkenBellScene extends Phaser.Scene {
     this.pulseBellWave();
     this.onWaveCleared = () => this.onWave1Cleared();
     this.narration.say("sunken_choir_wave1");
-    this.band.setObjective("First letter on the blue pulse, then finish freely. Watch the air meter.");
+    this.band.setObjective("Start on blue. Finish freely. Watch your air.");
     const words = pickAdaptiveWords(
       SUNKEN_BELL_WORD_BANK,
       4,
@@ -2172,7 +2169,7 @@ export class SunkenBellScene extends Phaser.Scene {
     this.pulseBellWave();
     this.onWaveCleared = () => this.onWave2Cleared();
     this.narration.say("sunken_choir_wave2");
-    this.band.setObjective("Blue pulse: first letter, then finish freely. Splitting ghosts become two; watch air.");
+    this.band.setObjective("Start on blue. Ghosts can split in two. Watch your air.");
 
     // §5.5.10 — the bell tolls, and for one peal the cathedral fills with a
     // scratched whisper of the Lord's text. Fires once per playthrough on the
@@ -2246,7 +2243,7 @@ export class SunkenBellScene extends Phaser.Scene {
     // (which has its own tempo + de-sync stakes, not the breath economy).
     this.setBreathActive(false);
     this.setNarrator("A room off the nave. Something on a stand.");
-    this.setStoryObjective("Type read it to examine the writing on the stand. No rhythm needed.");
+    this.setStoryObjective("Read the writing on the stand. No rhythm needed.");
     const cue = this.add
       .container(this.scale.width / 2 - 260, this.scale.height - 330)
       .setDepth(42)
@@ -2410,7 +2407,7 @@ export class SunkenBellScene extends Phaser.Scene {
     if (this.fork1Choice !== "chant") { this.startFork1Force(); return; }
     this.fadeOutForkCue(this.doorForceCue);
     this.doorForceCue = null;
-    this.setStoryObjective("Type each quiet chant as shown, including punctuation. No rhythm needed.");
+    this.setStoryObjective("Include the punctuation. No rhythm needed.");
     const phrases = [
       { word: "slow.", narrator: "The doors remember weight." },
       { word: "the doors remember weight.", narrator: "We knew them once." },
@@ -2476,8 +2473,8 @@ export class SunkenBellScene extends Phaser.Scene {
 
   /** The doors burst — four rapid free passages as they break (canon §5.5.7). */
   private startFork1ForceBreak(): void {
-    this.setNarrator("The crossbar strains. Type the breaking words to split it.");
-    this.setStoryObjective("Type the breaking words as shown. No rhythm needed.");
+    this.setNarrator("The iron bar groans. The doors shift a little.");
+    this.setStoryObjective("Force the doors open. No rhythm needed.");
     const forcePhrases = ["crash", "crack", "clear", "we pass"];
     let step = bellIndex(this.takeStageData("force-break").index, forcePhrases.length);
     const strain = (partial: number) => this.doorLight?.force(.26 + .74 * (step + partial) / forcePhrases.length);
@@ -2675,7 +2672,7 @@ export class SunkenBellScene extends Phaser.Scene {
     // Door/corridor checkpoints restore quiet story stages with a stopped
     // clock. Actual combat owns its restart, whichever path reached it.
     this.resumeWardenClock(2000);
-    this.band.setObjective("First letter on the blue pulse, then finish freely. Speak the Warden's words.");
+    this.band.setObjective("Start each word on blue. Finish freely.");
     const words = ["weight", "silence", "deep"];
     let remaining = words.length;
 
@@ -3004,7 +3001,7 @@ export class SunkenBellScene extends Phaser.Scene {
     if (this.fork2Choice !== "free-aurland") { this.startFork2ClaimTongue(); return; }
     this.aurlandBindingPending = false;
     this.clearAurlandToken();
-    this.setStoryObjective("Unbind King Aurland. Type the words shown freely; the bell is quiet.");
+    this.setStoryObjective("Free King Aurland. No rhythm needed.");
     this.fadeOutForkCue(this.bellTongueCue);
     this.bellTongueCue = null;
     // The figure in the recess and the emerging king are the same person.
@@ -3146,7 +3143,7 @@ export class SunkenBellScene extends Phaser.Scene {
   private startFork2ClaimTongue(): void {
     if (!this.pendingChoice) this.fork2Choice = this.commitFork("fork2", "claim-tongue") as typeof this.fork2Choice;
     if (this.fork2Choice !== "claim-tongue") { this.startFork2FreeAurland(); return; }
-    this.setStoryObjective("Take the bell's iron tongue. Type the words shown freely.");
+    this.setStoryObjective("Take the bell’s iron tongue. No rhythm needed.");
     this.fadeOutForkCue(this.aurlandFateCue);
     this.aurlandFateCue = null;
     this.moveTongue?.(1, 0);
@@ -3220,7 +3217,7 @@ export class SunkenBellScene extends Phaser.Scene {
       this.startTrueNamePassage(); return;
     }
     if (this.fork2Choice === "free-aurland") {
-      this.setStoryObjective("Choose whether the glass-fish travels with Wren. Type either choice freely.");
+      this.setStoryObjective("Will the glass-fish come with you?");
       this.setNarrator("A small glass-fish leads the way up through the dark water.");
       this.showGlassFishCompanion();
       this.readThen(() => {
@@ -3343,7 +3340,7 @@ export class SunkenBellScene extends Phaser.Scene {
   private dismissGlassFishCompanion(x: number, y: number): void {
     this.clearGlassFishWordAnchors();
     this.swimFish = undefined;
-    dismissCompanionCameo(this, this.glassFishCompanion, { x, y, durationMs: reducedMotion(this) ? 0 : 720 });
+    dismissCompanionCameo(this, this.glassFishCompanion, { x, y, durationMs: reducedMotion(this) ? 0 : 1850 });
     this.glassFishCompanion = null;
   }
 
@@ -3354,7 +3351,7 @@ export class SunkenBellScene extends Phaser.Scene {
     if (this.fork2Choice === "free-aurland" && resolveCompanionDecision("sunken-bell", this.store.get().realms["sunken-bell"], this.store.get().satchel) === "accepted") this.showGlassFishCompanion();
     this.clearActiveTargets();
     this.narration.say("sunken_truename_intro");
-    this.setStoryObjective("Type the bell's true name, including spaces and punctuation. No rhythm needed.");
+    this.setStoryObjective("Include spaces and punctuation. No rhythm needed.");
     this.readThen(() => {
       const target = this.makeWord({
         scene: this, word: BELL_NAME, x: this.scale.width / 2, y: 302, fontSize: 32,

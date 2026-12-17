@@ -46,7 +46,7 @@ const Pause = compile(`class Pause { ${touchMenu} ${resume.getText(pauseSource)}
 });
 const install = pauseSource.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === "installChapterMenu")!;
 const installMenu = compile(install.getText(pauseSource).replace(/^export /, ""), "installChapterMenu", {
-  installPresentation() {}, installTweenPauseClock: () => () => {}, needsInterruptionPause, navigationAction, localSaveNotice: () => null,
+  stopInteractions() {}, installPresentation() {}, installTweenPauseClock: () => () => {}, needsInterruptionPause, navigationAction, localSaveNotice: () => null,
   KEY: "ChapterPauseMenu", ChapterPauseMenu: class {}, SERIF: "serif", UI_CSS: {},
   Phaser: { Core: { Events: { BLUR: "blur", HIDDEN: "hidden" } }, Scenes: { Events: { POST_UPDATE: "postupdate", CREATE: "create" } } },
 });
@@ -286,6 +286,22 @@ await suite("pause interruption: installed Phaser queuing cannot delay the freez
   f.gameEvents.emit("blur"); f.gameEvents.emit("hidden");
   assertEqual([pauses, manager._queue.length], [1, 1], "paired events before any frame cannot queue a second overlay");
   f.menu.destroy();
+});
+
+await suite("Book interruption: a covered library paused for the book still acknowledges blur on return", () => {
+  const f = queuedFixture();
+  f.manager.stop("ChapterPauseMenu");
+  f.menu.setCovered(true);
+  f.gameEvents.emit("blur");
+  assertEqual(f.manager._queue, [], "the book retains sole input until the reader closes it");
+  f.manager.resume("chapter");
+  assertEqual([f.state.ownerActive, f.manager._queue.map(item => item.op)], [false, ["start"]], "closing after blur reveals an explicit pause");
+  f.manager.processQueue();
+  f.menu.setCovered(false);
+  f.pause.time.now += 200;
+  f.dispatch("Enter", "pause-first");
+  assert(f.state.ownerActive && !needsInterruptionPause(f.owner.game), "deliberate Resume acknowledges the interruption once");
+  f.menu.destroy(); f.gameEvents.emit("destroy");
 });
 
 await suite("pause interruption: native Resume closes synchronously so a subsequent blur cannot race its queued activation", () => {

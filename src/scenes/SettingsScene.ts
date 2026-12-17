@@ -1,3 +1,4 @@
+import { playChime, playClack, playClaim } from "../audio/interactions";
 import { type PlayReadout } from "../game/ui/playReadout";
 import { beginAssetLoad, assetLoadBlocked } from "../game/assetLoadRecovery";
 import { CloudSaveError, SaveConflictError, SaveReloadRequiredError } from "../game/saveState";
@@ -19,9 +20,6 @@ import { SceneRunGuard } from "../game/sceneRunGuard";
 // lands.
 
 import Phaser from "phaser";
-import { playChime } from "../audio/chime";
-import { playClack } from "../audio/clack";
-import { playClaim } from "../audio/claim";
 import { setAudioLevel } from "../audio/context";
 import {
   addAmbientDrift,
@@ -251,7 +249,7 @@ export class SettingsScene extends Phaser.Scene {
       }
     });
 
-    this.typingInput = new TypingInputController(this.store);
+    this.typingInput = new TypingInputController(this.store, playClack);
     this.typingInput.setKeystrokeHooks({
       onClaim: () => playClaim(),
     });
@@ -1198,7 +1196,6 @@ export class SettingsScene extends Phaser.Scene {
       else void this.handleBack();
       return;
     }
-    if (event.key.length === 1 || event.key === " ") playClack();
     this.typingInput.handleChar(event.key);
   }
 
@@ -1214,7 +1211,7 @@ export class SettingsScene extends Phaser.Scene {
     if (event.key === "Backspace") {
       if (this.renameBuffer.length > 0) {
         this.renameBuffer = this.renameBuffer.slice(0, -1);
-        playClack();
+        playClack(event.key);
         this.refreshRenameField();
         this.pulseRenameField();
       }
@@ -1225,7 +1222,7 @@ export class SettingsScene extends Phaser.Scene {
       const code = event.key.charCodeAt(0);
       if (code >= 0x20 && code <= 0x7e) {
         this.renameBuffer += event.key;
-        playClack();
+        playClack(event.key);
         this.refreshRenameField();
         this.pulseRenameField();
       }

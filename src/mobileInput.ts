@@ -44,6 +44,7 @@ export function touchInstructions(text: string, reading = false, browsing = fals
     .replace(/ Press Enter or Space to continue\.$/, reading ? "" : " Tap Enter to continue.")
     .replace(/Press Enter or Space to continue\b/g, reading ? "Tap Continue" : "Tap Enter to continue")
     .replace("Help the huntress · Type the visible phrase; Enter / Space continues each response.", "Type the phrase to help the huntress.")
+    .replace("Match capitals and punctuation. Hold Shift for capitals.", "Match capitals and punctuation. ⇧ changes one letter. ⇪ locks capitals.")
     .replace("Hold Shift for capitals.", "Start in lowercase. Finish in capitals.")
     .replace(/hold Shift on the first letter/gi, m => (m.startsWith("H") ? "Tap" : "tap") + " ⇧ before the first letter")
     .replace("hold Shift for CAPITALS; release it for lowercase", "tap ⇪ for CAPITALS, then tap it again for lowercase")
@@ -52,7 +53,6 @@ export function touchInstructions(text: string, reading = false, browsing = fals
     .replace("hold Shift through the capitals", "tap ⇪ when the capitals begin")
     .replace("Use Shift for CAPITAL order fragments.", "Start in lowercase. Finish in capitals.")
     .replace(/then hold Shift for "([A-Z]+)"/g, 'then "$1" in capitals')
-    .replace("; Shift is free required typing here.", ". Use ⇧ for one capital or ⇪ for several.")
     .replace(/hold Shift/gi, m => m.startsWith("H") ? "Tap ⇪" : "tap ⇪");
 }
 

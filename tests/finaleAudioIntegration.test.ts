@@ -69,7 +69,11 @@ function battleFixture(satchel: string[] = [], clearedRealms: string[] = []) {
     add: { graphics: () => node(), text: (x: number, y: number) => node(x, y) },
     tweens: { add: noop }, cameras: { main: { shake: noop, fadeOut: noop, once: noop } },
     time: { delayedCall(delay: number, next: () => void) { timers.push({ delay, next }); }, removeAllEvents() { timers.length = 0; } },
-    input: { keyboard: { off: noop } }, run: { end: noop }, typingInput: { reset: noop, hasPendingInput: () => false, visibleWords: () => [] },
+    input: { keyboard: { off: noop } }, run: { end: noop }, typingInput: {
+      reset: noop, hasPendingInput: () => false, visibleWords: () => [],
+      hooks: { onMiss: () => audio.events.push("damage") },
+      setKeystrokeHooks(hooks: object) { this.hooks = hooks; },
+    },
     clearTargetAnchors: noop, dismissWrenDefender: noop, clearFacetSigil: noop, dismissWallWard: noop,
     runFinalPhraseWords: (words: string[]) => phraseWords.push(words), runWinFlash: () => audio.events.push("win-flash"),
   });
@@ -123,6 +127,7 @@ await suite("Finale audio: final-phrase variants preserve original text and no-c
     ["quiet-chant", "master-key", "ettas-ledger"], ["bells-tongue", "sabotage-wrench", "beacon-spark"], ["lantern-moth"], ["unrecognized-item"]];
   for (const satchel of variants) {
     const f = battleFixture(satchel), before = JSON.stringify(f.store.get()); f.scene.bootAudio(); f.scene.startPhase3();
+    assertEqual(f.scene.typingInput.hooks.onMiss, undefined, "a slip in the last sentence cannot play a damage sound or shake the screen");
     assertEqual(f.moods.at(-1), COMPANION_IDS.some(id => satchel.includes(id)) ? "finale-phrase" : "finale-silence", "only an actual companion retains the quiet final-phrase score; ordinary relics cannot invent one");
     assertEqual(f.timers.map(t => t.delay), [800], "the remnant still settles for the original interval before typing");
     f.tick(800);
@@ -223,7 +228,7 @@ function homeFixture(gender: "boy" | "girl" | null) {
   const bindings = { ...artwork, beginAssetLoad: noop, assetLoadBlocked: () => false, preloadWren: noop, installChapterMenu: () => ({ handleKey: () => false, destroy: noop }),
     installSoundscape: (_scene: unknown, mood: string) => { audio.handle.setMood(mood); return audio.handle; },
     addIdleBreath: noop, addLocalGroundShadow: () => node(), applySceneActorLighting: noop, makeWrenSprite: () => node(), makeSiblingDrawing: () => node(),
-    HomeStudy: class { close() {} reunite() {} destroy() {} }, selectFinalPhrase, makeWrenCarryHands: node,
+    playInteraction: (kind: string) => audio.events.push(kind), HomeStudy: class { close() {} reunite() {} destroy() {} }, selectFinalPhrase, makeWrenCarryHands: node,
     homecomingLines, reducedMotion: () => true, rememberLocalSaveNotice: noop, CloudSaveError, SERIF: "serif", UI_CSS: {}, UI_HEX: {}, cornerTicks: () => node(),
     NarrationManager: class { sayRaw(text: string) { captions.push(text); } clear() {} replay() {} },
     ChapterReading: class { next: (() => void) | null = null; show(next: () => void) { this.next = next; } destroy() { this.next = null; } handleKey() {} },

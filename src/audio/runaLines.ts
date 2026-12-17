@@ -119,14 +119,14 @@ const OPENING_LINES: readonly RunaLine[] = [
     id: "opening_beat4_type_name",
     scene: "opening",
     trigger: "OpeningScene.beat4() — type Wren's name",
-    text: "The kingdom has gone a hundred years without a Portalwright. Tonight we find out if it has one again. You are Wren. Hands on the keys — type Wren.",
+    text: "A hundred years since the kingdom had a Portalwright. Let’s see if that changes tonight. Type your name, Wren.",
     tone: "intimate",
   },
   {
     id: "opening_beat5_type_typewriter",
     scene: "opening",
     trigger: "OpeningScene.beat5() — type the name of the typewriter",
-    text: "Good. Listen closely. Even typewriters have names. Yours is brass, old and a little stubborn. Type its name, Bjarn.",
+    text: "This stubborn old brass typewriter has a name, too. Type it and listen.",
     tone: "intimate",
   },
   {
@@ -147,7 +147,7 @@ const OPENING_LINES: readonly RunaLine[] = [
     id: "opening_beat8_winter_woken",
     scene: "opening",
     trigger: "OpeningScene.beat8() — type 'wake' to stir the winter arch",
-    text: "Type “wake” to stir the arch. You needn’t step through yet, Wren. You’re readier than you feel.",
+    text: "One word will wake the arch. You needn’t step through yet, Wren.",
     tone: "intimate",
   },
   {
@@ -221,7 +221,7 @@ const HUB_LINES: readonly RunaLine[] = [
     id: "hub_desk_none",
     scene: "hub",
     trigger: "PortalChamberScene desk zone — no realm cleared yet",
-    text: "The Winter Mountain is the closest. Its arch is lit. Go when you're ready.",
+    text: "See that blue light in the first arch? That’s our way up the mountain.",
     tone: "intimate",
   },
   {
@@ -335,7 +335,7 @@ const HUB_LINES: readonly RunaLine[] = [
     id: "hub_desk_again",
     scene: "hub",
     trigger: "The Quiet Lord drove Wren back",
-    text: "Take a breath. I’ll keep the lamp lit. Type defend holdfast when you’re ready.",
+    text: "Take a breath. I’ll keep the lamp lit until you’re ready to go back.",
     tone: "intimate",
   },
   {
@@ -513,7 +513,7 @@ const WINTER_LINES: readonly RunaLine[] = [
     id: "winter_kindle_prompt",
     scene: "winter",
     trigger: "WinterMountainScene.promptKindle() — candles dim, type 'kindle'",
-    text: "The cold dims your light. Type 'kindle' to keep the candles burning.",
+    text: "Quick, Wren. The flames are getting smaller.",
     tone: "urgent",
   },
   {
@@ -1431,7 +1431,7 @@ const FINALE_LINES: readonly RunaLine[] = [
     id: "finale_companion_songbird",
     scene: "finale",
     trigger: "GreatBattleScene — Brass songbird hint on stall (wired)",
-    text: "The songbird sings ahead. Listen —",
+    text: "The songbird sings a few letters for you.",
     tone: "tender",
     isNew: true,
   },

@@ -125,8 +125,8 @@ const resourceCode = ts.transpileModule(`class WinterResources {
   ${sceneClass.members.find(member => member.name?.getText(source) === "checkpoint")!.getText(source)}
   ${sceneClass.members.find(member => member.name?.getText(source) === "refreshThunderPips")!.getText(source)}
 }`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
-const WinterResources = new Function("TypingInputController", "WaveDirector", "committedWinterChoices", "WAVE_CHARGES", "SPELL_COST", `${resourceCode}; return WinterResources;`)(
-  class { private readonly stats = new SessionStats(); getStats() { return this.stats; } }, WaveDirector, committedWinterChoices, 2, SPELL_COST,
+const WinterResources = new Function("playClack", "TypingInputController", "WaveDirector", "committedWinterChoices", "WAVE_CHARGES", "SPELL_COST", `${resourceCode}; return WinterResources;`)(
+  () => {}, class { private readonly stats = new SessionStats(); getStats() { return this.stats; } }, WaveDirector, committedWinterChoices, 2, SPELL_COST,
 );
 function resourceScene(store: SaveStore) {
   const scene = Object.assign(new WinterResources(), {

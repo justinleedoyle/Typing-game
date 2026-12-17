@@ -90,7 +90,7 @@ function fixture() {
     REALM_GLYPHS, SaveConflictError, SaveReloadRequiredError,
     TextWordTarget: Target, navigationAction, resetSave: (value: SaveStore, again: boolean) => { resetCalls++; resetSave(value, again); },
     currentUserDisplayName: () => new Promise<string | null>(resolve => auth.push({ resolve })), desktopBridge: () => null,
-    signInWithGoogle: noop, signOut: noop, isPuristToggleKey: () => false, playClack: noop, playChime: noop,
+    signInWithGoogle: noop, signOut: noop, isPuristToggleKey: () => false, playClack: noop, playInteraction: noop, playChime: noop,
     UI_HEX: { brass: 0xc8a85f }, SERIF: "test serif",
     PRESENTATION_CHANGED: "presentation-changed",
     Phaser: { Scenes: { Events: { SHUTDOWN: "shutdown", RESUME: "resume" } }, Cameras: { Scene2D: { Events: { FADE_OUT_COMPLETE: "fade-out-complete" } } } },

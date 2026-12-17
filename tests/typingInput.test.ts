@@ -46,6 +46,23 @@ function recordingStore(difficulty: Difficulty = "forgiving") {
   return { keys, store };
 }
 
+await suite("Typewriter sounds belong to player contacts, including shared letters and real erasures", () => {
+  const strikes: string[] = [];
+  const input = new TypingInputController(undefined, key => strikes.push(key));
+  for (const key of ["x", " ", "Backspace", "Enter"]) input.handleChar(key);
+  const fox = new Target("i mean"), leave = new Target("i skip");
+  input.register(fox); input.register(leave);
+  for (const key of ["Shift", "Alt", "Backspace", "Escape", "Enter"]) input.handleChar(key);
+  assertEqual(strikes, [], "no sound in a gap, on Continue, on an empty undo or on modifiers");
+  for (const key of ["i", " ", "Backspace", " ", "m", "e", "Backspace"]) input.handleChar(key);
+  assertEqual(strikes, ["i", " ", "Backspace", " ", "m", "e", "Backspace"],
+    "claiming a shared prefix never replays its earlier letters");
+  input.handleChar("Escape");
+  input.handleChar("z");
+  input.assist(fox, 6);
+  assertEqual([strikes.slice(7), fox.completions], [["z"], 1], "a typo sounds once, cancellation and a companion's help stay silent");
+});
+
 await suite("typing input: identical labels complete one enemy at a time", () => {
   const input = new TypingInputController();
   const first = new Target("ic");
@@ -445,6 +462,20 @@ await suite("Typing guide: shared prefixes, hidden letters, pauses and real spac
   const wolves = [{ typed: "", remaining: "ice" }, { typed: "", remaining: "snow" }];
   assertEqual(hints.update("wolves", wolves, 3900), undefined, "the pack allows a moment to look");
   assertEqual(hints.update("wolves", wolves, 350)?.keys, ["i", "s"], "help before the first wolf arrives");
+});
+
+await suite("Library reading: only intentional typing or a request interrupts Wren", () => {
+  const guide = new TypingGuidance();
+  const choices = ["Sunken Bell", "Winter Mountain", "shelf"].map(remaining => ({ typed: "", remaining }));
+  assertEqual(guide.update("reflection", choices, 90000), undefined, "unhurried reading has no idle hint");
+  guide.explain("shelf");
+  assertEqual(guide.update("reflection", choices, 20)?.keys, ["s"], "a tapped station still teaches its first key");
+  guide.miss(choices);
+  assertEqual(guide.update("reflection", choices, 20)?.text, "Start Sunken Bell with S.", "a miss still points to the next portal");
+  guide.progress();
+  assertEqual(guide.update("reflection", [{ typed: "Sunken", remaining: " Bell" }], 20)?.keys, ["Space"], "typing still teaches a compound name");
+  assertEqual(guide.update("reflection", choices, 20000), undefined, "releasing an attempt leaves room to read again");
+  assertEqual(guide.update("portals", choices, 11000)?.keys, ["s"], "the opening visit still helps an idle new player");
 });
 
 await suite("Typing guide: waiting or typing quickly cannot turn a reset into a different story choice", () => {

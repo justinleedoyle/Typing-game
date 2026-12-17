@@ -2,6 +2,7 @@ import { chapterReadout, type PlayReadout } from "../game/ui/playReadout";
 import { beginAssetLoad, assetLoadBlocked } from "../game/assetLoadRecovery";
 import Phaser from "phaser";
 import { installSoundscape, type SceneSoundscape } from "../audio/soundscapes";
+import { playInteraction } from "../audio/interactions";
 import { CloudSaveError, type SaveStore } from "../game/saveState";
 import { homecomingLines } from "../game/homecoming";
 import { NarrationManager } from "../game/narrationManager";
@@ -127,7 +128,7 @@ export class HomecomingScene extends Phaser.Scene {
       if (!current()) return;
       if (index === lines.length) { title.setText("The Portalwright's Almanac"); this.showCredits(); return; }
       if (index === 1 && !gender) this.study?.reunite();
-      if (index === 2) this.study?.close(runa);
+      if (index === 2) this.study?.close(runa, () => playInteraction("close"));
       const line = lines[index];
       const finishReading = (): void => {
         if (!current()) return;
@@ -187,6 +188,7 @@ export class HomecomingScene extends Phaser.Scene {
     const settle = (): void => {
       if (!current()) return;
       drawing.setPosition(800, 651).setScale(1.3, .7).setAngle(-7).setDepth(3);
+      playInteraction("page");
       this.drawingOnDesk = true;
       this.returningDrawing = false;
       onReady();

@@ -54,13 +54,13 @@ class Target implements WordTarget {
 const Chamber = sceneMethods("../src/scenes/PortalChamberScene.ts", [
   "clearZoneTargets", "enterZone", "openAlmanac", "resumeAfterAlmanac", "onKeyDown",
 ], {
-  navigationAction, isPuristToggleKey: () => false, playClack() {}, playChime() {},
+  navigationAction, isPuristToggleKey: () => false, playClack() {}, playInteraction() {}, playChime() {},
   HUB_STATIONS: { almanac: { x: 490 } },
   ZONE_X: { portals: 990, desk: 490, shelf: 1400, account: 1700 },
   ARCHES: [], // These navigation cases do not render portal surfaces.
 });
 const Almanac = sceneMethods("../src/scenes/AlmanacScene.ts", ["closeBook", "onKeyDown"], {
-  navigationAction, playChime() {}, playClack() {},
+  navigationAction, playInteraction() {}, playChime() {}, playClack() {},
 });
 
 function key(value: string) {

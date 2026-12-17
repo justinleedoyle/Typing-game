@@ -1,3 +1,4 @@
+import { playChime, playClack, playClaim, playInteraction } from "../audio/interactions";
 import { titleAction } from "../game/titleResume";
 import { returnThought, type JourneyReturn } from "../game/journeyMemory";
 import { keepsakeNotes } from "../game/keepsakeNotes";
@@ -11,9 +12,6 @@ import Phaser from "phaser";
 import { applySceneActorLighting } from "../game/actorLighting";
 import { resetSave } from "../game/resetSave";
 import { type SceneSoundscape, installSoundscape } from "../audio/soundscapes";
-import { playChime } from "../audio/chime";
-import { playClack } from "../audio/clack";
-import { playClaim } from "../audio/claim";
 import { NarrationManager } from "../game/narrationManager";
 import { PALETTE, PALETTE_HEX, SERIF } from "../game/palette";
 import { desktopBridge } from "../game/desktopBridge";
@@ -203,7 +201,7 @@ const HUB_STATIONS = {
 const PORTAL_CALL_WORD_Y = Math.max(...ARCHES.map(arch => arch.baseY)) + 30;
 const SAVE_RETRY_WORD_Y = HUB_STATIONS.portalFloor.y - 360;
 const PORTAL_CALL_SOURCE_Y = HUB_STATIONS.portalFloor.y - 100;
-const HUB_ARRIVAL_CAPTION_MS = 6_400;
+const HUB_GREETING_MS = 6_400;
 
 // Default desk-line IDs. Realms with distinct consequences choose a line from
 // the saved branch below; absent history gets a neutral reflection.
@@ -308,14 +306,13 @@ export class PortalChamberScene extends Phaser.Scene {
       const next = ARCHES.find(arch => !state.realms[arch.id]?.cleared);
       const inRoom = this.activeZone === "portals";
       if (inRoom) display.revisits = RETURN_PATHS[next ? ARCHES.indexOf(next) : ARCHES.length];
-      else if (next) display.revisits = [];
+      else if (next || !state.realms["great-battle"]?.cleared) display.revisits = [];
       // Don't send a player to the next arch while they are spelling
       // another word or asking Runa for help with a different destination.
       display.task = "";
       if (!this.typingInput.hasPendingInput() && !this.guide?.cue?.text) {
-        if (next) display.task = "Type " + next.label + (state.checkpoint?.scene === next.sceneKey ? " to resume." : " to enter.");
-        else if (!state.realms["great-battle"]?.cleared) display.task = "Type defend holdfast.";
-        else if (inRoom && !display.caption) display.task = "Type a realm or almanac.";
+        if (next) display.travel = state.checkpoint?.scene === next.sceneKey ? "resume" : "enter";
+        else if (!state.realms["great-battle"]?.cleared) display.travel = "defend";
       }
     }
     display.large = this.store.get().textScale === "large";
@@ -440,11 +437,12 @@ export class PortalChamberScene extends Phaser.Scene {
     // portal-seal inscription, growing one letter per realm cleared.
     this.drawFragment();
 
-    this.typingInput = new TypingInputController(this.store);
+    this.typingInput = new TypingInputController(this.store, playClack);
     this.guide = new TypingGuide(this, this.typingInput,
       () => this.zoneActionPending || this.almanacOverlayOpen || this.restartingNewGame ||
         this.newGamePrepared || this.newGameReview || this.confirmingNewGame || this.activeZone === "account"
-        ? undefined : this.activeZone,
+        ? undefined : this.activeZone === "portals" && this.narration.speaker() === "Wren"
+          ? "reflection" : this.activeZone,
       () => 1036);
     this.typingInput.setKeystrokeHooks({
       onCorrect: () => { this.guide?.progress(); bobWrenSprite(this.wrenSprite); },
@@ -1278,7 +1276,7 @@ export class PortalChamberScene extends Phaser.Scene {
 
   private onEnterPortal(sceneKey: string, revisit: boolean): void {
     this.settleHubArrival();
-    playChime();
+    playInteraction("arch");
     this.narration.clear();
     // The selected target is complete, so leave the room input-quiet while Wren
     // crosses the visible space into the painted threshold.
@@ -1300,7 +1298,7 @@ export class PortalChamberScene extends Phaser.Scene {
     if (this.enteringGreatBattle) return;
     this.settleHubArrival();
     this.enteringGreatBattle = true;
-    playChime();
+    playInteraction("arch");
     this.narration.clear();
     this.portalFloorCallGlow?.destroy();
     this.portalFloorCallGlow = undefined;
@@ -1796,7 +1794,7 @@ export class PortalChamberScene extends Phaser.Scene {
     this.settleHubArrival();
     this.almanacReturnZone = this.activeZone === "shelf" ? "shelf" : this.activeZone === "portals" ? "portals" : "desk";
     const station = this.almanacReturnZone === "shelf" ? HUB_STATIONS.shelf : HUB_STATIONS.almanac;
-    playChime();
+    playInteraction("open");
     this.playHubActorAction(station.x, true);
     this.pulseStation(station);
     this.playUtilityStationExitWake(station, "book");
@@ -1816,7 +1814,7 @@ export class PortalChamberScene extends Phaser.Scene {
       this.shelfNote?.setVisible(false);
       this.shelfMarker?.setVisible(false);
       this.scene.launch("AlmanacScene", { store: this.store, overlay: true });
-      this.scene.pause();
+      this.scene.pause(undefined, { readingAlmanac: true });
     });
   }
 
@@ -1887,7 +1885,6 @@ export class PortalChamberScene extends Phaser.Scene {
       return;
     }
     if (this.chapterMenu?.handleKey(event)) return;
-    if (event.key.length === 1 || event.key === " ") playClack();
     this.typingInput.handleChar(event.key);
   }
 
@@ -2678,7 +2675,10 @@ export class PortalChamberScene extends Phaser.Scene {
     } else if (!REALM_SEQUENCE.some(id => state.realms[id]?.cleared)) {
       this.narration.say("hub_first_arrival");
     }
-    if (this.narration.currentText()) this.narration.clearAfter(HUB_ARRIVAL_CAPTION_MS);
+    // Let Wren finish in the player's time. The next destination or station
+    // already clears/replaces the line. Pausing, a typo or releasing a word
+    // should never cost the reader the end of a thought.
+    if (!thought && this.narration.currentText()) this.narration.clearAfter(HUB_GREETING_MS);
     if (!arrival) return;
 
     const arch = ARCHES.find((a) => a.id === arrival);
@@ -3112,7 +3112,7 @@ export class PortalChamberScene extends Phaser.Scene {
     const old = this.shelfIndex;
     this.shelfIndex = (old + step + count) % count;
     if (Math.floor(old / 20) !== Math.floor(this.shelfIndex / 20)) this.drawDisplayShelf();
-    playClack();
+    playInteraction("shelf");
     this.showShelfNote();
   }
 

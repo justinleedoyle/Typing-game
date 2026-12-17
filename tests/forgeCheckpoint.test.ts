@@ -38,13 +38,15 @@ const body = (x = 0, y = 0) => ({ x, y, scene: true, alpha: 1, texture: { key: "
 });
 let trills = 0;
 const bindings = {
-  lightMaker: () => noop,
+  lightMaker: (_scene: unknown, actor: { glow?: number }, role: string) => (value: number) => {
+    if (role === "gregor") actor.glow = value;
+  },
   PRESENTATION_CHANGED: "chapter-presentation-changed", spellLetter, isPuristToggleKey: () => false, playClack: noop,
   checkpointIndex, forgePassageIndex, forgeStep, rememberCompanionDecision, rememberRealmFork, resolveCompanionDecision, resolveRealmFork, OFFENSIVE_ONE_SHOTS,
   reducedMotion: () => true, reducedFlashes: () => true,
   Phaser: { GameObjects: { Events: { DESTROY: "destroy" } }, Math: { Clamp: (n: number, a: number, b: number) => Math.max(a, Math.min(b, n)) } },
   PALETTE_HEX: { ember: 1, brass: 2 }, playPortalArrivalWake: noop, playWrenFocus: noop, setWrenPose: (sprite: any, pose: string) => { sprite.pose = pose; }, playWrenAction: noop,
-  playBodyImpact: noop, playActorAttention: noop, playBodyTypePulse: noop, playClaimLine: noop, playChime: noop, playBrassTrill: () => trills++, addIdleBreath: noop,
+  playBodyImpact: noop, playActorAttention: noop, playBodyTypePulse: noop, playClaimLine: noop, playInteraction: noop, playChime: noop, playBrassTrill: () => trills++, addIdleBreath: noop,
   playWaveSting: noop, playQuietLordIntrusion: noop, flashQuietLordFragment: noop,
   stageTrueNameSeal: () => body(960, 762), dismissTrueNameSeal: noop,
   attachWordBodyAnchor: () => ({ destroy: noop }),
@@ -126,7 +128,7 @@ function fixture(initial = fresh(), revisit = false, backend?: SaveBackend) {
     layGolemHeart: (x: number) => { scene.fallenHeart = body(x, 844); },
     showForgeKeepsake: (id: string, _fromX: number, restored = false) => gifts.push({ id, restored }),
     showSongbirdCompanion() { this.songbirdCompanion = body(1280, 470); props.push("songbird"); },
-    pulseSongbirdCompanion: noop, dismissSongbirdCompanion: noop,
+    pulseSongbirdCompanion: () => props.push("songbird-landing"), dismissSongbirdCompanion: noop,
     showCatwalkCue: () => props.push("catwalk-cue"), dismissCatwalkCue: noop,
     releaseCatwalkCueWordAnchor: noop, attachCatwalkCueWordAnchor: noop, pulseCatwalkCue: noop,
     walkWrenAlongCatwalk: (_x: number, next?: () => void) => next?.(), resetWrenToFront: noop,
@@ -161,6 +163,23 @@ function fixture(initial = fresh(), revisit = false, backend?: SaveBackend) {
     async reload() { await store.flush(); assert(persisted, "SaveStore persisted a real snapshot"); return fixture(migrate(JSON.parse(JSON.stringify(persisted)))); },
   };
 }
+
+await suite("Forge checkpoints: Gregor's hands stay warm for the reply, even after reloading", async () => {
+  const first = fixture();
+  first.scene.startGregorConversation();
+  const word = first.word();
+  word.onProgress(2, word.word.length);
+  assert(first.scene.gregorSprite.glow > 0 && first.scene.gregorSprite.glow < 1, "typing warms the hands");
+  word.onSettled();
+  word.onComplete();
+  const resumed = await first.reload();
+  resumed.scene.resumeForge();
+  for (const f of [first, resumed]) {
+    assert(!!f.gate() && f.scene.gregorSprite.glow === 1, "the same reaction lasts until Continue");
+    f.continue();
+    assertEqual([f.scene.gregorSprite.glow, f.word().word], [0, "turn"], "the golem takes focus without another wait");
+  }
+});
 
 await suite("Forge checkpoints: every stable step routes through actual scene entry after a save roundtrip", async () => {
   for (const step of FORGE_STEPS) {
@@ -564,6 +583,8 @@ await suite("Forge checkpoints: songbird acceptance and refusal resume through t
     assertEqual(resumed.store.get().satchel, accepted ? ["brass-songbird"] : [], "the companion reward remains singular and consistent with its answer");
     assert(resumed.gate() && !resumed.word(), "reload retains the acknowledgment or true-name introduction instead of reoffering the companion");
     if (accepted) {
+      assertEqual([f.props.includes("songbird-landing"), resumed.props.includes("songbird-landing")], [true, false],
+        "only a live landing plays the companion's settling gesture");
       assertEqual([resumed.scene.songbirdCompanion.x, resumed.scene.songbirdCompanion.y],
         [resumed.scene.wrenContainer.x + 35, resumed.scene.wrenContainer.y - 144], "the accepted companion is reconstructed on Wren's actual shoulder");
       resumed.continue();

@@ -3,7 +3,7 @@ import type { TypingInputController, VisibleWord } from "../typingInput";
 import { PALETTE, SERIF } from "../palette";
 import { chapterPreferences } from "../presentation";
 
-type Place = "identity" | "study" | "portals" | "desk" | "shelf" | "trail" | "wolves";
+type Place = "identity" | "study" | "portals" | "reflection" | "desk" | "shelf" | "trail" | "wolves";
 export interface TypingCue {
   keys: string[];
   text: string;
@@ -86,7 +86,11 @@ export class TypingGuidance {
     }
     const wasIdle = this.idle >= delay;
     this.idle += delta;
-    const waiting = this.idle >= delay && (started || (place !== "desk" && place !== "shelf"));
+    // Browsing or reading Wren's thoughts is not a stalled typing attempt.
+    // A tapped word, a miss or a partly typed destination still gets help.
+    const reading = place === "desk" || place === "shelf" || place === "reflection";
+    const hasDestination = place === "portals" || place === "desk" || place === "reflection";
+    const waiting = this.idle >= delay && (started || !reading);
     if (!changed && !this.missed && !this.requested && (wasIdle || !waiting)) return this.last;
 
     const before = this.missed;
@@ -109,12 +113,12 @@ export class TypingGuidance {
     const retry = this.restartWord && options.find(w => label(w) === this.restartWord);
     if (retry && !tapped) options = [retry];
     const missed = before?.some(old => options.some(w => label(w) === label(old)));
-    if (!started && !tapped && !retry && (place === "portals" || place === "desk")) {
+    if (!started && !tapped && !retry && hasDestination) {
       options = options.slice(0, 1);
     }
     if (!options.length || (requested && !tapped && !started)) return this.last = undefined;
     const space = started && options.every(w => w.remaining.startsWith(" ")) &&
-      (place === "portals" || place === "desk" || !!missed || !!tapped || waiting);
+      (hasDestination || !!missed || !!tapped || waiting);
     const prompt = missed || !!tapped || waiting;
     if (prompt || space) this.helping = true;
     if (place !== "identity" && !this.helping) return this.last = undefined;
@@ -132,7 +136,7 @@ export class TypingGuidance {
     else if (tapped && short && !options[0].matchCase) text = "Type " + word + ". Start with " + next + ".";
     else if (prompt && place === "identity" && options.length === 2) text = "B starts boy. G starts girl.";
     else if (prompt && place === "wolves" && !options[0].matchCase) text = "One word at a time. Try " + next + ".";
-    else if (prompt && short && options.length === 1 && (place === "desk" || place === "portals")) {
+    else if (prompt && short && options.length === 1 && hasDestination) {
       text = "Start " + word + " with " + next + ".";
     } else if (prompt) text = this.misses > 1 ? "One key at a time. Try " + next + "." : "Start with " + next + ".";
     return this.last = { keys, text };

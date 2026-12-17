@@ -131,7 +131,9 @@ export class WinterTrailResponse {
     } else if (beat === "step") {
       if (restore) glaze(this.ice, 4);
       if (restore || reducedMotion(this.scene)) this.ice.setAlpha(0.36);
-      else this.scene.tweens.add({ targets: this.ice, alpha: 0.36, duration: 620, ease: "Sine.easeInOut" });
+      // Leave the seams bright under Wren's boots. The ice can settle
+      // behind him while the player starts the next word.
+      else this.scene.tweens.add({ targets: this.ice, alpha: 0.36, delay: 620, duration: 920, ease: "Sine.easeInOut" });
     }
   }
 

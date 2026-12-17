@@ -339,10 +339,10 @@ await suite("Forge grounding: descent and standing smith use the golems' boot li
     compilerOptions: { target: ts.ScriptTarget.ES2022 },
   }).outputText;
   const poses: string[] = [];
-  const idleFeet: number[] = [];
-  const Forge = new Function("setWrenPose", "playClack", "playBodyImpact", "addIdleBreath", "stageAnchoredSprite", "PALETTE_HEX", "reducedMotion",
+  const idleFeet: number[] = [], contacts: string[] = [];
+  const Forge = new Function("setWrenPose", "playInteraction", "playBodyImpact", "addIdleBreath", "stageAnchoredSprite", "PALETTE_HEX", "reducedMotion",
     `${code}; return { Forge, CATWALK_Y, FLOOR_Y, GOLEM_SPRITE_HEIGHT };`)(
-    (_sprite: unknown, pose: string) => poses.push(pose), () => {}, () => {},
+    (_sprite: unknown, pose: string) => poses.push(pose), (kind: string) => contacts.push(kind), () => {},
     (_scene: unknown, body: { y: number }) => idleFeet.push(body.y), () => {}, { ember: 1 }, () => false);
   const s = new Forge.Forge();
   const body = { x: 960, y: Forge.CATWALK_Y + 20, scene: true };
@@ -370,6 +370,7 @@ await suite("Forge grounding: descent and standing smith use the golems' boot li
     const step = motion[index];
     assert(!!step, "the next physical step exists");
     body.x = step.x; body.y = step.y; step.onComplete();
+    assertEqual(contacts, Array(index + 1).fill("step"), "only a planted foot rings on the metal stairs");
   }
   const golemBootY = Forge.FLOOR_Y + Forge.GOLEM_SPRITE_HEIGHT / 2;
   assertEqual(body.y, golemBootY, "feet-origin Wren lands at the centered golems' painted boot line");

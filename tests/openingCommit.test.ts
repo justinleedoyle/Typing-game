@@ -3,13 +3,14 @@ import ts from "typescript";
 import { assert, assertEqual, suite } from "./_assert";
 import { emptySave, SaveStore, type SaveState } from "../src/game/saveState";
 import { TypingInputController, type WordTarget } from "../src/game/typingInput";
+import { TextWordTarget } from "../src/game/wordTarget";
 
 // Use the actual opening choices, registration, input controller and autosave.
 // Capture the exit animation separately to test an immediate interruption.
 const url = new URL("../src/scenes/OpeningScene.ts", import.meta.url);
 const source = ts.createSourceFile(url.pathname, readFileSync(url, "utf8"), ts.ScriptTarget.Latest, true);
 const methods = source.statements.find(ts.isClassDeclaration)!.members
-  .filter(member => ts.isMethodDeclaration(member) && ["beat2_5", "beat4", "beat5", "beat8", "makeStudyTarget", "checkpoint"].includes(member.name.getText(source)));
+  .filter(member => ts.isMethodDeclaration(member) && ["beat2_5", "beat4", "beat5", "beat8", "makeStudyTarget", "clearIdentityChoiceCards", "checkpoint"].includes(member.name.getText(source)));
 const code = ts.transpileModule("class Opening {\n" + methods.map(m => m.getText(source)).join("\n") + "\n}",
   { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
 const noop = () => {};
@@ -18,11 +19,21 @@ const point = { x: 20, y: 40 };
 function fixture() {
   const impressions: string[] = [];
   const exits: (() => void)[] = [], timers: (() => void)[] = [], writes: SaveState[] = [];
+  const cards = ["boy", "girl"].map(name => ({
+    name, scene: true, interactive: true, ink: "",
+    disableInteractive() { this.interactive = false; },
+    destroy() { this.scene = false; },
+    add(text: string) { this.ink = text; },
+  }));
+  const fades: { targets: typeof cards[number]; delay: number; duration: number; onComplete(): void }[] = [];
   class Target implements WordTarget {
     cursor = 0; destroyed = false;
     constructor(readonly opts: any) {}
     remaining() { return this.opts.word.toLowerCase().slice(this.cursor); }
     isComplete() { return this.cursor === this.opts.word.length; }
+    get complete() { return this.isComplete(); }
+    get typedText() { return this.opts.word.slice(0, this.cursor); }
+    leaveInkOn = TextWordTarget.prototype.leaveInkOn;
     advance() { this.cursor++; this.opts.onProgress?.(this.cursor, this.opts.word.length); }
     reverse() { return !!this.cursor && --this.cursor >= 0; }
     resetCursor() { this.cursor = 0; }
@@ -42,12 +53,13 @@ function fixture() {
   const input = new TypingInputController(store);
   const scene = Object.assign(new Opening(), {
     store, typingInput: input, wrenGender: null, narration: { clear: noop, say: noop }, setNarrator: noop,
-    showOpeningWren: noop, drawIdentityChoiceCards: noop, clearIdentityChoiceCards: noop,
+    showOpeningWren: noop, drawIdentityChoiceCards: noop, identityChoiceCards: cards,
+    tweens: { killTweensOf: noop, add: (fade: typeof fades[number]) => fades.push(fade) },
     study: { progress: (word: string, cursor: number) => impressions.push(word.slice(0, cursor)) },
     stageStudyTarget: (t: Target) => assert(!t.destroyed, "never stage a retired option"),
     time: { delayedCall: (_: number, fn: () => void) => timers.push(fn) },
   });
-  return { scene, impressions, writes, exits, timers, store, type: (word: string) => { for (const key of word) input.handleChar(key); } };
+  return { scene, impressions, writes, exits, timers, fades, store, type: (word: string) => { for (const key of word) input.handleChar(key); } };
 }
 await suite("Opening: a sibling choice survives an immediate reload and cannot be reversed during its fade", async () => {
   for (const gender of ["boy", "girl"]) {
@@ -57,6 +69,15 @@ await suite("Opening: a sibling choice survives an immediate reload and cannot b
     assertEqual(f.store.get().wrenGender, null, "unfinished choice stays open");
     f.type(gender.at(-1)!);
     f.type(gender === "boy" ? "girl" : "boy");
+    const signed = f.fades.find(fade => fade.targets.name === gender)!;
+    const other = f.fades.find(fade => fade.targets.name !== gender)!;
+    assertEqual([signed.targets.ink, other.targets.ink], [gender, ""], "only the chosen card keeps the finished word");
+    assert(!f.scene.typingInput.hasLiveTarget() && f.fades.every(fade => !fade.targets.interactive),
+      "the held ink and both papers are already out of play");
+    assert(signed.delay > other.duration && signed.delay + signed.duration <= 320 + 700,
+      "the ink lingers alone within the original word exit and sibling entrance");
+    other.onComplete();
+    assert(signed.targets.scene && !other.targets.scene, "only the signed paper is left on the shelf");
     assertEqual(f.timers.length, 0, "the two choices appear together without a late label over the shelf");
     await new Promise(resolve => setTimeout(resolve, 0));
     assertEqual(f.exits.length, 1, "no second animation queued");
@@ -64,6 +85,8 @@ await suite("Opening: a sibling choice survives an immediate reload and cannot b
     assertEqual([f.writes[0].wrenGender, f.writes[0].checkpoint?.step], [gender, "sibling"], "reload at chosen sibling");
     f.exits[0]();
     assertEqual(f.timers.length, 1, "only one sibling reveal");
+    signed.onComplete();
+    assert(!signed.targets.scene && f.timers.length === 1, "the paper fades without driving progression");
     await f.store.flush();
   }
 });

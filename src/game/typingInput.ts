@@ -104,7 +104,10 @@ export class TypingInputController {
   private onClaimChar?: (spell: boolean) => void;
   private readonly stats = new SessionStats();
 
-  constructor(private readonly store?: SaveStore) {}
+  constructor(
+    private readonly store?: SaveStore,
+    private readonly keyContact?: (key: string) => void,
+  ) {}
 
   /** Rolling Heart/Soul telemetry, ticked on every playable keystroke regardless of
    *  scene-level hooks. Scenes read this each frame to drive the HUD. */
@@ -254,6 +257,7 @@ export class TypingInputController {
     if (char === "Backspace") {
       if (this.claimed) {
         if (this.claimed.reverse?.()) {
+          this.keyContact?.(char);
           return true;
         }
         // At the start of the claimed word — release entirely.
@@ -264,6 +268,7 @@ export class TypingInputController {
         return true;
       }
       if (this.typingBuffer.length > 0) {
+        this.keyContact?.(char);
         this.typingBuffer = this.typingBuffer.slice(0, -1);
         this.rawTypingBuffer = this.rawTypingBuffer.slice(0, -1);
         this.refreshCandidateDisplay();
@@ -292,6 +297,9 @@ export class TypingInputController {
 
     const ch = normalize(char);
     if (!ch || !this.hasLiveTarget()) return false;
+    // Physical and on-screen keys reach the same point exactly once. Continue,
+    // spell modifiers, assisted letters and gaps have no type strike.
+    this.keyContact?.(char);
 
     // ── Mid-claim: validate against the claimed target ───────────────────────
     if (this.claimed) {
@@ -386,9 +394,8 @@ export class TypingInputController {
       this.rawTypingBuffer = "";
       target.onClaim(claimMods);
       if (this.claimed !== target) return true;
-      // The onClaim hook only fires when a spell-variant lock-on happens —
-      // the audio sting cue. Alt also counts here so the spark zap can
-      // play on Alt-claims too.
+      // A single catch when the prefix identifies its target, even when
+      // several buffered letters are about to advance together.
       this.onClaimChar?.(claimMods.spell || claimMods.alt);
       for (let i = 0; i < newBuffer.length; i++) {
         if (this.claimed !== target) return true;

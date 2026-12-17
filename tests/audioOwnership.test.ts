@@ -95,6 +95,27 @@ async function withWorld(work: (world: any) => Promise<void>) {
   }
 }
 
+await suite("Library audio: reading keeps the same fire and music, a real interruption stops both", async () => withWorld(async w => {
+  const scene = w.scene("PortalChamberScene"), handle = w.installSoundscape(scene, "home");
+  await settle();
+  const sounds = w.active();
+  const level = () => sounds.map((s: any) => s.connections[0].gain.events.at(-1)[1]);
+  scene.events.emit("pause", scene.sys, { readingAlmanac: true });
+  assertEqual([handle.status().mood, level()], ["almanac", [.28, .53]], "the score draws back beneath the pages");
+  assert(w.active().length === 2 && sounds.every((source: any) => w.active().includes(source)), "neither playhead restarts");
+  scene.resume();
+  assertEqual([w.sources.length, level()], [2, [.65, .6]], "closing the book restores the original mix in place");
+  scene.events.emit("pause", scene.sys, { readingAlmanac: true });
+  w.game.events.emit("blur");
+  assertEqual(w.active().length, 0, "even a covered library falls silent in the background");
+  scene.resume();
+  assertEqual(w.active().length, 0, "closing a book cannot acknowledge an unfocused game");
+  acknowledgeGameInterruption(w.game); scene.resume(); await settle();
+  assertEqual([handle.status().mood, w.active().length], ["home", 2], "deliberate resume brings back one library");
+  scene.pause();
+  assertEqual(w.active().length, 0, "the pause menu is still silent");
+}));
+
 await suite("Audio ownership: scene pause preserves silent preferences and resume owns one current mood", async () => withWorld(async w => {
   const scene = w.scene("OpeningScene"), handle = w.installSoundscape(scene, "home"); await settle();
   assertEqual([w.active().length, handle.status().mood], [2, "home"], "Opening owns its two authored music/environment layers");

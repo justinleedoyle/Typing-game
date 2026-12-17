@@ -22,6 +22,8 @@ let masterGain: GainNode | null = null;
 let currentLevel: AudioLevel = "medium";
 let unlockInstalled = false;
 
+export function audioMuted(): boolean { return currentLevel === "off"; }
+
 /** Preferences and asynchronous asset/save loads never unlock audio. Browser
  * autoplay permission is requested only inside a real key/pointer gesture. */
 export function unlockAudio(event?: Event): void {

@@ -76,12 +76,12 @@ await suite("Phone instructions distinguish a one-letter spell from a locked cap
   assertEqual(touchInstructions("Hold Shift on the first letter."), "Tap ⇧ before the first letter.", "spell");
   assertEqual(touchInstructions("Type stand in lowercase, then hold Shift for DOWN."), "Type stand in lowercase, then tap ⇪ for DOWN.", "mixed case");
   assertEqual(touchInstructions("Hold Shift through uppercase OPEN."), "Type OPEN in capitals.", "door never asks to invert a correct keyboard");
-  const tutorial = "Type TURN in capitals to command the golem.";
+  const tutorial = "Command the golem in capitals.";
   assertEqual(touchInstructions(tutorial), tutorial, "the changing key cue sits beside TURN");
   assertEqual(touchInstructions('Type "un" in lowercase, then hold Shift for "MAKE". After the first letter, one mistake costs a candle.'),
     'Type "un" in lowercase, then "MAKE" in capitals. After the first letter, one mistake costs a candle.', "keeps the duel's warning");
-  assertEqual(touchInstructions("Match capitals and punctuation; Shift is free required typing here."),
-    "Match capitals and punctuation. Use ⇧ for one capital or ⇪ for several.", "first capital lesson distinguishes the two arrows");
+  assertEqual(touchInstructions("Match capitals and punctuation. Hold Shift for capitals."),
+    "Match capitals and punctuation. ⇧ changes one letter. ⇪ locks capitals.", "first capital lesson distinguishes the two arrows");
   assertEqual(touchInstructions("Backspace undoes a letter."), "⌫ undoes a letter.", "correction uses the real touch legend");
   assertEqual(touchInstructions("Hold Shift for capitals."), "Start in lowercase. Finish in capitals.", "the rule stays visible through the change");
   assertEqual(touchInstructions("Use Shift for CAPITAL order fragments."), "Start in lowercase. Finish in capitals.", "the repeat wave uses the same rule");

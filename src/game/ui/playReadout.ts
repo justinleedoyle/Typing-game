@@ -19,6 +19,8 @@ export interface PlayReadout {
   task?: string;
   words?: VisibleWord[];
   guide?: TypingCue;
+  /** The first inscription is the destination. Put its verb beside it once. */
+  travel?: "enter" | "resume" | "defend";
   /** Unlocked destinations stay typeable while the next arch leads. */
   revisits?: readonly string[];
   reading?: "continue" | "replay";

@@ -1,6 +1,7 @@
 import Phaser from "phaser";
 import { CloudSaveError, SaveConflictError, SaveReloadRequiredError, type AudioLevel, type Difficulty, type SaveState, type SaveStore } from "../saveState";
 import { setAudioLevel } from "../../audio/context";
+import { stopInteractions } from "../../audio/interactions";
 import { installPresentation, PRESENTATION_CHANGED, rememberLocalSaveNotice, localSaveNotice } from "../presentation";
 import type { PlayReadout } from "./playReadout";
 import { SERIF } from "../palette";
@@ -222,6 +223,7 @@ export function installChapterMenu(scene: Phaser.Scene, options: ChapterMenuOpti
     // immediately, so pause the public Systems now: retain the real timestamp,
     // block intervening input and prevent paired blur/hide duplicate launches.
     scene.sys.pause();
+    stopInteractions();
     scene.scene.launch(KEY, { ...options, owner: scene });
     scene.scene.bringToTop(KEY);
   };
@@ -236,8 +238,12 @@ export function installChapterMenu(scene: Phaser.Scene, options: ChapterMenuOpti
   // Loader completion can call create() while the tab is still hidden, or an
   // awaited Title save can navigate after the original interruption is over.
   // CREATE follows Phaser's final RUNNING status, so an immediate pause sticks.
-  const afterCreate = () => { if (needsInterruptionPause(scene.game)) onInterruption(); };
-  scene.events.once(Phaser.Scenes.Events.CREATE, afterCreate);
+  // A covered room can also lose focus while its book has the controls.
+  // When the book closes, honour that interruption before play restarts.
+  const checkInterruption = () => { if (needsInterruptionPause(scene.game)) onInterruption(); };
+  scene.events.once(Phaser.Scenes.Events.CREATE, checkInterruption);
+  const checkBookReturn = () => { if (covered) checkInterruption(); };
+  scene.events.on("resume", checkBookReturn);
   const hint = scene.add.text(1880, 28, "Esc · pause", {
     fontFamily: SERIF, fontSize: "21px", color: UI_CSS.cream,
     backgroundColor: "#111724", padding: { x: 12, y: 8 },
@@ -278,7 +284,8 @@ export function installChapterMenu(scene: Phaser.Scene, options: ChapterMenuOpti
     scene.game.events.off(Phaser.Core.Events.BLUR, onInterruption);
     scene.game.events.off(Phaser.Core.Events.HIDDEN, onInterruption);
     disposeTweenClock();
-    scene.events.off(Phaser.Scenes.Events.CREATE, afterCreate);
+    scene.events.off(Phaser.Scenes.Events.CREATE, checkInterruption);
+    scene.events.off("resume", checkBookReturn);
     scene.events.off(Phaser.Scenes.Events.POST_UPDATE, updateHint);
     scene.events.off("almanac-screen-keys", moveHint);
     hint.destroy();

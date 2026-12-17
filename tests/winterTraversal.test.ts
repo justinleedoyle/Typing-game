@@ -227,7 +227,9 @@ await suite("Winter trail actions: only completed native lift/step/duck clears a
       assertEqual(value(), baseline, "release clears only the current impression");
       assertEqual(f.checkpoints.length, saved, "partial edits never commit or cross the river");
       if (word === "duck") {
-        assertEqual(response.ice.alpha, 0.36, "the settled ice is still present");
+        assertEqual(response.ice.alpha, reduced ? 0.36 : 1, "the frost is still bright when the next word opens, or already settled with reduced motion");
+        f.tick(1000);
+        assertEqual(response.ice.alpha, 0.36, "frost settles behind Wren without interrupting the next word");
         assertEqual(response.powder.length, reduced ? 0 : 2, "reduced motion skips falling snow");
         assert(response.powder.every((dust: any) => dust.alpha === 0), "cancel stops falling snow");
       }

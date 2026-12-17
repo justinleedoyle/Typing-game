@@ -1,4 +1,5 @@
 import { spellLetter } from "../src/mobileInput";
+import { winterSoundscapeMood } from "../src/audio/winterSoundscape";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
 import { committedWinterChoices, checkpointIndex, winterStep } from "../src/game/chapterFlow";
@@ -37,7 +38,7 @@ class StageBoundary {
 }
 
 const globals = {
-  ...helpers, committedWinterChoices, checkpointIndex, winterStep, WinterFoxCareStage: StageBoundary,
+  ...helpers, committedWinterChoices, checkpointIndex, winterStep, winterSoundscapeMood, WinterFoxCareStage: StageBoundary,
   PALETTE_HEX: { frost: 1, ember: 2, brass: 3 },
   reducedMotion: (scene: any) => scene.store.get().reducedMotion,
   playWrenFocus: noop, playClack: noop, playChime: noop, setWrenPose: noop,
@@ -100,7 +101,9 @@ function fixture(initial: SaveState = emptySave(), reopened?: SaveStore) {
     realCheckpoint(step, data); checkpoints.push(structuredClone(store.get().checkpoint));
   };
   scene.init({ store });
-  return { scene, store, stats, captions, tasks, waves, targets, stageInstances, keys, checkpoints,
+  const contacts: string[] = [];
+  scene.ambientHandle = { cue: (kind: string) => contacts.push(kind), setMood: noop, stop: noop };
+  return { scene, store, stats, captions, tasks, waves, targets, stageInstances, keys, checkpoints, contacts,
     active: () => scene.activeTargets as any[], gate: () => gate,
     target(word: string) {
       const target = (scene.activeTargets as any[]).find(value => value.word === word);
@@ -184,6 +187,8 @@ await suite("Winter fox care: final approach character is durable before any sta
     assertEqual(restored.active().map(target => target.word), ["i don't have time", "i mean no harm"], "restoration directly exposes reassurance, not the already-completed approach");
     assertEqual([restored.scene.foxCareTransitionPending, restored.scene.candles, restored.stats.captureCheckpoint()], [false, 2, beforeStats], "restored care is interactive with identical resources and no timed staging wait");
     choice.onComplete();
+    assertEqual([f.contacts, restored.contacts], [[approach === "light" ? "flame" : "snow"], []],
+      "the sound follows the chosen motion once and is never replayed from a checkpoint");
     assertEqual(f.stageInstances.at(-1)!.presented.map(value => [value.approach, value.restored]), [[approach, false]], "normal completion starts the original visual staging path");
     assertEqual([f.active(), f.scene.foxCareTransitionPending, f.waves], [[], true, []], "no live reassurance or wolf arrives during staging");
     assertEqual(f.scene.band.interlude, f.captions.at(-1), "the fox approach has its own line with no keyboard to cover it");

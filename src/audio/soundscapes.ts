@@ -48,7 +48,7 @@ import finaleTheme from "../../art/audio/finale-theme.mp3";
 import finaleAir from "../../art/audio/finale-air.mp3";
 import homecomingTheme from "../../art/audio/homecoming-theme.mp3";
 
-export type SoundscapeMood = "home" | "winter-trail" | "winter-glade" | "winter-threat" | "winter-rest" | "winter-return"
+export type SoundscapeMood = "home" | "almanac" | "winter-trail" | "winter-glade" | "winter-threat" | "winter-rest" | "winter-return"
   | "bell-depths" | "bell-rhythm" | "bell-rest" | "bell-silence"
   | "forge-workshop" | "forge-workshop-slow" | "forge-threat" | "forge-threat-slow"
   | "forge-rest" | "forge-rest-slow" | "forge-still" | "forge-still-slow"
@@ -69,6 +69,7 @@ const materials: Record<MaterialSound, string> = { snow, wood, stone, bough, fla
 const loop = (id: string, url: string, gain: number): LoopSpec => ({ id, url, gain });
 const moods: Record<SoundscapeMood, readonly LoopSpec[]> = {
   home: [loop("home-theme", home, .65), loop("hearth", hearth, .6)],
+  almanac: [loop("home-theme", home, .28), loop("hearth", hearth, .53)],
   "winter-trail": [loop("winter-theme", winter, .55), loop("wind", wind, .48), loop("stream", stream, .43)],
   "winter-glade": [loop("winter-theme", winter, .55), loop("wind", wind, .35)],
   "winter-threat": [loop("winter-theme", winter, .28), loop("wind", wind, .58)],
@@ -150,12 +151,23 @@ export function installSoundscape(scene: Phaser.Scene, initial: SoundscapeMood):
   const player = new SoundscapePlayer(getAudioContext(), getMasterGain(), load,
     needsInterruptionPause(scene.game) || scene.sys.isPaused());
   const pause = (): void => player.pause();
-  const resume = (): void => { if (!needsInterruptionPause(scene.game)) player.resume(); };
+  // The library is still the room behind the open book. Keep its playheads
+  // and lower the music. Real interruptions always go through pause().
+  const pauseScene = (_systems: unknown, data?: { readingAlmanac?: boolean }): void => {
+    if (data?.readingAlmanac && scene.scene.key === "PortalChamberScene" && mood === "home") {
+      handle.setMood("almanac");
+      if (needsInterruptionPause(scene.game)) pause();
+    } else pause();
+  };
+  const resume = (): void => {
+    if (mood === "almanac") handle.setMood("home");
+    if (!needsInterruptionPause(scene.game)) player.resume();
+  };
   const hidden = (): void => { if (document.hidden) pause(); };
   const stop = (): void => {
     if (disposed) return;
     disposed = true; player.stop();
-    scene.events.off("pause", pause); scene.events.off("sleep", pause);
+    scene.events.off("pause", pauseScene); scene.events.off("sleep", pause);
     scene.events.off("resume", resume); scene.events.off("wake", resume);
     scene.events.off("shutdown", stop); scene.events.off("destroy", stop);
     scene.game.events.off("blur", pause); scene.game.events.off("hidden", pause);
@@ -168,7 +180,7 @@ export function installSoundscape(scene: Phaser.Scene, initial: SoundscapeMood):
     status: () => ({ ...player.status(), mood, scene: scene.scene.key }),
   };
   current = handle;
-  scene.events.on("pause", pause); scene.events.on("sleep", pause);
+  scene.events.on("pause", pauseScene); scene.events.on("sleep", pause);
   scene.events.on("resume", resume); scene.events.on("wake", resume);
   scene.events.once("shutdown", stop); scene.events.once("destroy", stop);
   scene.game.events.on("blur", pause); scene.game.events.on("hidden", pause);
@@ -180,7 +192,7 @@ export function installSoundscape(scene: Phaser.Scene, initial: SoundscapeMood):
     : initial.startsWith("sky-") ? [skyStone, skyLantern, skyBook, skyTether]
     : initial.startsWith("forge-") ? [forgeWheel, forgeLock, forgeGear, forgeFlame]
     : initial.startsWith("bell-") ? [bellLantern, bellLatch, bellRubble, bellRelease]
-    : initial === "home" || initial === "homecoming" || initial === "credits" || initial.startsWith("finale-") ? [] : [snow, wood, stone, bough, flame];
+    : initial === "home" || initial === "almanac" || initial === "homecoming" || initial === "credits" || initial.startsWith("finale-") ? [] : [snow, wood, stone, bough, flame];
   for (const url of samples) void load(url).catch(() => {});
   return handle;
 }

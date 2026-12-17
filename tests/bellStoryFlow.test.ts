@@ -68,7 +68,7 @@ await suite("Bell story: read it is free typing and its earned memory waits for 
   assertEqual(s.h.beatPhase, "free", "the side room cannot inherit the antiphon gate");
   assertEqual(s.h.beatLocked, false, "story clears the boss's metered flag");
   assert(s.rings.every(ring => ring.alpha === 0), "old rhythm cues disappear with the old timing requirement");
-  assert(s.tasks.at(-1)!.includes("read it") && !s.tasks.at(-1)!.includes("watch air"), "the task describes the current interaction");
+  assertEqual(s.tasks.at(-1), "Read the writing on the stand. No rhythm needed.", "the writing has one visible target and the clock stays quiet");
   complete!();
   assert(s.state.almanacLore.includes("old-olins-memory"), "reading still earns the existing journal page");
   assert(s.captions.at(-1)!.includes("Almanac page"), "the earned memory is acknowledged on screen");

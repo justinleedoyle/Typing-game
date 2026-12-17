@@ -161,7 +161,7 @@ export class HomeStudy {
     else this.scene.tweens.add({ targets: this.hearth, alpha: 1, duration: 700, ease: "Sine.easeInOut" });
   }
 
-  close(runa: Phaser.GameObjects.Container): void {
+  close(runa: Phaser.GameObjects.Container, onContact: () => void): void {
     // The brass rose on Runa's belt and the one on the page catch the same
     // light. Place it in her local coordinates so it stays on the engraving.
     const brass = (this.astrolabe = this.scene.add.graphics().setPosition((46 * 365) / 796, (-268 * 365) / 796));
@@ -172,6 +172,7 @@ export class HomeStudy {
       wash(g, x, y, 48, 49, 0xffce5c, 0.78 * amount * light);
       g.fillStyle(0xffedbc, amount * light).fillCircle(x, y, 3.5);
     };
+    let closed = false;
     const finish = () => {
       this.page.setVisible(false);
       paintAlmanac(this.book, 1);
@@ -180,6 +181,8 @@ export class HomeStudy {
       this.dawn.setAlpha(1);
       runa.x = 561;
       runa.angle = 0;
+      if (!closed) onContact();
+      closed = true;
     };
     if (reducedMotion(this.scene)) {
       finish();
@@ -187,7 +190,6 @@ export class HomeStudy {
     }
     const from = runa.x;
     // Keep light, book and reader on one timeline. Continue remains independent.
-    let closed = false;
     this.turn = this.scene.tweens.addCounter({
       from: 0,
       to: 1,
@@ -204,7 +206,10 @@ export class HomeStudy {
           if (turn < 0.5) {
             const a = turn * Math.PI;
             gleam(this.book, -27.56 * Math.cos(a), -30.68 * Math.sin(a), part((p - 0.13) * 5) * (1 - 2 * turn));
-          } else if (turn === 1) gleam(this.book, 27, 0, 0.52);
+          } else if (turn === 1) {
+            gleam(this.book, 27, 0, 0.52);
+            onContact();
+          }
         }
         closed = turn === 1;
         this.dawn.setAlpha(part((p - 0.68) / 0.32));

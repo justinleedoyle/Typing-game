@@ -1,9 +1,8 @@
+import { playClack, playInteraction } from "../audio/interactions";
 import { REALM_GLYPHS, drawRealmGlyph } from "../game/ui/realmGlyph";
 import type { PlayReadout } from "../game/ui/playReadout";
 import { beginAssetLoad, assetLoadBlocked } from "../game/assetLoadRecovery";
 import Phaser from "phaser";
-import { playChime } from "../audio/chime";
-import { playClack } from "../audio/clack";
 import {
   ALMANAC_LORE_PAGES,
   lorePageIdsForRealm,
@@ -293,7 +292,7 @@ export class AlmanacScene extends Phaser.Scene {
     );
     this.pageStack = this.buildPageStack(state.almanacLore);
 
-    this.typingInput = new TypingInputController(this.store);
+    this.typingInput = new TypingInputController(this.store, playClack);
     this.input.keyboard?.on("keydown", this.onKeyDown, this);
     this.events.on(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.clearNavigationTargets();
@@ -1253,6 +1252,7 @@ export class AlmanacScene extends Phaser.Scene {
   }
 
   private playPageTurn(direction: -1 | 1): void {
+    playInteraction("page");
     const pageTop = BOOK_Y + 34;
     const pageHeight = BOOK_HEIGHT - 68;
     const outerX =
@@ -1506,7 +1506,7 @@ export class AlmanacScene extends Phaser.Scene {
   private closeBook(): void {
     if (this.closing) return;
     this.closing = true;
-    playChime();
+    playInteraction("close");
     this.clearNavigationTargets();
     if (this.overlay) {
       // The chamber already exists beneath this book. Return control now so
@@ -1541,9 +1541,6 @@ export class AlmanacScene extends Phaser.Scene {
       else if (action === "close") this.closeBook();
       else if (action === "previous-page" || action === "next-page") this.turnPage(action === "previous-page" ? -1 : 1);
       return;
-    }
-    if (event.key.length === 1 || event.key === " ") {
-      playClack();
     }
     if (event.key === " " || event.key === "Backspace") event.preventDefault();
     this.typingInput.handleChar(event.key);

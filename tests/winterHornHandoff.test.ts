@@ -825,7 +825,8 @@ await suite("Winter fox refusal: normal departure is finite during the same read
       if (reduced) assertEqual([fox.scene, fox.destroyed], [false, 1], "reduced motion has no lingering fox when the departure card appears");
       else {
         const outgoing = f.tweens.at(-1);
-        assertEqual([fox.x, fox.y, fox.alpha, outgoing.x, outgoing.y, outgoing.alpha, outgoing.duration], [700, 830, 1, 620, 820, 0, 760], "normal motion visibly steps back and fades from the existing clearing contact without a delayed wait");
+        assertEqual([fox.x, fox.y, fox.alpha, outgoing.x, outgoing.y, outgoing.alpha], [700, 830, 1, 620, 820, 0], "normal motion steps back and fades from the existing clearing contact");
+        assert(outgoing.duration >= 1400 && outgoing.duration < 2000, "the held response leaves time to see the fox turn away");
       }
       captions++;
     };

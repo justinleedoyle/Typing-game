@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import ts from "typescript";
 import {
   winterReturnRoute, winterRouteActions, winterRouteProgress, winterReturnPending,
-  winterRouteMemory, WINTER_ROUTE_REACTIONS,
+  winterRouteMemory, WINTER_ROUTE_PROMPTS, WINTER_ROUTE_REACTIONS,
 } from "../src/game/winterReturnRoute";
 import { checkpointIndex, committedWinterChoices, winterStep } from "../src/game/chapterFlow";
 import { emptySave, SaveStore, type SaveState } from "../src/game/saveState";
@@ -91,7 +91,7 @@ class ReturnStageBoundary {
 }
 const globals = {
   ...winterFoxCareBindings, winterRealmSummary, winterReturnRoute, winterRouteActions, winterRouteProgress,
-  winterReturnPending, WINTER_ROUTE_REACTIONS, checkpointIndex, committedWinterChoices, winterStep,
+  winterReturnPending, WINTER_ROUTE_PROMPTS, WINTER_ROUTE_REACTIONS, checkpointIndex, committedWinterChoices, winterStep,
   WinterReturnStage: ReturnStageBoundary,
   PALETTE_HEX: { frost: 1, ember: 2, brass: 3 },
   playWrenFocus: noop, playWrenAction: noop, playClack: noop, playChime: noop, setWrenPose: noop,
@@ -202,6 +202,8 @@ await suite("Winter return crossing: each final action commits before staging an
   const f = fixture(routeState("return-prep", "huntress", "crossing")); f.scene.resumeWinter();
   const before = f.stats.captureCheckpoint();
   const seat = f.target("seat"); seat.onClaim();
+  assertEqual([f.captions.at(-1), f.tasks.at(-1)], ["The pine is just long enough to reach the far bank.", "Slide it across the ice."],
+    "the pine explains why it matters, only the target asks for seat");
   assertEqual(f.stages[0].approaches, ["seat"], "claiming approaches the pine without seating it");
   assertEqual(f.stages[0].performances, [], "only a fully settled word can perform the action");
   seat.onSettled();
@@ -212,6 +214,8 @@ await suite("Winter return crossing: each final action commits before staging an
   assertEqual([seated.stages[0].performances, seated.active()], [[], []], "the saved seating response has no repeated action or live word");
   seated.continue();
   const brace = seated.target("brace"); brace.onSettled();
+  assertEqual([seated.captions.at(-1), seated.tasks.at(-1)], ["The trunk wobbles under your hand.", "Wedge both ends against the stones."],
+    "Continue on a saved crossing introduces the second action once");
   assertEqual([seated.store.get().realms["winter-mountain"].choices.returnPrepared, seated.store.get().checkpoint!.data.index], ["1", 1], "the brace's final character commits actual preparation before its visual exit");
   const braced = await seated.reload(); braced.scene.resumeWinter();
   assertEqual(braced.stages[0].presentations, [{ route: "crossing", phase: "prepare", completed: 2 }], "the prepared return restores its two settled actions and braces");
@@ -231,6 +235,7 @@ await suite("Winter summit: resume the matching response and prompt without a se
   f.scene.startTrueNamePassage();
   assertEqual(f.captions, ["winter_truename_intro"], "new arrivals still hear the introduction");
   f.continue();
+  assertEqual(f.tasks.at(-1), "Line 1 of 3 · Include spaces.", "one instruction for the first line");
   f.target("the winter mountain settles").onComplete();
   const reading = await f.reload();
   reading.scene.resumeWinter();
@@ -240,6 +245,7 @@ await suite("Winter summit: resume the matching response and prompt without a se
   const typing = await reading.reload();
   typing.scene.resumeWinter();
   assertEqual(typing.captions, ["The wind drops by half."], "the next prompt preserves the same response");
+  assertEqual(typing.tasks.at(-1), "Line 2 of 3 · Include spaces.", "restore only the current line counter");
   assert(!typing.gate(), "the next line is immediately playable");
   typing.target("its old breath warms").onComplete();
   typing.continue();
@@ -282,6 +288,9 @@ await suite("Winter return: completed final characters restore their held homewa
     for (const [index, action] of actions.entries()) {
       const target = f.target(action);
       const before = JSON.stringify(f.store.get());
+      assertEqual([f.captions.at(-1), f.tasks.at(-1)], WINTER_ROUTE_PROMPTS[action], "the place and the goal agree with the live word");
+      assert(!new RegExp(`\\b(type|${action})\\b`, "i").test(WINTER_ROUTE_PROMPTS[action].join(" ")),
+        "the inscription is the only copy of the command on the way home");
       target.onProgress(1, action.length);
       target.onProgress(0, action.length);
       assertEqual(f.stages[0].previews.slice(-2), [[action, 1 / action.length], [action, 0]], "the current route receives edits in order");

@@ -34,10 +34,18 @@ export function winterRouteMemory(choices: Readonly<Record<string, string>>): st
     : route === "bank" ? "Wren left the crossing alone, then found firm footing and ducked along the bank on the way back." : "";
 }
 
+export const WINTER_ROUTE_PROMPTS: Record<WinterRouteAction, readonly [string, string]> = {
+  seat: ["The pine is just long enough to reach the far bank.", "Slide it across the ice."],
+  brace: ["The trunk wobbles under your hand.", "Wedge both ends against the stones."],
+  cross: ["Fresh snow covers the pine. The stones you set still hold.", "Follow the trunk across the stream."],
+  step: ["Snow has filled your footprints.", "Find firm ground along the bank."],
+  duck: ["A low bough hangs over the last bend.", "Slip beneath it to reach the trail."],
+};
+
 export const WINTER_ROUTE_REACTIONS: Record<WinterRouteAction, string> = {
   seat: "The pine spans the narrow ice. Its ends need bracing before you trust it on the way back.",
-  brace: "You wedge both ends against the bank stones. The crossing is ready for your return; the climb continues upstream.",
-  cross: "The pine still rests against the stones you set. Your earlier work carries you back across the stream.",
-  step: "Your old footprints are gone. You find firm ground along the bank; the low pine bough is next.",
-  duck: "You pass beneath the bough and rejoin the homeward trail. You found a way back without moving the pine.",
+  brace: "This time the pine holds. You leave it ready for the way home and climb upstream.",
+  cross: "You feel the stream rumble through your boots. The pine holds all the way across.",
+  step: "The snow crunches under your boots. The bank holds.",
+  duck: "The bough brushes your coat. There’s the trail home.",
 };

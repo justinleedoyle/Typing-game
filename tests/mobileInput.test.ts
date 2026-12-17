@@ -75,7 +75,7 @@ await suite("Narrow readout mirrors the real glyphs and masks, preserving shared
 await suite("Phone instructions distinguish a one-letter spell from a locked capital command", () => {
   assertEqual(touchInstructions("Hold Shift on the first letter."), "Tap ⇧ before the first letter.", "spell");
   assertEqual(touchInstructions("Type stand in lowercase, then hold Shift for DOWN."), "Type stand in lowercase, then tap ⇪ for DOWN.", "mixed case");
-  assertEqual(touchInstructions("Hold Shift through uppercase OPEN."), "Type OPEN in capitals.", "door never asks to invert a correct keyboard");
+  assertEqual(touchInstructions("Hold Shift for the whole word. No rhythm needed."), "Use capitals. No rhythm needed.", "the door gives the rule without duplicating the word or telling players to invert an already correct keyboard");
   const tutorial = "Command the golem in capitals.";
   assertEqual(touchInstructions(tutorial), tutorial, "the changing key cue sits beside TURN");
   assertEqual(touchInstructions('Type "un" in lowercase, then hold Shift for "MAKE". After the first letter, one mistake costs a candle.'),
@@ -85,8 +85,6 @@ await suite("Phone instructions distinguish a one-letter spell from a locked cap
   assertEqual(touchInstructions("Backspace undoes a letter."), "⌫ undoes a letter.", "correction uses the real touch legend");
   assertEqual(touchInstructions("Hold Shift for capitals."), "Start in lowercase. Finish in capitals.", "the rule stays visible through the change");
   assertEqual(touchInstructions("Use Shift for CAPITAL order fragments."), "Start in lowercase. Finish in capitals.", "the repeat wave uses the same rule");
-  assertEqual(touchInstructions("Help the huntress · Type the visible phrase; Enter / Space continues each response."),
-    "Type the phrase to help the huntress.", "the huntress never asks for hardware keys on the touch keyboard");
   assertEqual(touchInstructions("The snow shifts."), "The snow shifts.", "story remains intact");
 });
 

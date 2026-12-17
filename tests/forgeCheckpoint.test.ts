@@ -256,8 +256,11 @@ await suite("Forge checkpoints: boss word boundaries preserve capitals and both 
       word.onProgress(0, word.word.length);
       assertEqual(f.props.at(-1), "command:" + count, "correction preserves all earlier words");
       if (step === "boss3") {
-        assert(objective.includes("Command " + (index + 1) + " of 2") && objective.includes("stand in lowercase, a space, then DOWN in capitals"),
-          "a restored command gives the exact remaining count and capitalization");
+        assertEqual(objective, `Command ${index + 1} of 2 · Lowercase, space, then capitals.`,
+          "a restored command gives the count and case change without duplicating the target");
+      } else {
+        assertEqual(objective, step === "boss1" ? "Light the crown." : "Use capitals to turn the gear.",
+          "each resumed mechanism has only its own rule");
       }
       word.onSettled();
       if (step === "boss3") assertEqual([objective, f.captions.at(-1)], ["", ""], "typing stops being requested during the banner exit");

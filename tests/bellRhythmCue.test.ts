@@ -409,11 +409,15 @@ await suite("Bell force door: original OPEN and four breaking words open that sa
     const stage = f.bell.doorwayStage as DoorPart;
     const assembly = stage.getByName("cathedral-door")!;
     const left = assembly.getByName("door-left")!, right = assembly.getByName("door-right")!, bar = assembly.getByName("door-crossbar")!;
+    const tasks: string[] = [];
+    f.bell.setStoryObjective = (text: string) => tasks.push(text);
     f.bell.startFork1Force();
     assertEqual(f.state.satchel, ["lock-bar"], "the force choice keeps its existing immediate relic award");
     assertEqual(f.bell.doorwayStage, stage, "the unchosen chant anchor cannot remove the physical doorway");
     f.continue();
     assertEqual([f.targets[0].word, f.targets[0].caseSensitive], ["OPEN", true], "the original capitalized order is unchanged");
+    assertEqual([f.captions.at(-1), tasks.at(-1)], ["The seal is listening.", "Hold Shift for the whole word. No rhythm needed."],
+      "only the inscription spells out the command while the objective teaches its two rules");
     f.targets[0].onComplete();
     assertEqual(f.timers[0].delay, 400, "the original breaking-word start delay remains exactly400ms");
     f.timers[0].next();

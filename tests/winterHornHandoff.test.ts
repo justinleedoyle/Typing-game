@@ -728,7 +728,7 @@ await suite("Winter carried pelt: the same source empties before its held respon
     const source = cue.getByName("winter-aftermath-pelt");
     f.targets.at(-1).onComplete();
     assertEqual(f.s.heldPeltSprite, null, "claiming alone does not take the pelt before the authored carry phrase");
-    assertEqual(f.tasks.at(-1), "Type the pelt passage to carry the winter home.", "the first response retains the original passage instruction");
+    assertEqual(f.tasks.at(-1), "Carry a piece of winter home.", "the goal adds meaning without repeating the target");
     assertEqual(cue.getByName("winter-aftermath-pelt"), source, "the original painting remains on the ground during the first response");
     f.next();
     assertEqual(f.targets.at(-1).word, "carry it home", "the original final phrase performs the handoff");

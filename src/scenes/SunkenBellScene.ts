@@ -2447,8 +2447,8 @@ export class SunkenBellScene extends Phaser.Scene {
     this.setNarrator("The doors shudder. A single command will break the seal.");
     this.setStoryObjective("");
     this.readThen(() => {
-      this.setNarrator("Hold Shift through uppercase OPEN.");
-      this.setStoryObjective("Type at your own pace.");
+      this.setNarrator("The seal is listening.");
+      this.setStoryObjective("Hold Shift for the whole word. No rhythm needed.");
       const pos = this.bellPassageWordPosition(this.doorForceCue, -48, {
         side: "left",
       });

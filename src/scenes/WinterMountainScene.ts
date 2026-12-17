@@ -21,7 +21,7 @@ import { NarrationManager } from "../game/narrationManager";
 import { checkpointIndex, committedWinterChoices, winterStep, type WinterStep } from "../game/chapterFlow";
 import { winterRealmSummary } from "../game/realmLore";
 import { winterReturnRoute, winterReturnPending, winterRouteActions, winterRouteProgress,
-  WINTER_ROUTE_REACTIONS, type WinterReturnRoute, type WinterReturnPhase, type WinterRouteAction } from "../game/winterReturnRoute";
+  WINTER_ROUTE_PROMPTS, WINTER_ROUTE_REACTIONS, type WinterReturnRoute, type WinterReturnPhase, type WinterRouteAction } from "../game/winterReturnRoute";
 import { WinterPassages } from "../game/winterPassages";
 import { WinterSky } from "../game/winterSky";
 import { HeldurResponse, WinterCandles } from "../game/winterLights";
@@ -2476,7 +2476,7 @@ export class WinterMountainScene extends Phaser.Scene {
     this.clearActiveTargets();
     this.dismissFireflyCue();
     this.narration.say("winter_huntress_intro");
-    this.band.setObjective("Help the huntress · Type the visible phrase; Enter / Space continues each response.");
+    this.band.setObjective("");
     this.fadeInHuntress();
     // The kneeling fingers reach 82px left of Wren's feet. Settle beside
     // the snow on her glove, within reach of the same hand as the horn.
@@ -2630,7 +2630,7 @@ export class WinterMountainScene extends Phaser.Scene {
     this.clearActiveTargets();
     this.fadeOutHuntress();
     this.narration.say("winter_firefly_intro");
-    this.band.setObjective("Type the passage words to follow the fireflies.");
+    this.band.setObjective("");
     this.store.update((s) => {
       if (!s.almanacLore.includes("the-firefly-trail")) {
         s.almanacLore.push("the-firefly-trail");
@@ -3012,15 +3012,11 @@ export class WinterMountainScene extends Phaser.Scene {
     };
     this.checkpoint(step, { returnRouteVersion: 1, index, reading: reading || !action });
     if (reading || !action) { response(); return; }
-    this.setNarrator(phase === "prepare"
-      ? action === "seat" ? "Type seat to slide the pine across the narrow ice. You are preparing the way back before continuing the climb."
-        : "Type brace to wedge the pine against the bank stones. The crossing will stay here for your return."
-      : route === "crossing" ? "The mountain has settled. The pine is still braced where you left it. Type cross to use the way you prepared."
-        : action === "step" ? "Snow has filled your footprints. Type step to find firm ground along the bank."
-          : "The low bough still reaches across the bank. Type duck to pass beneath it and rejoin the homeward trail.");
-    this.band.setObjective(phase === "prepare"
-      ? action === "seat" ? "Slide the pine into place. Take your time." : "Brace the pine for the way home."
-      : "No timer on the way home.");
+    // The inscription supplies the keystrokes. The painting and caption
+    // explain the obstacle, the task explains what Wren can do about it.
+    const [caption, task] = WINTER_ROUTE_PROMPTS[action];
+    this.setNarrator(caption);
+    this.band.setObjective(task);
     const label = {
       seat: { x: 1130, y: 550 }, brace: { x: 980, y: 550 }, cross: { x: 980, y: 550 },
       step: { x: 1480, y: 616 }, duck: { x: 1565, y: 418 },
@@ -3314,7 +3310,7 @@ export class WinterMountainScene extends Phaser.Scene {
     } else {
       this.moveWrenTo(x, y, { durationMs: 450, quiet: true, onComplete: kneel });
     }
-    this.band.setObjective(bury ? "Type the cairn passage to lay the Pack-Leader down." : "Type the pelt passage to carry the winter home.");
+    this.band.setObjective(bury ? "Lay the old wolf to rest." : "Carry a piece of winter home.");
     this.runPassageChain(bury ? BURY_PASSAGES : PELT_PASSAGES, bury ? [
       "Stone by stone, you build the cairn. The mountain is quiet.",
       "The pack will not follow here again.",
@@ -3634,7 +3630,7 @@ export class WinterMountainScene extends Phaser.Scene {
   private startTrueNamePassage(): void {
     this.clearHeldPelt();
     this.checkpoint("true-name", this.savedStageData("true-name"));
-    this.band.setObjective("Type the true-name passage to settle the mountain.");
+    this.band.setObjective("");
     const begin = () => {
       this.runPassageChain(
         [...TRUE_NAME_LINES],
@@ -3856,7 +3852,9 @@ export class WinterMountainScene extends Phaser.Scene {
       if (checkpointStep) this.checkpoint(checkpointStep, { index: step, reading: false });
       const word = passages[step];
       if (!word) return;
+      if (owner === "huntress") this.band.setObjective(step === 0 ? "Help the huntress." : "Accept her gift.");
       if (owner === "firefly") this.band.setObjective(step === 0 ? "Find the hollow tree." : "Bring its light with you.");
+      if (checkpointStep === "true-name") this.band.setObjective(`Line ${step + 1} of ${passages.length} · Include spaces.`);
       const pos = ownerBinding
         ? this.winterPassageWordPosition(ownerBinding.body, ownerBinding.vfx.sourceOffsetY, word)
         : { x: this.scale.width / 2, y: this.scale.height / 2 };

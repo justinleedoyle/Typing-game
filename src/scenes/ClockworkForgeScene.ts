@@ -1786,9 +1786,9 @@ export class ClockworkForgeScene extends Phaser.Scene {
     if (final) {
       this.setNarrator(index ? "Once more, Wren. One lantern still burns."
         : "Its true name is a command turned on itself, half spoken and half shouted.");
-      this.band.setObjective(`Command ${index + 1} of 2. Type stand in lowercase, a space, then DOWN in capitals.`);
+      this.band.setObjective(`Command ${index + 1} of 2 · Lowercase, space, then capitals.`);
     } else {
-      this.band.setObjective(phase === "boss1" ? "Type the word to light the crown." : "Type the command in capitals to turn a gear.");
+      this.band.setObjective(phase === "boss1" ? "Light the crown." : "Use capitals to turn the gear.");
     }
 
     const target = this.makeCommandGolemWord({

@@ -26,7 +26,7 @@ function fixture(dy = 0) {
   let gate: (() => void) | undefined;
   let ignited = 0;
   Object.assign(scene, {
-    checkpoint() {},
+    checkpoint(step: string) { this.checkpointStep = step; },
     scale: { width: 1920, height: 1080 },
     offeringCue: { scene: true, x: 690, y: 792 + dy },
     boneFluteCue: { scene: true, x: 1230, y: 790 + dy },
@@ -68,7 +68,7 @@ await suite("Wood shrine phrases: real offering and flute actions clear Wren whi
         assertEqual(target.word, words[index], "the native phrase and punctuation are unchanged");
         assertEqual(target.body, owner, "the target remains attached to its original ground prop");
         assertEqual(target.x, owner.x, "the phrase is centered over its actual rooted prop");
-        assertEqual(target.y, owner.y - 200, "the phrase stays near the prop through its authored vertical range");
+        assertEqual(target.y, owner.y - (method === "startFork1BoneFlute" ? 264 : 200), "the climbing hand and standing hood clear the hollow phrase");
         assert(Math.abs(target.x - 960) > 230, "the 36px phrase clears Wren horizontally instead of floating above his hood");
         assert(target.y - 30 > 360, "the phrase remains below the reading-card lane");
         target.onComplete();
@@ -91,7 +91,7 @@ await suite("Wood higher-owner and fire branches: the clearance cap preserves th
   f.continue();
   for (const [index, word] of ["you are the keeper of what is lost.", "you are not gone.", "you are remembered."].entries()) {
     const target = f.targets[index]!;
-    assertEqual([target.word, target.x, target.y], [word, 1215, 482], "already-higher king phrases retain their original anchor and exact text");
+    assertEqual([target.word, target.x, target.y], [word, 980, 444], "even the long pledge clears the King and retains its exact text");
     assertEqual(target.body, king, "the king remains the real phrase owner");
     target.onComplete();
     assertEqual(f.state.satchel, [], "the promise still waits until the final response is read");

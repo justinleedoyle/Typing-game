@@ -149,6 +149,8 @@ export interface MovingWordEnemyConfig {
   /** A scene may render the exact prefix on the moving body instead of a
    * per-letter pulse. It also receives corrections and abandoned claims. */
   onProgress?: (cursor: number, length: number) => void;
+  /** Save a solved wave on the last key, before the body and word fade. */
+  onSettled?: () => void;
   /** Fired when the word is claimed (Shift/Alt captured). Realms use it for a
    *  character reaction (Wren leaning in). */
   onClaim?: (mods: ClaimMods) => void;
@@ -463,6 +465,7 @@ export class MovingWordEnemy {
       },
       onRelease: () => this.cfg.onRelease?.(),
       onProgress: this.cfg.onProgress,
+      onSettled: this.cfg.onSettled,
       onAdvance: this.cfg.onProgress ? undefined : () => this.playTypedBodyPulse(),
       // All three variants route to one handler so the realm's onComplete always
       // learns whether Shift/Alt were held. Identical to omitting the variants

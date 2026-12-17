@@ -4,6 +4,7 @@ import ts from "typescript";
 import type Phaser from "phaser";
 import { EventEmitter } from "node:events";
 import { memoryWick, terraceLights } from "../src/game/skyTerrace";
+import { memoryWisp, wisps } from "../src/game/woodClearing";
 import { woodIndex } from "../src/game/woodCheckpoint";
 import { checkpointIndex, committedWinterChoices, openingStep, readingAction, winterStep } from "../src/game/chapterFlow";
 import { ChapterReading } from "../src/game/ui/chapterReading";
@@ -291,13 +292,13 @@ for (const [sceneName, feetY, passages] of [
   const code = ts.transpileModule(`class Harness { ${methods.join("\n")} }`, {
     compilerOptions: { target: ts.ScriptTarget.ES2022 },
   }).outputText;
-  const Layout = new Function("memoryWick", "terraceLights", `${code}; return Harness;`)(memoryWick, terraceLights);
+  const Layout = new Function("memoryWick", "terraceLights", "memoryWisp", "wisps", `${code}; return Harness;`)(memoryWick, terraceLights, memoryWisp, wisps);
   const layout = new Layout();
   layout.scale = { width: 1920, height: 1080 };
   layout.wrenContainer = { x: 960, y: feetY };
   for (const words of passages) words.forEach((word, index) => {
     const cue = layout.revisitMemoryCuePosition(index, words.length);
-    const answer = layout.revisitMemoryWordPosition(index, words.length);
+    const answer = layout.revisitMemoryWordPosition(index, words.length, word);
     const halfWidth = word.length * 13;
     const overlapsActorX = answer.x + halfWidth > 895 && answer.x - halfWidth < 1025;
     if (overlapsActorX) assert(answer.y + 28 < feetY - 240,
@@ -305,6 +306,12 @@ for (const [sceneName, feetY, passages] of [
     assert(answer.x - halfWidth > 180 && answer.x + halfWidth < 1740,
       `${sceneName} memory ${word} stays on screen`);
     assert(answer.y - 28 > 360, `${sceneName} memory ${word} clears the reading caption`);
+    if (sceneName === "HauntedWoodScene") {
+      assert(wisps.some(([x, y]) => cue.x === 1920 * x / 1672 && cue.y === 1080 * y / 941),
+        "the word belongs to one of the real painted wisps");
+      assert(answer.y + 28 < cue.y - 24 && Math.abs(cue.x - answer.x) < 17 + halfWidth, "the word clears the flame with only the edge inset");
+      return;
+    }
     assert.equal(answer.x, cue.x, "the answer still points to its actual memory");
     if (sceneName === "SkyIslandScene") {
       assert(terraceLights.some(l => cue.x === 1920 * l.x / 1672 && cue.y === 1080 * l.y / 941), "the Sky memory uses a real painted lamp");

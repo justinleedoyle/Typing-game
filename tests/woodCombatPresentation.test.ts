@@ -123,6 +123,7 @@ await suite("Wood vertical arrivals: all four compass ghosts land on screen and 
   let advanced = 0;
   Object.assign(s, {
     scale: { width: 1920, height: 1080 }, ghosts: [], activeTargets: [], combat: { advanceMult: 1 },
+    checkpointStep: "crossroads2", checkpoint(step: string) { this.checkpointStep = step; },
     band: {}, ensureCompassDrawn() {}, drawGhostInto() {}, onWaveCleared: () => { advanced += 1; },
     typingInput: { register: (target: Target) => registered.add(target), unregister: (target: Target) => registered.delete(target) },
     add: { container: (x: number, y: number) => ({ x, y, alpha: 0, scene: true, scaleX: 1, scaleY: 1,
@@ -150,7 +151,12 @@ await suite("Wood vertical arrivals: all four compass ghosts land on screen and 
   assertEqual(registered.size, 4, "the fourth/south ghost is present and typeable");
   for (let index = 0; index < 4; index++) {
     const target = ghosts[index].target as Target;
-    target.complete = true; target.opts.onComplete();
+    target.complete = true;
+    target.opts.onSettled();
+    assertEqual(s.checkpointStep, index === 3 ? "crossroads3-intro" : "crossroads2",
+      "the final letter alone saves the next scene, before the spirit leaves");
+    assertEqual(timers.filter(timer => timer.ms === 1000).length, 0, "the last exit still owns the reading delay");
+    target.opts.onComplete();
     if (index < 3) assertEqual(timers.filter(timer => timer.ms === 1000).length, 0, "three defeats cannot incorrectly finish a four-ghost wave");
   }
   assertEqual(registered.size, 0, "all four typed defeats detach their answers");
@@ -166,13 +172,11 @@ await suite("Wood vertical arrivals: all four compass ghosts land on screen and 
   assertEqual([entrance.targets.y, entrance.y], [700, 700], "horizontal realms retain their existing fixed-y entrance");
   assertEqual([entrance.duration, entrance.delay], [800, 0], "default horizontal entrance timing is unchanged");
 
-  // Boss wave B adds a second south slot just20px from Wren's x. Before
-  // vertical landing was fixed, measuring from offscreen inflated this close
-  // far more than the first south slot and hid its answer below the console.
+  // The two southern spirits should arrive on opposite sides of Wren.
   s.spawnGhost("south", "pa!th", 350, 1);
   const secondSouth = s.ghosts.at(-1);
   const secondEntrance = tweens.find(tween => tween.targets === secondSouth.container && tween.alpha === 0.6);
-  assertEqual([secondEntrance.x, secondEntrance.y], [980, 792], "the second south slot lands at its own authored rest point");
+  assertEqual([secondEntrance.x, secondEntrance.y], [1036, 780], "the second south slot arrives clear of Wren’s feet and the punctuation");
   assertEqual([secondEntrance.duration, secondEntrance.delay], [900, 350], "second-slot entrance and boss stagger stay unchanged");
   Object.assign(secondEntrance.targets, { x: secondEntrance.x, y: secondEntrance.y, alpha: secondEntrance.alpha });
   secondEntrance.onComplete();
@@ -288,6 +292,10 @@ await suite("Wood compass answer lanes: source-configured parallel and paired sp
     const f = liveWardFixture(directions);
     const positions = f.enemies.map(({ enemy }: any) => [enemy.target.getAnchorX(), enemy.target.getAnchorY()]);
     f.enemies.forEach(({ config, entrance, advance }: any, i: number) => {
+      if (directions[i] === "south") {
+        assert(Math.abs(entrance.x - 960) >= 75 && Math.abs(entrance.x - positions[i][0]) >= 85,
+          "the south arrival clears its word and Wren at the start of the ward");
+      }
       assertEqual([config.word, config.maskMarks], [woodWardWord(["silent", "ancient", "lingering", "haunting"][i], directions[i] as never), true],
         "the same real base and masked direction punctuation remain typeable");
       assertEqual([entrance.duration, entrance.delay, advance.x, advance.y], [900, i * 350, 960, 826],

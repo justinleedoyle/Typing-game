@@ -42,17 +42,16 @@ function fixture(saved = emptySave()) {
     wrenContainer: { setPosition() { return this; }, setScale() { return this; }, setAlpha() { return this; } }, wrenSprite: {},
     tweens: { killTweensOf: noop }, scale: { width: 1920, height: 1080 },
     time: { delayedCall: (_delay: number, callback: () => void) => timers.push(callback) },
-    fadeOutForkCue: noop, pulseShrine: noop, returnIngaToForeground: noop, attendInga: noop, attendGhostKing: noop,
+    fadeOutForkCue: noop, returnIngaToForeground: noop, attendInga: noop, attendGhostKing: noop,
     clearHeldWoodRelic: noop, igniteGroveLightCue: noop, showGatheredAshVial: noop,
     drawInga: () => staged.push("inga"), stageIngaAtTreeLine: () => staged.push("tree-line"),
-    drawShrine: () => staged.push("shrine"), drawGhostKing: (king: boolean) => staged.push(king ? "king" : "empty-throne"),
+    drawGhostKing: (king: boolean) => staged.push(king ? "king" : "empty-throne"),
     ensureCompassDrawn: () => staged.push("compass"),
     setAmbientMistFieldAlpha: (alpha: number) => staged.push(alpha === 0.2 ? "early-mist" : "dense-mist"), startWoodMist: () => staged.push("mist-timer"),
     showPathCue: noop, pathWrenPosition: () => ({ x: 900, y: 826 }),
     showFork1Cues: () => staged.push("fork1-props"), showFork2Cues: noop, stageWrenAtPathEntrance: () => staged.push("path-entry"),
     showWispCatCompanion: () => staged.push("cat"), pulseWispCatCompanion: noop,
     settleWispCatByWren: (next: () => void) => { staged.push("cat-beside-wren"); next(); },
-    dismissWispCatCompanion: () => staged.push("cat-departs"),
     settleBoneFluteInHand: (next: () => void) => { staged.push("flute-in-hand"); next(); },
   });
   return { scene, store, stats, targets, gates, timers, captions, staged,
@@ -85,7 +84,10 @@ await suite("Wood decisions: the last letter settles both forks and the cat befo
     resumed.scene.resumeWood(resumed.scene.resumeCheckpoint);
     assertEqual([resumed.captions.at(-1), resumed.gates.length, resumed.targets.length], [f.captions.at(-1), 1, 0], answer + ": reload returns directly to the same held answer");
     assertEqual(resumed.store.get().satchel, save.satchel, answer + ": reload cannot duplicate a reward");
-    if (gate === "cat") assertEqual(resumed.staged.includes("cat"), result === "accepted", "a departed cat does not return on reload");
+    if (gate === "cat") {
+      assert(resumed.staged.includes("cat"), "the cat remains visible in both held answers");
+      assertEqual(resumed.staged.includes("cat-beside-wren"), result === "accepted", "only an invitation moves the cat from the throne to Wren");
+    }
     await resumed.store.flush();
   }
 });
@@ -139,8 +141,9 @@ await suite("Wood reading: branch response resumes without retyping or repeating
       assertEqual(f.captions.at(-1), `answer ${index}`, "the right response returns");
     } else {
       assertEqual(f.targets[0].word, `phrase ${index}`, "only the unfinished phrase restarts");
+      f.targets[0].onSettled();
+      assertEqual(f.store.get().checkpoint?.data.response, true, "the final key saves even before the exit fade");
       f.targets[0].onComplete();
-      assertEqual(f.store.get().checkpoint?.data.response, true, "completion saves before Continue");
     }
     f.next();
     assertEqual(index === 1 ? complete : f.targets.at(-1).word, index === 1 ? 1 : "phrase 1", "Continue advances once");
@@ -156,7 +159,7 @@ await suite("Wood earned flute branch: both actual held responses reload with it
   f.stats.record(true); f.stats.record(false); f.stats.record(true);
   f.scene.startFork1BoneFlute(); f.next();
   assertEqual(f.targets.at(-1).word, "reach in", "the original first phrase earns the held marker");
-  f.targets.at(-1).onComplete();
+  f.targets.at(-1).onSettled();
   const restore = async (previous: ReturnType<typeof fixture>) => {
     await previous.scene.store.flush();
     const store = await SaveStore.load(backend, { saveDelayMs: 60000 });
@@ -172,7 +175,7 @@ await suite("Wood earned flute branch: both actual held responses reload with it
   assertEqual(first.scene.fork1Choice, "bone-flute", "the actual committed route survives backend reload");
   assertEqual(first.stats.captureCheckpoint(), f.stats.captureCheckpoint(), "held responses retain completed resources");
   first.next(); assertEqual(first.targets.at(-1).word, "take it", "Continue requests only the remaining original phrase");
-  first.targets.at(-1).onComplete();
+  first.targets.at(-1).onSettled();
   const second = await restore(first);
   assertEqual([second.targets.length, second.gates.length], [0, 1], "the actual final phrase restores its handoff response");
   assert(second.staged.includes("flute-in-hand"), "the finished handoff is reconstructed before the response");
@@ -189,7 +192,7 @@ await suite("Wood bargain: the bow, promise and challenge each have one distinct
   f.scene.playGhostKingStagePulse = noop;
   f.scene.startFork2Bargain();
   f.next();
-  for (let i = 0; i < 3; i++) { f.targets.at(-1).onComplete(); f.next(); }
+  for (let i = 0; i < 3; i++) { f.targets.at(-1).onSettled(); f.targets.at(-1).onComplete(); f.next(); }
   assert(f.captions.at(-2)?.includes("bows") && f.captions.at(-1)?.includes("stand by you"),
     "the bargain explains what the promise will mean for Wren");
   assertEqual(f.store.get().satchel, ["ghost-kings-promise"], "the original reward still precedes the challenge");
@@ -206,6 +209,9 @@ await suite("Wood seal: the pause between halves preserves the visible count acr
     f.scene.band.setObjective = (value: string) => { task = value; };
     f.scene.resumeWood({ scene: "HauntedWoodScene", step, data: { index } });
     assertEqual(f.targets.at(-1).word, word, "resume preserves the exact seal word");
+    assert(!f.scene.band.interlude, "the keyboard stays for the next word even across the pause");
+    const heard = "we are remembered. we are quiet. but we are not silent.".split(" ").slice(0, count - 1).join(" ");
+    assertEqual(f.captions.at(-1), heard, "only completed words reappear, even after the pause");
     assert(task.includes("Word " + count + " of 11") && task.includes("No spaces"), "the counter continues across the pause");
   }
 });
@@ -214,10 +220,33 @@ await suite("Wood passage: final-word timer gap saves the next word and never re
   const f = fixture(); let done = 0;
   f.scene.runWordByWordPassage(["but", "we", "are", "not", "silent."], () => done++, "final2", 3);
   assertEqual(f.targets[0].word, "not", "resume starts at the saved word");
-  f.targets[0].onComplete();
-  assertEqual(f.store.get().checkpoint?.data.index, 4, "the next index is durable before the decorative delay");
-  f.timers.shift()!(); f.targets[1].onComplete(); f.timers.shift()!();
+  f.targets[0].onSettled();
+  assertEqual(f.store.get().checkpoint?.data.index, 4, "the next index is durable before the exit animation");
+  f.targets[0].onComplete(); f.timers.shift()!();
+  f.targets[1].onSettled();
+  assertEqual(f.captions.at(-1), "we are remembered. we are quiet. but we are not silent.", "the full name appears on the last period");
+  assertEqual(f.scene.band.interlude, f.captions.at(-1), "the complete name replaces the keyboard on the last key");
+  f.targets[1].onComplete(); f.timers.shift()!();
   assertEqual(done, 1, "completed passage advances once");
+});
+
+await suite("Wood mist: the last letter and a new wave both cancel an old mist peak", () => {
+  for (const nextWave of [false, true]) {
+    const f = fixture();
+    let finished = false, removed = false, hidden = false, peak: () => void = () => {};
+    const mist = { setAlpha: noop, fillStyle: noop, fillRect: noop, setDepth: noop, destroy() { removed = true; } };
+    const spirit = () => ({ isDefeated: () => false, target: { isComplete: () => finished } });
+    Object.assign(f.scene, {
+      ghosts: [spirit()], combat: { perWaveProcs: [], warmLight: 0 },
+      add: { graphics: () => mist }, tweens: { add: (opts: any) => { peak = opts.onComplete; } },
+      setActiveGhostWordsHidden: () => { hidden = true; },
+    });
+    f.scene.triggerMistRoll();
+    if (nextWave) f.scene.ghosts = [spirit()];
+    else finished = true;
+    peak();
+    assert(removed && !hidden && !f.timers.length, "late mist cannot hide a completed answer or reach into a new wave");
+  }
 });
 
 await suite("Wood completed fights: no replay during the clearance presentation delay", () => {
@@ -241,7 +270,8 @@ await suite("Wood locked rewards: resume is idempotent and held cat decisions ca
     const f = fixture(); let ending = 0; f.scene.companionChoice = decision; f.scene.startEnding = () => ending++;
     f.scene.finishCatChoice();
     assertEqual(f.store.get().checkpoint?.step, "cat-answer", "the held choice response persists");
-    assert(f.staged.includes(decision === "call" ? "cat-beside-wren" : "cat-departs"), "the choice restores its physical consequence");
+    assert(f.staged.includes("cat"), "her light stays in the clearing");
+    assertEqual(f.staged.includes("cat-beside-wren"), decision === "call", "only the invited companion moves to Wren");
     assertEqual(ending, 0, "the response is held"); f.next(); assertEqual(ending, 1, "Continue completes once");
   }
 });

@@ -140,19 +140,21 @@ await suite("guided Wood: four real masked examples precede original combat with
   const arrivals: Array<{ duration: number; onComplete?: () => void; targets: ReturnType<typeof display> }> = [];
   const loadout: Array<() => void> = [];
   const waves: unknown[] = [];
-  let mistGraphics = 0, caption = "";
+  let mistGraphics = 0, caption = "", objective = "";
   Object.assign(wood, {
     checkpoint() {},
     typingInput: input, activeTargets: [] as Target[], ghosts: [],
     wardPracticeBody: null, wardPracticeTarget: null, wardPracticeActive: false,
     mistTimer: { paused: false }, narration: { bottom: () => 200 },
-    band: { setObjective() {} }, setNarrator(value: string) { caption = value; }, ensureCompassDrawn() {},
+    band: { setObjective(value: string) { objective = value; } },
+    setNarrator(value: string) { caption = value; }, ensureCompassDrawn() {},
     compassGlyphs: Array.from({ length: 4 }, () => display()),
     reading: { handleKey: () => false }, readThen: (next: () => void) => gates.push(next),
     add: { container: (x: number, y: number) => display(x, y), graphics: () => { mistGraphics += 1; return display(); } },
     tweens: { killTweensOf() {}, add: (opts: typeof arrivals[number]) => arrivals.push(opts) },
     spawnPositionFor: () => ({ startX: 0, startY: 0, restX: 760, restY: 340 }),
-    drawGhostInto() {}, pulseWoodWave() {}, cameras: { main: { shake() {} } },
+    ghostWordPositionFor: () => ({ x: 760, y: 248 }),
+    drawGhostInto() { return () => {}; }, pulseWoodWave() {}, cameras: { main: { shake() {} } },
     makeWord: (opts: { word: string; maskMarks: boolean; onComplete: () => void }) => {
       entries.push({ word: opts.word, maskMarks: opts.maskMarks, done: opts.onComplete });
       return new Target(opts.word, opts.onComplete);
@@ -179,7 +181,11 @@ await suite("guided Wood: four real masked examples precede original combat with
     const heart = input.getStats().getHeart();
     wood.onKeyDown(key("x"));
     assertEqual(input.getStats().getHeart(), heart, "a wrong practice key simply waits without a Heart cost");
-    for (const char of word.slice(1)) wood.onKeyDown(key(char));
+    assert(objective.includes(word) && objective.includes("Next key “o”"), "a miss before the dot still teaches the letter");
+    wood.onKeyDown(key("o"));
+    wood.onKeyDown(key("x"));
+    assert(objective.includes(word) && objective.includes("Next key “" + word[2] + "”"), "at the dot the actual mark is named");
+    for (const char of word.slice(2)) wood.onKeyDown(key(char));
     arrival.onComplete?.();
     assert(!wood.wardPracticeTarget && !wood.wardPracticeBody, "completion removes that spirit and target before its reading response");
     assertEqual(waves.length, 0, "a demonstration cannot start combined threats by completing a word");

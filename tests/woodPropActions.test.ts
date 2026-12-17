@@ -7,7 +7,7 @@ import { assert, assertClose, assertEqual, suite } from "./_assert";
 const url = new URL("../src/scenes/HauntedWoodScene.ts", import.meta.url);
 const source = ts.createSourceFile(url.pathname, readFileSync(url, "utf8"), ts.ScriptTarget.Latest, true);
 const sceneClass = source.statements.find(ts.isClassDeclaration)!;
-const methods = ["finishFlute","init", "preload", "createRootedWoodProp", "addRootedWoodPainting", "createOfferingCue", "createBoneFluteCue", "createGroveLightCue", "showFork1Cues", "showFork2Cues", "startFork1", "startFork2", "makeWoodForkWord", "fadeOutForkCue", "drawShrine", "pulseShrine", "settleBoneFluteInHand", "showGatheredAshVial", "attachHeldWoodRelic", "clearHeldWoodRelic", "clearWoodForkCues", "startFork1BoneFlute", "startFork2Force", "runPassageChain", "ownerPassageWordPosition", "drawGhostKingRootThrone", "drawGhostKing", "fadeGhostKingBody", "onKeyDown"];
+const methods = ["finishFlute","init", "preload", "createRootedWoodProp", "addRootedWoodPainting", "createOfferingCue", "createBoneFluteCue", "createGroveLightCue", "showFork1Cues", "showFork2Cues", "startFork1", "startFork2", "makeWoodForkWord", "fadeOutForkCue", "settleBoneFluteInHand", "showGatheredAshVial", "attachHeldWoodRelic", "clearHeldWoodRelic", "clearWoodForkCues", "startFork1BoneFlute", "startFork2Force", "runPassageChain", "ownerPassageWordPosition", "drawGhostKingRootThrone", "drawGhostKing", "fadeGhostKingBody", "onKeyDown"];
 const constants = source.statements.filter(ts.isVariableStatement).flatMap(statement =>
   statement.declarationList.declarations.filter(declaration => ["WOOD_BRANCH_WORD_Y", "GHOST_KING_SPRITE_HEIGHT", "WOOD_OFFERING"].includes(declaration.name.getText(source)))
     .map(declaration => `const ${declaration.getText(source)};`)).join("\n");
@@ -73,6 +73,7 @@ function fixture(reduced = false) {
         const dimensions = textures[key];
         assert(dimensions, "world prop uses a real existing painted texture");
         const image = { x, y, key, scene: true, parent: null as any, ...dimensions, scale: 1, depth: 0, alpha: 1, originX: 0.5, originY: 0.5,
+          setAngle(value: number) { Object.assign(this, { angle: value }); return this; },
           setScale(value: number) { this.scale = value; return this; }, setDepth(value: number) { this.depth = value; return this; },
           setAlpha(value: number) { this.alpha = value; return this; }, setOrigin(x: number, y: number) { this.originX = x; this.originY = y; return this; },
           setPosition(x: number, y: number) { this.x = x; this.y = y; return this; },
@@ -140,7 +141,8 @@ await suite("Wood rooted props: accepted stone and hollow stay planted through c
     assertEqual(f.images.length, count, "repeated choice setup reuses its existing supports and single flute");
     const actual = Object.getPrototypeOf(f.scene);
     const word = actual.makeWoodForkWord.call(f.scene, offering, { word: "leave an offering", x: 505, y: 500, onComplete: noop }, -42);
-    word.onClaim({ spell: false, alt: false }); word.onAdvance(1, 17);
+    word.onClaim({ spell: false, alt: false });
+    assert(!word.onAdvance, "the grounded prop stays still instead of jumping on every key");
     assertEqual(f.attentions, [], "claiming a rooted prop keeps its physical scale still while word/particle feedback remains available");
     actual.fadeOutForkCue.call(f.scene, offering);
     const fade = f.tweens.at(-1);
@@ -164,11 +166,10 @@ await suite("Wood choices: actual fork entries leave the new world art and Ghost
     assert(target.x + halfWidth < 890 || target.x - halfWidth > 1030, "each complete banner clears Wren horizontally while staying near its low prop");
     assert(target.y - 44 > 360 && target.y + 44 < 690, "banners clear the caption lane and the top of the rooted silhouettes");
   }
-  const centerShrine = shrine.scene.shrineFigure;
-  assert(centerShrine.children.some((child: any) => child.key === "wood-offering-shrine"), "the central shrine uses the same painted stone and roots as its offering support");
-  shrine.scene.pulseShrine();
-  assert(!shrine.attentions.includes(centerShrine), "the shrine's glow does not swell its physical stone");
-  assert(shrine.tweens.filter(tween => tween.targets === centerShrine).every(tween => !["x", "y", "scaleX", "scaleY", "repeat"].some(key => key in tween)), "central stone shares the same stationary world frame");
+  const bowl = shrine.scene.offeringCue;
+  assertEqual(shrine.images.filter(image => image.key === "wood-offering-shrine").map(image => image.parent.x), [690], "one real shrine receives the offering, with no duplicate behind Wren");
+  assert(!shrine.attentions.includes(bowl), "the shrine's glow does not swell its physical stone");
+  assert(shrine.tweens.filter(tween => tween.targets === bowl).every(tween => !["x", "y", "scaleX", "scaleY", "repeat"].some(key => key in tween)), "the bowl shares the same stationary world frame");
   const king = fixture();
   king.scene.ghostKingBody = { scene: true, x: 1400, y: 604 };
   king.scene.startFork2();

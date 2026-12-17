@@ -5,7 +5,7 @@ import { realmExitHint } from "../game/ui/navigationPolicy";
 import { applySceneActorLighting } from "../game/actorLighting";
 import { rememberRealmFork, resolveRealmFork, resolveCompanionDecision, rememberCompanionDecision, type RealmFork } from "../game/realmChoices";
 import { ChapterReading } from "../game/ui/chapterReading";
-import { reducedFlashes, reducedMotion } from "../game/presentation";
+import { reducedMotion } from "../game/presentation";
 import Phaser from "phaser";
 import { stageRealmFooting } from "../game/realmFooting";
 import { installSoundscape, type SceneSoundscape } from "../audio/soundscapes";
@@ -48,12 +48,16 @@ import {
   WOOD_DIRECTION_PUNCTUATION,
   woodWardWord,
 } from "../game/wordBank";
+import { WoodKeepsakes } from "../game/woodKeepsakes";
+import { paintWoodWard } from "../game/woodWard";
+import { WoodKing } from "../game/woodKing";
+import { WoodCat, throneCat } from "../game/woodCat";
+import { WoodClearing, memoryWisp, wisps, woodPrompts, woodStepPoint } from "../game/woodClearing";
 import { TextWordTarget, type TextWordTargetOptions } from "../game/wordTarget";
 import {
   addAmbientDrift,
   addContainerWake,
   attachWordBodyAnchor,
-  dismissCompanionCameo,
   addIdleBreath,
   addLocalGroundShadow,
   addSoftLocalLight,
@@ -61,7 +65,6 @@ import {
   playActorAttention,
   playBodyContactCue,
   playBodyImpact,
-  playBodyTypePulse,
   playClaimLine,
   playPortalArrivalWake,
   playRealmClearResonance,
@@ -113,16 +116,13 @@ interface HauntedWoodSceneData {
 
 const WREN_X = 960;
 const WREN_Y = 826;
-const WOOD_PATH_STAGE_Y = 826;
-const WOOD_ROOT_CUE_Y = 792;
-const WOOD_CANOPY_CUE_Y = 674;
-const WOOD_LANTERN_CUE_Y = 782;
 const WOOD_OFFERING = { x: 690, width: 230 } as const;
 const WOOD_NORTH_GHOST_REST_Y = 340;
-const WOOD_SOUTH_GHOST_REST_Y = 792;
+const WOOD_SOUTH_GHOST_REST_Y = 780;
 const WOOD_SIDE_GHOST_REST_Y = 704;
 const WOOD_SIDE_GHOST_STEP_Y = 46;
 const WOOD_BRANCH_WORD_Y = 500;
+const WOOD_KING_NAME = ["stop!", "who", "walks", "here:", "friend,", "or", "foe?", "listen;", "we", "remember."];
 const WOOD_SEAL_OPENING = ["we", "are", "remembered.", "we", "are", "quiet."];
 const WOOD_SEAL_ANSWER = ["but", "we", "are", "not", "silent."];
 const GHOST_KNOCKBACK_PAUSE_MS = 1800;
@@ -214,8 +214,9 @@ export class HauntedWoodScene extends Phaser.Scene {
   private mistTimer: Phaser.Time.TimerEvent | null = null;
   private wardPracticeActive = false;
   private wardPracticeBody: Phaser.GameObjects.Container | null = null;
+  private wardPracticeExample = "";
   private wardPracticeTarget: TextWordTarget | null = null;
-  private shrineFigure: Phaser.GameObjects.Container | null = null;
+  private keepsakes?: WoodKeepsakes;
   private offeringCue: Phaser.GameObjects.Container | null = null;
   private boneFluteCue: Phaser.GameObjects.Container | null = null;
   private boneFluteProp: Phaser.GameObjects.Image | null = null;
@@ -224,16 +225,15 @@ export class HauntedWoodScene extends Phaser.Scene {
   private groveLightCue: Phaser.GameObjects.Container | null = null;
   private revisitAftermath: Phaser.GameObjects.Container | null = null;
   private forkChoiceWordAnchors: WordBodyAnchorHandle[] = [];
-  private pathCue: Phaser.GameObjects.Container | null = null;
-  private pathCueIndex: number | null = null;
-  private pathCueWordAnchor: WordBodyAnchorHandle | null = null;
+  private clearing?: WoodClearing;
+  private ingaLantern?: Phaser.GameObjects.Graphics;
   private ambientMistFields: Phaser.GameObjects.Container[] = [];
-  private revisitMemoryCue: Phaser.GameObjects.Container | null = null;
-  private revisitMemoryWordAnchor: WordBodyAnchorHandle | null = null;
   private ingaFigure: Phaser.GameObjects.Container | null = null;
   private ingaWordAnchors: WordBodyAnchorHandle[] = [];
+  private king?: WoodKing;
   private ghostKingBody: Phaser.GameObjects.Image | null = null;
   private bossWordAnchors: WordBodyAnchorHandle[] = [];
+  private cat?: WoodCat;
   private wispCatCompanion: Phaser.GameObjects.Container | null = null;
   private wispCatWordAnchors: WordBodyAnchorHandle[] = [];
   /** Four faint punctuation glyphs at N/S/E/W around Wren — teaches the
@@ -282,7 +282,7 @@ export class HauntedWoodScene extends Phaser.Scene {
     this.wardPracticeActive = false;
     this.wardPracticeBody = null;
     this.wardPracticeTarget = null;
-    this.shrineFigure = null;
+    this.keepsakes = undefined;
     this.offeringCue = null;
     this.boneFluteCue = null;
     this.boneFluteProp = null;
@@ -293,17 +293,16 @@ export class HauntedWoodScene extends Phaser.Scene {
     this.forkChoiceWordAnchors = [];
     this.snowFoxTripNoticed = false;
     this.shrineForgivenessNoticed = false;
-    this.revisitMemoryCue = null;
-    this.revisitMemoryWordAnchor = null;
-    this.pathCue = null;
-    this.pathCueIndex = null;
-    this.pathCueWordAnchor = null;
+    this.clearing = undefined;
+    this.ingaLantern = undefined;
     this.ambientMistFields = [];
     this.ingaFigure = null;
     this.ingaWordAnchors = [];
     this.ghostKingBody = null;
+    this.king = undefined;
     this.bossWordAnchors = [];
     this.wispCatCompanion = null;
+    this.cat = undefined;
     this.wispCatWordAnchors = [];
     this.quietLordIntruded =
       this.store.get().realms["haunted-wood"]?.quietLordIntruded ?? false;
@@ -324,7 +323,7 @@ export class HauntedWoodScene extends Phaser.Scene {
     this.load.image("wood-flute-hollow", fluteHollowSprite);
     this.load.image("band-portrait-runa", runaPortrait);
     preloadSatchelIcons(this, this.store.get().satchel ?? []);
-    preloadWren(this, { profile: true });
+    preloadWren(this, { profile: true, kneel: true });
   }
 
   create(): void {
@@ -342,6 +341,8 @@ export class HauntedWoodScene extends Phaser.Scene {
       .setOrigin(0)
       .setDisplaySize(this.scale.width, this.scale.height)
       .setDepth(-100);
+    this.clearing = new WoodClearing(this);
+    this.king = new WoodKing(this, this.clearing);
     this.ambientMistFields.push(
       addAmbientDrift(this, {
         kind: "mist",
@@ -421,7 +422,10 @@ export class HauntedWoodScene extends Phaser.Scene {
         maxDurationMs: 13000,
       }),
     );
-    this.wrenContainer = this.drawWren(WREN_X, WREN_Y);
+    const foot = !this.revisit && (!this.resumeCheckpoint || this.resumeCheckpoint.step === "arrival")
+      ? woodStepPoint(0, 0) : { x: WREN_X, y: WREN_Y };
+    this.wrenContainer = this.drawWren(foot.x, foot.y);
+    this.keepsakes = new WoodKeepsakes(this, this.wrenContainer, this.wrenSprite);
     playSceneEventPulse(this, {
       kind: "mist",
       color: 0xa7d8a2,
@@ -540,15 +544,16 @@ export class HauntedWoodScene extends Phaser.Scene {
       this.compassGlyphs.forEach((g) => g.destroy());
       this.compassGlyphs = [];
       this.clearWoodForkCues();
-      this.shrineFigure = null;
-      this.releasePathCueWordAnchor();
-      this.pathCue = null;
-      this.pathCueIndex = null;
-      this.dismissRevisitMemoryCue(false);
+      this.keepsakes = undefined;
+      this.clearing = undefined;
+      this.ingaLantern = undefined;
       this.clearIngaWordAnchors();
       this.ingaFigure = null;
       this.ghostKingBody = null;
+      this.king = undefined;
+      this.clearWispCatWordAnchors();
       this.wispCatCompanion = null;
+      this.cat = undefined;
       this.input.keyboard?.off("keydown", this.onKeyDown, this);
       this.soundscape?.stop();
       this.ambientMistFields = [];
@@ -592,32 +597,31 @@ export class HauntedWoodScene extends Phaser.Scene {
       this.tweens.killTweensOf(this.wrenContainer);
       this.wrenContainer.setPosition(WREN_X, WREN_Y).setScale(1).setAlpha(1);
     }
-    if (at >= WOOD_STEPS.indexOf("inga")) {
+    if (at >= WOOD_STEPS.indexOf("inga") && !(this.fork1Choice === "offering" && at >= WOOD_STEPS.indexOf("act3"))) {
       this.drawInga(INGA_FOREGROUND.x, INGA_FOREGROUND.y);
-      if (at >= WOOD_STEPS.indexOf("act2") &&
-        !(this.fork1Choice === "offering" && at >= WOOD_STEPS.indexOf("offering-reward"))) this.stageIngaAtTreeLine();
+      if (at > WOOD_STEPS.indexOf("act2") &&
+        !(this.fork1Choice === "offering" && at >= WOOD_STEPS.indexOf("offering-reward"))) this.stageIngaAtTreeLine(true);
     }
-    if (at >= WOOD_STEPS.indexOf("fork1") && step !== "fork1") this.drawShrine();
+    if (["offering-reward", "inga-name", "inga-name-answer"].includes(step) && this.keepsakes) {
+      this.offeringCue = this.createOfferingCue();
+      this.keepsakes.bowl(this.offeringCue, 1);
+    }
     if (["offering", "flute", "flute-reward"].includes(step)) this.showFork1Cues();
     if (at >= WOOD_STEPS.indexOf("fork2")) {
-      this.drawGhostKing(at < WOOD_STEPS.indexOf("sealed"));
+      this.drawGhostKing(at < WOOD_STEPS.indexOf("sealed"), true);
+      if (at >= WOOD_STEPS.indexOf("sealed")) this.king?.seal(1, this.fork2Choice === "bargain");
+      else if (at >= WOOD_STEPS.indexOf("boss-intro")) this.king?.challenge(this.fork2Choice === "bargain");
       if (this.fork2Choice === "force" && step !== "fork2" && at < WOOD_STEPS.indexOf("sealed")) this.igniteGroveLightCue();
     }
     if (step === "path" || step === "inga") this.setAmbientMistFieldAlpha(0.2, 0);
     if (at >= WOOD_STEPS.indexOf("act2")) {
-      this.setAmbientMistFieldAlpha(0.78, 0);
+      const settledMist = step === "bargain-reward" || step === "bargain" && (index >= 2 || index === 1 && response);
+      this.setAmbientMistFieldAlpha(settledMist ? .17 : .78, 0);
       if (at < WOOD_STEPS.indexOf("fork1")) this.startWoodMist();
     }
     const routes: Record<WoodStep, () => void> = {
       arrival: () => this.startArrival(),
-      path: () => {
-        if (!response && index > 0) {
-          this.showPathCue(Math.min(index - 1, 2));
-          const previous = this.pathWrenPosition(Math.min(index - 1, 2));
-          this.wrenContainer.setPosition(previous.x, previous.y);
-        } else if (!response) this.stageWrenAtPathEntrance();
-        this.startPathExploration(index, response);
-      },
+      path: () => this.startPathExploration(index, response),
       inga: () => this.startIngaNPC(index),
       act2: () => this.startAct2(),
       "ward-intro": () => this.startCrossroads1(),
@@ -637,7 +641,8 @@ export class HauntedWoodScene extends Phaser.Scene {
       "flute-reward": () => {
         this.fadeOutForkCue(this.offeringCue);
         this.offeringCue = null;
-        this.settleBoneFluteInHand(() => this.finishFlute());
+        this.keepsakes?.reach(this.boneFluteCue, this.boneFluteProp, 1, 1, true);
+        this.settleBoneFluteInHand(() => this.finishFlute(), true);
       },
       act3: () => this.startAct3(),
       fork2: () => this.startFork2(),
@@ -652,8 +657,8 @@ export class HauntedWoodScene extends Phaser.Scene {
       capstone: () => this.startBossCapstone(index, begun),
       "capstone-answer": () => this.finishCapstone(),
       "final-intro": () => this.startFinalPassage(),
-      final1: () => this.deliverFinalPassage(index),
-      final2: () => this.deliverFinalSecondPassage(index),
+      final1: () => { this.narration.say("wood_truename_intro"); this.deliverFinalPassage(index); },
+      final2: () => { this.narration.say("wood_truename_intro"); this.deliverFinalSecondPassage(index); },
       sealed: () => this.onFinalPassageComplete(),
       "cat-gate": () => this.startWispCatGate(),
       "cat-answer": () => this.finishCatChoice(true),
@@ -680,6 +685,14 @@ export class HauntedWoodScene extends Phaser.Scene {
     const first = resolveRealmFork("haunted-wood", "fork1", progress, state.satchel);
     const second = resolveRealmFork("haunted-wood", "fork2", progress, state.satchel);
     this.restoreWoodRevisitAftermath(first, second);
+    if (second === "bargain" && this.companionChoice) {
+      this.drawGhostKing(false);
+      this.king?.seal(1, true);
+      this.showWispCatCompanion();
+      const joined = this.companionChoice === "call";
+      this.cat?.settle(joined);
+      if (joined) this.settleWispCatByWren(() => {}, true);
+    } else this.clearing?.seal(1, second === "bargain");
     this.soundscape?.setMood(woodSoundscapeMood("ending", first, second));
     let narratorLine: string;
     let words: string[];
@@ -721,8 +734,12 @@ export class HauntedWoodScene extends Phaser.Scene {
       candle.fillStyle(0xf3d498, 0.8);
       candle.fillEllipse(0, -108, 5, 11);
       this.offeringCue.add(candle);
+      this.keepsakes?.bowl(this.offeringCue, .38);
     } else if (first === "bone-flute") {
-      this.boneFluteCue = this.createRootedWoodProp(1450, "wood-flute-hollow", 260, -74, 0);
+      // When the cat remembers the throne, leave room for both its roots
+      // and the companion by Wren's boots.
+      const x = second === "bargain" && this.companionChoice ? WOOD_OFFERING.x : 1450;
+      this.boneFluteCue = this.createRootedWoodProp(x, "wood-flute-hollow", 260, -74, 0);
       this.tweens.killTweensOf(this.boneFluteCue);
       this.boneFluteCue.setAlpha(1);
       // The flute stays in the saved satchel; the visited hollow is empty.
@@ -764,170 +781,46 @@ export class HauntedWoodScene extends Phaser.Scene {
       }
       const word = words[idx];
       if (word === undefined) return;
-      this.showRevisitMemoryCue(idx, words.length);
-      const wordPos = this.revisitMemoryWordPosition(idx, words.length);
+      const wordPos = this.revisitMemoryWordPosition(idx, words.length, word);
+      const inset = (this.revisitMemoryCuePosition(idx, words.length).x - wordPos.x) * 1672 / this.scale.width;
+      this.clearing?.memory(idx, words.length, 0, inset);
+      listenToSpeaker(this.wrenSprite, wordPos.x);
       const target = this.makeWord({
         scene: this,
         word,
         x: wordPos.x,
         y: wordPos.y,
         fontSize: 40,
-        onClaim: () => {
-          playWrenFocus(this.wrenSprite);
-          this.pulseRevisitMemoryCue(false);
+        onProgress: (cursor, length) => this.clearing?.memory(idx, words.length, cursor / length, inset),
+        onSettled: () => {
+          const memory = words.slice(0, idx + 1).join(" ");
+          this.setNarrator(memory);
+          if (idx + 1 === words.length) this.band.interlude = memory;
         },
         onComplete: () => {
-          playWrenAction(this.wrenSprite);
-          this.pulseRevisitMemoryCue(true);
           playChime();
           idx += 1;
           this.typingInput.unregister(target);
           const activeIdx = this.activeTargets.indexOf(target);
           if (activeIdx >= 0) this.activeTargets.splice(activeIdx, 1);
-          this.time.delayedCall(260, () => {
-            this.dismissRevisitMemoryCue();
-            this.time.delayedCall(120, advance);
-          });
+          this.time.delayedCall(380, advance);
         },
       });
-      this.attachRevisitMemoryWordAnchor(target);
       this.registerActiveTarget(target);
     };
     advance();
   }
 
-  private showRevisitMemoryCue(idx: number, total: number): void {
-    this.dismissRevisitMemoryCue(false);
-    const pos = this.revisitMemoryCuePosition(idx, total);
-    if (Math.abs(pos.x - this.wrenContainer.x) > 64) listenToSpeaker(this.wrenSprite, pos.x);
-    const cue = this.add.container(pos.x, pos.y).setDepth(42).setAlpha(0);
-    this.revisitMemoryCue = cue;
-
-    cue.add(addLocalGroundShadow(this, 118, 18, { y: 12, alpha: 0.15 }));
-
-    const glint = this.add.graphics();
-    glint.fillStyle(GHOST_BURST_COLOR, 0.1);
-    glint.fillEllipse(0, 0, 116, 36);
-    glint.lineStyle(2, GHOST_BURST_COLOR, 0.32);
-    glint.strokeEllipse(0, 0, 96, 28);
-    glint.lineStyle(2, 0xdde8dd, 0.36);
-    glint.lineBetween(-32, 2, -10, -12);
-    glint.lineBetween(-10, -12, 12, 12);
-    glint.lineBetween(12, 12, 34, -2);
-    glint.fillStyle(0xdde8dd, 0.4);
-    glint.fillCircle(-44, 0, 2.8);
-    glint.fillCircle(0, -3, 3.4);
-    glint.fillCircle(44, 1, 2.8);
-    cue.add(glint);
-
-    addContainerWake(this, cue, {
-      kind: "mist",
-      intervalMs: 640,
-      spreadX: 44,
-      spreadY: 16,
-      offsetY: -18,
-      alpha: 0.14,
-      size: 3.4,
-      depth: 41,
-      driftX: 22,
-      driftY: -24,
-      durationMs: 1200,
-    });
-
-    this.tweens.add({
-      targets: cue,
-      alpha: 0.82,
-      y: pos.y - 5,
-      duration: 320,
-      ease: "Sine.easeOut",
-      onComplete: () => addIdleBreath(this, cue, { dy: -2, durationMs: 2800 }),
-    });
+  private revisitMemoryCuePosition(index: number, total: number): { x: number; y: number } {
+    const [x, y] = wisps[memoryWisp(index, total)];
+    return { x: this.scale.width * x / 1672, y: this.scale.height * y / 941 };
   }
 
-  private revisitMemoryCuePosition(idx: number, total: number): { x: number; y: number } {
-    const spacing = total <= 4 ? 190 : 160;
-    const startX = this.scale.width / 2 - ((total - 1) * spacing) / 2;
-    return {
-      x: startX + idx * spacing,
-      y: idx % 2 === 0 ? 810 : 774,
-    };
-  }
-
-  private revisitMemoryWordPosition(idx: number, total: number): { x: number; y: number } {
-    const cue = this.revisitMemoryCuePosition(idx, total);
-    // Long middle answers such as "remembered" must clear Wren's hood.
-    let y = Math.abs(cue.x - this.wrenContainer.x) < 160
-      ? Math.min(cue.y - 110, this.wrenContainer.y - 280)
-      : cue.y - 110;
-    // The remembered shrine stays where Wren used it. Lift only the nearby
-    // memory word above its new candle instead of covering that consequence.
-    if (this.offeringCue?.scene && Math.abs(cue.x - this.offeringCue.x) < WOOD_OFFERING.width / 2 + 20) {
-      y = Math.min(y, this.offeringCue.y - 168);
-    }
-    return { x: cue.x, y };
-  }
-
-  private attachRevisitMemoryWordAnchor(target: TextWordTarget): void {
-    const cue = this.revisitMemoryCue;
-    if (!cue?.scene) return;
-    this.releaseRevisitMemoryWordAnchor();
-    this.revisitMemoryWordAnchor = attachWordBodyAnchor(
-      this,
-      cue,
-      () => ({ x: target.getAnchorX(), y: target.getAnchorY() }),
-      {
-        color: GHOST_BURST_COLOR,
-        alpha: 0.12,
-        depth: 44,
-        sourceOffsetY: -18,
-        targetOffsetY: 24,
-      },
-    );
-  }
-
-  private releaseRevisitMemoryWordAnchor(): void {
-    this.revisitMemoryWordAnchor?.destroy();
-    this.revisitMemoryWordAnchor = null;
-  }
-
-  private pulseRevisitMemoryCue(completion: boolean): void {
-    if (!this.revisitMemoryCue?.scene) return;
-    playActorAttention(this, this.revisitMemoryCue, {
-      scale: completion ? 1.04 : 1.018,
-      durationMs: completion ? 260 : 170,
-    });
-    playBodyImpact(this, this.revisitMemoryCue, {
-      kind: "mist",
-      color: GHOST_BURST_COLOR,
-      offsetY: -18,
-      depth: 48,
-      ringRadius: completion ? 42 : 26,
-      count: completion ? 8 : 5,
-      durationMs: completion ? 430 : 240,
-    });
-  }
-
-  private dismissRevisitMemoryCue(animate = true): void {
-    this.releaseRevisitMemoryWordAnchor();
-    const cue = this.revisitMemoryCue;
-    if (!cue?.scene) {
-      this.revisitMemoryCue = null;
-      return;
-    }
-    this.revisitMemoryCue = null;
-    this.tweens.killTweensOf(cue);
-    if (!animate) {
-      cue.destroy();
-      return;
-    }
-    this.tweens.add({
-      targets: cue,
-      alpha: 0,
-      y: cue.y + 14,
-      duration: 220,
-      ease: "Sine.easeIn",
-      onComplete: () => cue.destroy(),
-    });
+  private revisitMemoryWordPosition(index: number, total: number, word: string): { x: number; y: number } {
+    const cue = this.revisitMemoryCuePosition(index, total);
+    // The rightmost wisp is over the lantern. Inset its longest word enough
+    // to keep the whole phrase readable with large type and touch cropping.
+    return { x: Math.min(cue.x, this.scale.width - 186 - word.length * 13), y: Math.max(412, cue.y - 96) };
   }
 
   // ─── Act 1 — Into the Wood ────────────────────────────────────────────────
@@ -941,9 +834,8 @@ export class HauntedWoodScene extends Phaser.Scene {
       color: 0xd8e2cf,
     });
     this.setAmbientMistFieldAlpha(0.2, 520);
-    this.showPathCue(0);
+    this.clearing?.cross(0, 0);
     const pathReadyAt = this.time.now + 760;
-    this.time.delayedCall(760, () => this.stageWrenAtPathEntrance());
     this.readThen(() => this.time.delayedCall(
       Math.max(0, pathReadyAt - this.time.now), () => this.startPathExploration(),
     ));
@@ -971,7 +863,7 @@ export class HauntedWoodScene extends Phaser.Scene {
     let i = woodIndex(index, beats.length);
     const advance = (): void => {
       if (i >= beats.length) {
-        this.dismissPathCue();
+        this.clearing?.lost(0);
         this.resetWrenToWoodStage();
         this.time.delayedCall(860, () => this.startIngaNPC());
         return;
@@ -980,8 +872,9 @@ export class HauntedWoodScene extends Phaser.Scene {
       if (!beat) return;
       this.checkpoint("path", { index: i });
       this.band.setObjective(`Type “${beat.word}” with the punctuation.`);
-      this.showPathCue(i);
+      this.clearing?.place(i, 0, this.wrenContainer, true);
       this.setNarrator(beat.prompt);
+      if (this.clearing) listenToSpeaker(this.wrenSprite, 1805);
       const wordPos = this.pathWordPosition(i);
       const target = this.makeWord({
         scene: this,
@@ -989,349 +882,59 @@ export class HauntedWoodScene extends Phaser.Scene {
         x: wordPos.x,
         y: wordPos.y,
         fontSize: 40,
-        onClaim: () => {
-          const destination = this.pathWrenPosition(i);
-          playWrenFocus(this.wrenSprite, {
-            faceLeft: destination.x < this.wrenContainer.x,
-          });
-          this.walkWrenToPathBeat(i);
-          this.pulsePathCue(false);
-        },
+        onClaim: () => playWrenFocus(this.wrenSprite, { faceLeft: false }),
+        onProgress: (cursor, length) => this.clearing?.place(i, cursor / length, this.wrenContainer),
+        onSettled: () => this.checkpoint("path", { index: i, response: true }),
         onComplete: () => {
-          playWrenAction(this.wrenSprite);
-          this.releasePathCueWordAnchor();
-          this.pulsePathCue(true);
           if (i === 0) this.soundscape?.cue("wood-root");
           playChime();
           this.clearActiveTargets();
-          this.checkpoint("path", { index: i, response: true });
           this.setNarrator(beat.narrator);
+          if (this.clearing) listenToSpeaker(this.wrenSprite, 1805);
           this.band.setObjective("Path cleared. Press Enter or Space to continue.");
           i += 1;
           this.readThen(advance);
         },
       });
-      this.attachPathCueWordAnchor(i, target);
       this.registerActiveTarget(target);
     };
     if (response && beats[i]) {
-      this.showPathCue(i);
-      const position = this.pathWrenPosition(i);
-      this.wrenContainer.setPosition(position.x, position.y);
+      this.clearing?.place(i, 1, this.wrenContainer, true);
       this.setNarrator(beats[i]!.narrator);
+      if (this.clearing) listenToSpeaker(this.wrenSprite, 1805);
       this.band.setObjective("Path cleared. Press Enter or Space to continue.");
       this.readThen(() => { i += 1; advance(); });
     } else advance();
   }
 
-  private pathWordPosition(idx: number): { x: number; y: number } {
-    const cue = this.pathCue;
-    if (!cue?.scene) return { x: this.scale.width / 2, y: this.scale.height / 2 };
-    if (idx === 0) return { x: cue.x - 58, y: cue.y - 116 };
-    if (idx === 1) return { x: cue.x + 204, y: cue.y - 76 };
-    return { x: cue.x + 214, y: cue.y - 124 };
-  }
-
-  private pathWrenPosition(idx: number): { x: number; y: number } {
-    const cue = this.pathCue;
-    if (!cue?.scene) return { x: WREN_X, y: WOOD_PATH_STAGE_Y };
-    if (idx === 0) return { x: cue.x - 112, y: WOOD_PATH_STAGE_Y };
-    if (idx === 1) return { x: cue.x - 24, y: WOOD_PATH_STAGE_Y - 10 };
-    // Stop beside the post, leaving its lantern visible through the held reply.
-    return { x: cue.x - 112, y: WOOD_PATH_STAGE_Y - 2 };
-  }
-
-  private stageWrenAtPathEntrance(): void {
-    const cue = this.pathCue;
-    if (!cue?.scene) return;
-    this.moveWrenTo(cue.x - 262, WOOD_PATH_STAGE_Y + 4, {
-      durationMs: 820,
-      quiet: true,
-    });
-  }
-
-  private walkWrenToPathBeat(idx: number): void {
-    const destination = this.pathWrenPosition(idx);
-    this.moveWrenTo(destination.x, destination.y, {
-      durationMs: idx === 1 ? 620 : 560,
-      ringWidth: idx === 1 ? 170 : 220,
-    });
+  private pathWordPosition(index: number): { x: number; y: number } {
+    return woodPrompts[index];
   }
 
   private resetWrenToWoodStage(): void {
-    this.moveWrenTo(WREN_X, WREN_Y, {
-      durationMs: 620,
-      quiet: true,
-    });
-  }
-
-  private moveWrenTo(
-    x: number,
-    y: number,
-    opts: { durationMs?: number; ringWidth?: number; quiet?: boolean } = {},
-  ): void {
     if (!this.wrenContainer?.scene) return;
     this.tweens.killTweensOf(this.wrenContainer);
     this.tweens.add({
       targets: this.wrenContainer,
-      x,
-      y,
-      duration: opts.durationMs ?? 560,
+      x: WREN_X,
+      y: WREN_Y,
+      duration: reducedMotion(this) ? 0 : Math.min(820, Math.abs(WREN_X - this.wrenContainer.x) * 4),
       ease: "Sine.easeInOut",
       onComplete: () => {
         if (!this.wrenContainer?.scene) return;
         addIdleBreath(this, this.wrenContainer, { dy: -4, durationMs: 2300 });
       },
     });
-    if (opts.quiet) return;
-    playSceneEventPulse(this, {
-      kind: "mist",
-      color: 0xa7d8a2,
-      x,
-      y: y - 24,
-      depth: -0.2,
-      durationMs: 560,
-      ringWidth: opts.ringWidth ?? 210,
-      ringHeight: 56,
-      count: 7,
-      alpha: 0.09,
-      spreadX: 72,
-      spreadY: 22,
-    });
-  }
-
-  private showPathCue(idx: number): void {
-    if (this.pathCue?.scene && this.pathCueIndex === idx) return;
-    this.dismissPathCue(false);
-    const cue =
-      idx === 0
-        ? this.drawRootPathCue()
-        : idx === 1
-          ? this.drawCanopyPathCue()
-          : this.drawLanternPostCue();
-    this.pathCue = cue;
-    this.pathCueIndex = idx;
-    this.tweens.add({
-      targets: cue,
-      alpha: idx === 0 ? 0.96 : 0.82,
-      y: idx === 0 ? cue.y : cue.y - 7,
-      duration: 400,
-      ease: "Sine.easeOut",
-      onComplete: () => {
-        if (idx !== 0) addIdleBreath(this, cue, { dy: -3, durationMs: 3100 });
-      },
-    });
-  }
-
-  private drawRootPathCue(): Phaser.GameObjects.Container {
-    const c = this.add
-      .container(this.scale.width / 2 - 22, WOOD_ROOT_CUE_Y)
-      .setDepth(-1)
-      .setAlpha(0);
-    const roots = this.add.graphics().setAngle(-2);
-
-    roots.fillStyle(0x090c09, 0.2);
-    roots.fillEllipse(-86, 23, 92, 12);
-    roots.fillEllipse(12, 20, 118, 13);
-    roots.fillEllipse(108, 14, 74, 10);
-
-    roots.lineStyle(9, 0x11140e, 0.72);
-    roots.beginPath();
-    roots.moveTo(-150, 24);
-    roots.lineTo(-105, 12);
-    roots.lineTo(-62, 18);
-    roots.lineTo(-18, 7);
-    roots.lineTo(32, 19);
-    roots.lineTo(91, 7);
-    roots.lineTo(146, 15);
-    roots.strokePath();
-    roots.lineStyle(3, 0x33291d, 0.56);
-    roots.beginPath();
-    roots.moveTo(-148, 21);
-    roots.lineTo(-104, 9);
-    roots.lineTo(-62, 15);
-    roots.lineTo(-18, 4);
-    roots.lineTo(33, 16);
-    roots.lineTo(91, 4);
-    roots.lineTo(144, 12);
-    roots.strokePath();
-
-    roots.lineStyle(7, 0x10130d, 0.64);
-    roots.beginPath();
-    roots.moveTo(-70, 15);
-    roots.lineTo(-47, -3);
-    roots.lineTo(-18, -10);
-    roots.strokePath();
-    roots.beginPath();
-    roots.moveTo(31, 17);
-    roots.lineTo(55, -1);
-    roots.lineTo(87, -11);
-    roots.strokePath();
-    roots.lineStyle(2, 0x403522, 0.46);
-    roots.lineBetween(-67, 12, -44, -5);
-    roots.lineBetween(34, 14, 57, -3);
-
-    roots.fillStyle(0x303c28, 0.52);
-    roots.fillEllipse(-119, 17, 20, 6);
-    roots.fillEllipse(-55, 12, 14, 5);
-    roots.fillEllipse(72, 5, 18, 5);
-    roots.fillEllipse(126, 11, 16, 5);
-    roots.fillStyle(0x70805a, 0.18);
-    roots.fillEllipse(-115, 14, 9, 3);
-    roots.fillEllipse(76, 2, 8, 3);
-
-    c.add(roots);
-    return c;
-  }
-
-  private drawCanopyPathCue(): Phaser.GameObjects.Container {
-    const c = this.add.container(this.scale.width / 2 + 46, WOOD_CANOPY_CUE_Y).setDepth(-1).setAlpha(0);
-    const mist = this.add.graphics();
-    mist.fillStyle(0xd7ded8, 0.12);
-    mist.fillEllipse(0, 32, 190, 48);
-    mist.fillEllipse(-44, 8, 118, 30);
-    mist.fillEllipse(50, -4, 132, 32);
-    c.add(mist);
-    const leaves = this.add.graphics();
-    leaves.fillStyle(0x233020, 0.82);
-    leaves.fillEllipse(-80, -20, 92, 38);
-    leaves.fillEllipse(-18, -34, 110, 44);
-    leaves.fillEllipse(62, -24, 96, 40);
-    leaves.lineStyle(2, 0x5d7452, 0.22);
-    leaves.lineBetween(-98, -14, -54, -24);
-    leaves.lineBetween(-12, -28, 28, -42);
-    leaves.lineBetween(48, -18, 88, -34);
-    c.add(leaves);
-    this.tweens.add({
-      targets: mist,
-      scaleX: 1.08,
-      alpha: 0.2,
-      duration: 1500,
-      yoyo: true,
-      repeat: -1,
-      ease: "Sine.easeInOut",
-    });
-    return c;
-  }
-
-  private drawLanternPostCue(): Phaser.GameObjects.Container {
-    const c = this.add.container(this.scale.width / 2 + 142, WOOD_LANTERN_CUE_Y).setDepth(-1).setAlpha(0);
-    c.add(addLocalGroundShadow(this, 90, 18, { y: 18, alpha: 0.16 }));
-    const post = this.add.graphics();
-    post.lineStyle(4, 0x2f2a23, 0.9);
-    post.lineBetween(0, -104, 0, 24);
-    post.lineStyle(2, 0x504535, 0.76);
-    post.lineBetween(0, -86, 36, -98);
-    post.fillStyle(0x1a1711, 0.92);
-    post.fillRoundedRect(26, -100, 32, 46, 7);
-    post.fillStyle(0xd4a040, 0.52);
-    post.fillEllipse(42, -76, 24, 30);
-    post.fillStyle(0xf6e5a8, 0.82);
-    post.fillEllipse(42, -78, 10, 16);
-    c.add(post);
-    const glow = this.add.graphics().setPosition(42, -78);
-    glow.fillStyle(0xd4a040, 0.12);
-    glow.fillEllipse(0, 0, 82, 70);
-    c.addAt(glow, 0);
-    this.tweens.add({
-      targets: glow,
-      scaleX: 1.12,
-      scaleY: 1.18,
-      alpha: 0.72,
-      duration: 1200,
-      yoyo: true,
-      repeat: -1,
-      ease: "Sine.easeInOut",
-    });
-    return c;
-  }
-
-  private pulsePathCue(completion: boolean): void {
-    if (!this.pathCue?.scene) return;
-    if (this.pathCueIndex === 0) {
-      playActorAttention(this, this.wrenContainer, {
-        scale: completion ? 1.025 : 1.012,
-        durationMs: completion ? 220 : 150,
-      });
-      playBodyImpact(this, this.wrenContainer, {
-        kind: "mist",
-        color: 0xd7ded8,
-        offsetY: -22,
-        depth: 58,
-        ringRadius: completion ? 32 : 20,
-        count: completion ? 7 : 4,
-        durationMs: completion ? 400 : 220,
-      });
-      return;
-    }
-    playActorAttention(this, this.pathCue, {
-      scale: completion ? 1.035 : 1.018,
-      durationMs: completion ? 260 : 180,
-    });
-    playBodyImpact(this, this.pathCue, {
-      kind: "mist",
-      color: 0xd7ded8,
-      offsetY: -20,
-      depth: 12,
-      ringRadius: completion ? 44 : 28,
-      count: completion ? 9 : 5,
-      durationMs: completion ? 460 : 260,
-    });
-  }
-
-  private dismissPathCue(animate = true): void {
-    this.releasePathCueWordAnchor();
-    const cue = this.pathCue;
-    if (!cue?.scene) {
-      this.pathCue = null;
-      this.pathCueIndex = null;
-      return;
-    }
-    this.pathCue = null;
-    this.pathCueIndex = null;
-    this.tweens.killTweensOf(cue);
-    if (!animate) {
-      cue.destroy();
-      return;
-    }
-    this.tweens.add({
-      targets: cue,
-      alpha: 0,
-      y: cue.y - 20,
-      duration: 260,
-      ease: "Sine.easeIn",
-      onComplete: () => cue.destroy(),
-    });
-  }
-
-  private attachPathCueWordAnchor(idx: number, target: TextWordTarget): void {
-    const cue = this.pathCue;
-    if (!cue?.scene) return;
-    this.releasePathCueWordAnchor();
-    if (idx === 0) return;
-    const sourceOffsetY = idx === 1 ? -34 : idx === 2 ? -76 : -44;
-    this.pathCueWordAnchor = attachWordBodyAnchor(
-      this,
-      cue,
-      () => ({ x: target.getAnchorX(), y: target.getAnchorY() }),
-      {
-        color: PALETTE_HEX.moss,
-        alpha: 0.14,
-        depth: 7,
-        sourceOffsetY,
-        targetOffsetY: 24,
-      },
-    );
-  }
-
-  private releasePathCueWordAnchor(): void {
-    this.pathCueWordAnchor?.destroy();
-    this.pathCueWordAnchor = null;
   }
 
   private setAmbientMistFieldAlpha(alpha: number, durationMs: number): void {
     const fields = this.ambientMistFields.filter((field) => field.scene);
     if (fields.length === 0) return;
+    this.tweens.killTweensOf(fields);
+    if (durationMs === 0 || reducedMotion(this)) {
+      fields.forEach(field => field.setAlpha(alpha));
+      return;
+    }
     this.tweens.add({
       targets: fields,
       alpha,
@@ -1353,6 +956,8 @@ export class HauntedWoodScene extends Phaser.Scene {
       }
     });
 
+    this.clearing?.lost(phase >= 2 ? 1 : 0);
+    this.ingaLantern?.setAlpha(phase >= 2 ? .76 : .12);
     // Inga speaks
     this.setNarrator("i don't know my name.", "Lost ghost");
     const reply = (): void => {
@@ -1365,14 +970,17 @@ export class HauntedWoodScene extends Phaser.Scene {
         x: pos.x,
         y: pos.y,
         fontSize: 36,
+        onProgress: (cursor, length) => {
+          this.clearing?.lost(cursor / length);
+          this.ingaLantern?.setAlpha(.12 + .64 * cursor / length);
+        },
+        onSettled: () => this.checkpoint("inga", { index: 2 }),
         onComplete: () => {
           this.clearActiveTargets();
-          this.checkpoint("inga", { index: 2 });
           this.setNarrator(
             "the shrine knows. the shrine keeper might tell you.",
             "Lost ghost",
           );
-          this.pulseShrine();
           this.readThen(() => this.startAct2());
         },
       });
@@ -1389,7 +997,8 @@ export class HauntedWoodScene extends Phaser.Scene {
 
   private startAct2(): void {
     this.checkpoint("act2");
-    this.stageIngaAtTreeLine();
+    this.clearing?.rest();
+    this.stageIngaAtTreeLine(this.resumeCheckpoint?.step === "act2");
     this.startWoodMist();
     this.setNarrator("The crossroads. Shapes drift between the trees.");
     this.band.setObjective("Press Enter or Space to learn the ward marks.");
@@ -1397,34 +1006,25 @@ export class HauntedWoodScene extends Phaser.Scene {
   }
 
   /** Keep Inga present at the crossroads without leaving her as a combat prop. */
-  private stageIngaAtTreeLine(): void {
+  private stageIngaAtTreeLine(restored = false): void {
     const inga = this.ingaFigure;
     if (!inga?.scene) return;
 
     this.tweens.killTweensOf(inga);
-    playBodyImpact(this, inga, {
-      kind: "mist",
-      color: PALETTE_HEX.moss,
-      offsetY: -42,
-      depth: 5,
-      ringRadius: 26,
-      count: 6,
-      durationMs: 360,
-    });
-    this.tweens.add({
-      targets: inga,
-      x: INGA_TREE_LINE.x,
-      y: INGA_TREE_LINE.y,
-      alpha: INGA_TREE_LINE.alpha,
-      scaleX: INGA_TREE_LINE.scale,
-      scaleY: INGA_TREE_LINE.scale,
-      duration: 820,
-      ease: "Sine.easeInOut",
-      onComplete: () => {
-        if (!inga.scene) return;
-        addIdleBreath(this, inga, { dy: -2, durationMs: 3600 });
-      },
-    });
+    this.ingaLantern?.setAlpha(.55);
+    const rest = () => {
+      if (inga.scene) addIdleBreath(this, inga, { dy: -2, durationMs: 3600 });
+    };
+    if (restored || reducedMotion(this)) {
+      inga.setPosition(INGA_TREE_LINE.x, INGA_TREE_LINE.y).setScale(INGA_TREE_LINE.scale).setAlpha(INGA_TREE_LINE.alpha);
+      rest();
+    } else {
+      this.tweens.add({
+        targets: inga, x: INGA_TREE_LINE.x, y: INGA_TREE_LINE.y, alpha: INGA_TREE_LINE.alpha,
+        scaleX: INGA_TREE_LINE.scale, scaleY: INGA_TREE_LINE.scale,
+        duration: 820, ease: "Sine.easeInOut", onComplete: rest,
+      });
+    }
     addContainerWake(this, inga, {
       kind: "mist",
       intervalMs: 760,
@@ -1446,6 +1046,12 @@ export class HauntedWoodScene extends Phaser.Scene {
     if (!inga?.scene) return;
 
     this.tweens.killTweensOf(inga);
+    this.ingaLantern?.setAlpha(1);
+    if (reducedMotion(this) || this.resumeCheckpoint?.step === "offering-reward") {
+      inga.setPosition(INGA_FOREGROUND.x, INGA_FOREGROUND.y).setScale(1).setAlpha(1);
+      addIdleBreath(this, inga, { dy: -3, durationMs: 2600 });
+      return;
+    }
     this.tweens.add({
       targets: inga,
       x: INGA_FOREGROUND.x,
@@ -1517,10 +1123,13 @@ export class HauntedWoodScene extends Phaser.Scene {
     const word = woodWardWord("howl", direction);
     const article = teaching.name === "exclamation mark" ? "an" : "a";
     this.setNarrator(`A spirit comes from ${teaching.side}. Put ${article} ${teaching.name} (${teaching.mark}) at the dot. This spirit will wait.`);
-    this.band.setObjective(`Practice ${index + 1}/4 · Type “${word}”`);
+    this.wardPracticeExample = word;
+    const guide = `Practice ${index + 1}/4 · Type “${word}”`;
+    this.band.setObjective(guide);
+    const answer = this.ghostWordPositionFor(direction, 0);
     const position = this.spawnPositionFor(direction, 0);
     const body = this.add.container(position.startX, position.startY).setAlpha(0.6);
-    this.drawGhostInto(body, true);
+    const ward = this.drawGhostInto(body, word, direction);
     this.wardPracticeBody = body;
     // The first letter is fair as soon as Runa shows the example.
     // Only the spirit travels. Its word already waits at the landing point.
@@ -1529,14 +1138,20 @@ export class HauntedWoodScene extends Phaser.Scene {
       duration: reducedMotion(this) ? 0 : 900, ease: "Sine.easeOut",
     });
     const target = this.makeWord({
-      scene: this, word, x: position.restX,
-      y: Math.max(this.narration.bottom() + 48, position.restY - 92),
+      scene: this, word, x: answer.x,
+      y: Math.max(this.narration.bottom() + 48, answer.y),
       fontSize: 38, maskMarks: true, direction,
+      onProgress: cursor => {
+        ward(cursor);
+        this.band.setObjective(guide);
+      },
+      onSettled: () => {
+        if (this.wardPracticeActive && this.wardPracticeTarget === target) this.checkpoint("ward", { index, response: true });
+      },
       onComplete: () => {
         if (!this.wardPracticeActive || this.wardPracticeTarget !== target) return;
         this.clearWardPracticeVisual();
         playChime();
-        this.checkpoint("ward", { index, response: true });
         this.setNarrator(`The ${teaching.name} wards the spirit from ${teaching.side}. It fades back into the trees.`);
         this.band.setObjective(index === directions.length - 1
           ? "All four marks practiced. Press Enter or Space to meet the crossroads spirits."
@@ -1567,7 +1182,7 @@ export class HauntedWoodScene extends Phaser.Scene {
   private finishWardPractice(): void {
     this.clearWardPracticeVisual();
     this.wardPracticeActive = false;
-    this.compassGlyphs.forEach((glyph) => glyph.setAlpha(0.5));
+    this.compassGlyphs.forEach((glyph) => glyph.setAlpha(0.75));
     this.announceCombatLoadout(() => this.beginCrossroads1());
   }
 
@@ -1623,12 +1238,14 @@ export class HauntedWoodScene extends Phaser.Scene {
     // their own grievances. Fires once on the second crossroads — late
     // enough that the punctuation-direction mapping is in muscle memory.
     if (!this.quietLordIntruded) {
-      this.quietLordIntruded = true;
-      this.store.update((s) => {
-        const realm = s.realms["haunted-wood"];
-        if (realm) realm.quietLordIntruded = true;
-      });
+      const wave = this.ghosts;
       this.time.delayedCall(2000, () => {
+        if (wave !== this.ghosts || this.checkpointStep !== "crossroads2" || this.quietLordIntruded) return;
+        this.quietLordIntruded = true;
+        this.store.update((s) => {
+          const realm = s.realms["haunted-wood"];
+          if (realm) realm.quietLordIntruded = true;
+        });
         const anchor = this.quietLordIntrusionAnchor();
         playQuietLordIntrusion(this, {
           x: anchor.x,
@@ -1724,7 +1341,7 @@ export class HauntedWoodScene extends Phaser.Scene {
 
   private startFork1(): void {
     this.checkpoint("fork1");
-    this.drawShrine();
+    this.clearing?.rest();
     this.narration.say("wood_fork1_intro");
     this.band.setObjective("Choose an offering or the bone-flute.");
     this.showFork1Cues();
@@ -1742,6 +1359,11 @@ export class HauntedWoodScene extends Phaser.Scene {
       fontSize: 30,
       frame: "banner",
       choice: true,
+      onProgress: (cursor, length) => {
+        const f = cursor / length;
+        this.keepsakes?.bowl(this.offeringCue, f * .44);
+        if (f) this.clearing?.remember(f * .28); else this.clearing?.rest();
+      },
       onSettled: () => this.settleForkChoice(offeringTarget, "offering"),
       onComplete: () => { if (this.pendingChoice === offeringTarget) this.startFork1Offering(); },
     }, -42);
@@ -1756,6 +1378,11 @@ export class HauntedWoodScene extends Phaser.Scene {
       fontSize: 30,
       frame: "banner",
       choice: true,
+      onProgress: (cursor, length) => {
+        const f = cursor / length;
+        this.keepsakes?.hollow(this.boneFluteCue, f * .4);
+        if (f) this.clearing?.restless(f * .32); else this.clearing?.rest();
+      },
       onSettled: () => this.settleForkChoice(fluteTarget, "bone-flute"),
       onComplete: () => { if (this.pendingChoice === fluteTarget) this.startFork1BoneFlute(); },
     }, -62);
@@ -1770,6 +1397,8 @@ export class HauntedWoodScene extends Phaser.Scene {
     this.fadeOutForkCue(this.boneFluteCue);
     this.boneFluteCue = null;
     if (!this.pendingChoice) this.checkpoint("offering", { index, response, begun });
+    this.keepsakes?.bowl(this.offeringCue, .44);
+    this.clearing?.remember(.28);
     this.setNarrator("The bowl waits for a word of remembrance.");
     this.band.setObjective("Honor the lost at the shrine. Press Enter or Space to begin.");
     const begin = (): void => {
@@ -1777,6 +1406,11 @@ export class HauntedWoodScene extends Phaser.Scene {
         [
           {
             word: "i remember you.",
+            onProgress: f => {
+              this.keepsakes?.bowl(this.offeringCue, .44 + .56 * f);
+              this.clearing?.remember(.28 + .27 * f);
+              this.ingaLantern?.setAlpha(.55 + .45 * f);
+            },
             onLiveComplete: () => this.soundscape?.cue("wood-lantern"),
             narrator: "The shrine glows. Something settles.",
           },
@@ -1793,12 +1427,19 @@ export class HauntedWoodScene extends Phaser.Scene {
 
   private startIngaNameReveal(): void {
     this.checkpoint("inga-name");
-    this.setNarrator("Her name. Type it back to her.");
+    this.setNarrator("Inga. Type her name back to her.");
+    this.clearing?.remember(.55);
+    this.ingaLantern?.setAlpha(.28);
     this.band.setObjective("Type inga to return the lost ghost's name to her.");
     const pos = this.ownerPassageWordPosition(this.ingaFigure, -62);
     const target = this.makeIngaWord({
       scene: this,
       word: "inga",
+      onProgress: (cursor, length) => {
+        this.clearing?.remember(.55 + .45 * cursor / length);
+        this.ingaLantern?.setAlpha(.28 + .72 * cursor / length);
+      },
+      onSettled: () => this.checkpoint("inga-name-answer"),
       x: pos.x,
       y: pos.y,
       fontSize: 44,
@@ -1819,17 +1460,30 @@ export class HauntedWoodScene extends Phaser.Scene {
     this.fadeOutForkCue(this.offeringCue);
     this.offeringCue = null;
     if (!this.pendingChoice) this.checkpoint("flute", { index, response, begun });
+    this.keepsakes?.hollow(this.boneFluteCue, .4);
+    this.clearing?.restless(.32);
     this.setNarrator("The bone-flute is cold inside the stone hollow.");
     this.band.setObjective("Take the bone-flute. Press Enter or Space to begin.");
     const begin = (): void => {
       this.runPassageChain(
         [
-          { word: "reach in", narrator: "Your fingers close around it." },
+          {
+            word: "reach in",
+            narrator: "Your fingers close around it.",
+            onProgress: (f, restored) => {
+              this.keepsakes?.reach(this.boneFluteCue, this.boneFluteProp, f, 0, restored);
+              this.clearing?.restless(.32 + .28 * f);
+            },
+          },
           {
             word: "take it",
+            onProgress: (f, restored) => {
+              this.keepsakes?.reach(this.boneFluteCue, this.boneFluteProp, 1, f, restored);
+              this.clearing?.restless(.60 + .40 * f);
+            },
             onLiveComplete: () => this.soundscape?.cue("wood-stone"),
             narrator: "The flute is cold. It makes no sound. The ghosts grow restless.",
-            beforeResponse: (onSettled) => this.settleBoneFluteInHand(onSettled),
+            beforeResponse: (done, restored) => this.settleBoneFluteInHand(done, restored),
           },
         ],
         () => {
@@ -1846,25 +1500,23 @@ export class HauntedWoodScene extends Phaser.Scene {
 
   private finishOffering(): void {
     this.checkpoint("offering-reward");
-    // Shrine glows — award ally + relic
-    this.pulseShrine();
+    this.keepsakes?.bowl(this.offeringCue, 1);
+    this.clearing?.remember(.55);
     this.store.update((s) => {
       if (!s.satchel.includes("shrine-token")) {
         s.satchel.push("shrine-token");
       }
     });
     playChime();
-    if (!reducedFlashes(this)) this.cameras.main.flash(400, 200, 220, 180, false);
     this.setNarrator("The lost ghost stirs. The shrine keeper whispers a name: Inga.");
     this.band.setObjective("Shrine Token collected. Press Enter or Space to listen to the remembered name.");
     this.returnIngaToForeground();
-    this.fadeOutForkCue(this.offeringCue);
-    this.offeringCue = null;
     this.readThen(() => this.startIngaNameReveal());
   }
 
   private finishFlute(): void {
     this.checkpoint("flute-reward");
+    this.clearing?.restless(1);
     this.store.update((s) => {
       if (!s.satchel.includes("bone-flute")) {
         s.satchel.push("bone-flute");
@@ -1883,6 +1535,7 @@ export class HauntedWoodScene extends Phaser.Scene {
 
   private finishBargain(): void {
     this.checkpoint("bargain-reward");
+    this.king?.pledge(2, 1);
     // Award bargain ally + relic
     this.store.update((s) => {
       if (!s.satchel.includes("ghost-kings-promise")) {
@@ -1898,6 +1551,8 @@ export class HauntedWoodScene extends Phaser.Scene {
 
   private finishIngaName(): void {
     this.checkpoint("inga-name-answer");
+    this.clearing?.remember(1);
+    this.ingaLantern?.setAlpha(1);
     this.store.update((s) => {
       if (!s.almanacLore.includes("ingas-name")) {
         s.almanacLore.push("ingas-name");
@@ -1911,6 +1566,21 @@ export class HauntedWoodScene extends Phaser.Scene {
 
   private startAct3(): void {
     this.checkpoint("act3");
+    this.clearing?.rest();
+    this.fadeOutForkCue(this.offeringCue);
+    this.offeringCue = null;
+    if (this.keepsakes && this.fork1Choice === "bone-flute") this.resetWrenToWoodStage();
+    const inga = this.ingaFigure;
+    if (this.fork1Choice === "offering" && inga?.scene) {
+      this.tweens.killTweensOf(inga);
+      this.tweens.add({
+        targets: inga, ...(reducedMotion(this) ? {} : { x: 792, y: 604, scale: .54 }),
+        alpha: 0, duration: reducedMotion(this) ? 0 : 1050, ease: "Sine.easeIn",
+        onComplete: () => inga.destroy(),
+      });
+      this.ingaFigure = null;
+      this.ingaLantern = undefined;
+    }
     this.narration.say("wood_ghost_king_rise");
     this.band.setObjective("Approach the root-throne. Press Enter or Space when ready.");
     this.readThen(() => {
@@ -1943,6 +1613,7 @@ export class HauntedWoodScene extends Phaser.Scene {
       fontSize: 28,
       frame: "banner",
       choice: true,
+      onProgress: (cursor, length) => this.king?.choice(cursor / length, true),
       onSettled: () => this.settleForkChoice(bargainTarget, "bargain"),
       onComplete: () => {
         if (this.pendingChoice !== bargainTarget) return;
@@ -1961,6 +1632,11 @@ export class HauntedWoodScene extends Phaser.Scene {
       fontSize: 28,
       frame: "banner",
       choice: true,
+      onProgress: (cursor, length) => {
+        const f = cursor / length;
+        this.keepsakes?.bowl(this.groveLightCue, f, true);
+        this.king?.choice(f, false);
+      },
       onSettled: () => this.settleForkChoice(forceTarget, "force"),
       onComplete: () => {
         if (this.pendingChoice !== forceTarget) return;
@@ -1980,6 +1656,7 @@ export class HauntedWoodScene extends Phaser.Scene {
     this.fadeOutForkCue(this.groveLightCue);
     this.groveLightCue = null;
     if (!this.pendingChoice) this.checkpoint("bargain", { index, response, begun });
+    this.king?.choice(1, true);
     this.setNarrator("The Ghost-King pauses. He turns to face you fully.");
     this.band.setObjective("Speak to the Ghost-King. Press Enter or Space to begin the bargain.");
     this.attendGhostKing();
@@ -1988,15 +1665,21 @@ export class HauntedWoodScene extends Phaser.Scene {
         [
           {
             word: "you are the keeper of what is lost.",
+            onProgress: f => this.king?.pledge(0, f),
             onLiveComplete: () => this.soundscape?.cue("wood-root"),
             narrator: "His roots uncurl. He listens.",
           },
           {
             word: "you are not gone.",
+            onProgress: f => {
+              this.king?.pledge(1, f);
+              if (this.ambientMistFields) this.setAmbientMistFieldAlpha(.78 - .61 * f, 105);
+            },
             narrator: "A long silence. The mist settles.",
           },
           {
             word: "you are remembered.",
+            onProgress: f => this.king?.pledge(2, f),
             onLiveComplete: () => this.attendGhostKing(true),
             narrator: "The Ghost-King bows. For a moment, even the leaves are still.",
           },
@@ -2027,6 +1710,7 @@ export class HauntedWoodScene extends Phaser.Scene {
       this.store.update(s => { if (!s.satchel.includes("ash-vial")) s.satchel.push("ash-vial"); });
     }
     this.attendGhostKing();
+    this.king?.choice(1, false);
     this.igniteGroveLightCue();
     this.showGatheredAshVial();
     this.setNarrator("The grove flares. You gather a vial of ash as the Ghost-King turns toward the fire.");
@@ -2039,6 +1723,8 @@ export class HauntedWoodScene extends Phaser.Scene {
 
   private startBossFight(): void {
     this.checkpoint("boss-intro");
+    this.king?.challenge(this.fork2Choice === "bargain");
+    if (this.ambientMistFields) this.setAmbientMistFieldAlpha(.78, 680);
     this.setNarrator(this.fork2Choice === "force"
       ? "You bring fire to my grove. Then face what it wakes."
       : "Then prove it.", "Ghost-King");
@@ -2103,7 +1789,7 @@ export class HauntedWoodScene extends Phaser.Scene {
     this.checkpoint("capstone", { index, begun });
     this.band.setObjective("Read the final warning. Press Enter or Space to begin his words.");
     this.playGhostKingStagePulse(true);
-    const dimOverlay = this.add.graphics().setDepth(40).fillStyle(0x000000, 0.4);
+    const dimOverlay = this.add.graphics().setDepth(-.2).fillStyle(0x070b0d, 0.24);
     dimOverlay.fillRect(0, 0, this.scale.width, this.scale.height);
     dimOverlay.setAlpha(0);
     this.tweens.add({ targets: dimOverlay, alpha: 1, duration: 700 });
@@ -2111,19 +1797,7 @@ export class HauntedWoodScene extends Phaser.Scene {
     this.narration.say("wood_ghost_king_phase2");
     this.attendGhostKing();
     const begin = (): void => {
-      const passage = [
-        "stop!",
-        "who",
-        "walks",
-        "here:",
-        "friend,",
-        "or",
-        "foe?",
-        "listen;",
-        "we",
-        "remember.",
-      ];
-      this.runWordByWordPassage(passage, () => {
+      this.runWordByWordPassage(WOOD_KING_NAME, () => {
         this.tweens.add({
           targets: dimOverlay,
           alpha: 0,
@@ -2138,7 +1812,8 @@ export class HauntedWoodScene extends Phaser.Scene {
 
   private finishCapstone(): void {
     this.checkpoint("capstone-answer");
-    this.setNarrator("His voice fades. The mist closes around the throne.");
+    this.king?.seal(0, this.fork2Choice === "bargain");
+    this.setNarrator(`“${WOOD_KING_NAME.join(" ")}” All six marks shine on his robe. Those words were his name.`);
     this.band.setObjective("His last words are heard. Press Enter or Space to continue.");
     // Almanac lore page 4 — the Ghost-King's true name, stamped after
     // his every-punctuation capstone resolves.
@@ -2154,6 +1829,7 @@ export class HauntedWoodScene extends Phaser.Scene {
 
   private startFinalPassage(): void {
     this.checkpoint("final-intro");
+    this.king?.seal(0, this.fork2Choice === "bargain");
     this.narration.say("wood_truename_intro");
     this.band.setObjective("Read the wood's final passage. Press Enter or Space to begin.");
     this.attendGhostKing();
@@ -2175,6 +1851,27 @@ export class HauntedWoodScene extends Phaser.Scene {
   /** Present words in sequence: one TextWordTarget at a time. */
   private runWordByWordPassage(words: string[], onDone: () => void, step: WoodStep, index = 0): void {
     let idx = woodIndex(index, words.length);
+    const offset = step === "final2" ? WOOD_SEAL_OPENING.length : 0;
+    const total = step === "final1" || step === "final2"
+      ? WOOD_SEAL_OPENING.length + WOOD_SEAL_ANSWER.length : words.length;
+    const showProgress = (f: number) => {
+      const bargain = this.fork2Choice === "bargain";
+      if (step === "capstone") this.king?.speak(words, idx, f, bargain);
+      else this.king?.seal((offset + idx + f) / total, bargain);
+    };
+    // A player should be able to read what the spirits said. Build the
+    // sentence from accepted words only, including across the quiet pause.
+    const echo = (count: number) => {
+      const heard = step === "final2" ? [...WOOD_SEAL_OPENING, ...words.slice(0, count)] : words.slice(0, count);
+      if (!heard.length) return;
+      const line = heard.join(" ");
+      this.setNarrator(line, step === "capstone" ? "Ghost-King" : null);
+      // Keep the keyboard between words, including the middle pause.
+      // The last letter is the first moment the whole passage can be read.
+      if (heard.length === total) this.band.interlude = line;
+    };
+    showProgress(0);
+    echo(idx);
     const advance = (): void => {
       this.checkpoint(step, { index: idx, begun: true });
       if (idx >= words.length) {
@@ -2183,10 +1880,6 @@ export class HauntedWoodScene extends Phaser.Scene {
       }
       const word = words[idx];
       if (word === undefined) return;
-      // The two halves of the seal share one counter, even after a reload.
-      const offset = step === "final2" ? WOOD_SEAL_OPENING.length : 0;
-      const total = step === "final1" || step === "final2"
-        ? WOOD_SEAL_OPENING.length + WOOD_SEAL_ANSWER.length : words.length;
       this.band.setObjective(`Word ${offset + idx + 1} of ${total}. Include punctuation. No spaces between words.`);
       const wordPos = this.ownerPassageWordPosition(this.ghostKingBody, -30, {
         side: "left",
@@ -2197,20 +1890,16 @@ export class HauntedWoodScene extends Phaser.Scene {
         x: wordPos.x,
         y: wordPos.y,
         fontSize: 48,
-        onClaim: () => playWrenFocus(this.wrenSprite),
+        onClaim: () => playWrenFocus(this.wrenSprite, { faceLeft: false }),
+        onProgress: (cursor, length) => showProgress(cursor / length),
+        onSettled: () => {
+          this.checkpoint(step, { index: idx + 1, begun: true });
+          echo(idx + 1);
+        },
         onComplete: () => {
           playChime();
-          playBodyImpact(this, this.wrenContainer, {
-            kind: "mist",
-            color: PALETTE_HEX.moss,
-            offsetY: -108,
-            ringRadius: 30,
-            count: 7,
-            depth: 58,
-          });
           idx += 1;
           if (step === "final2" && idx === words.length) this.soundscape?.cue("wood-seal");
-          this.checkpoint(step, { index: idx, begun: true });
           this.clearActiveTargets();
           this.time.delayedCall(160, advance);
         },
@@ -2231,11 +1920,11 @@ export class HauntedWoodScene extends Phaser.Scene {
     const fragmentY = ghostKing?.scene
       ? Phaser.Math.Clamp(ghostKing.y - 92, 260, this.scale.height - 360)
       : this.scale.height / 2 - 40;
-    // Ghost-King dissolves
-    if (!reducedFlashes(this)) this.cameras.main.flash(500, 220, 230, 210, false);
+    this.king?.seal(1, this.fork2Choice === "bargain");
     this.fadeGhostKingBody();
-    this.narration.say("wood_ghost_king_defeated");
-    this.band.interlude = this.narration.currentText();
+    const name = [...WOOD_SEAL_OPENING, ...WOOD_SEAL_ANSWER].join(" ");
+    if (this.narration.currentText() !== name) this.setNarrator(name);
+    this.band.interlude = name;
     // Almanac lore page 5 — the Wood's true name, stamped when the realm's
     // true-name passage resolves.
     this.store.update((s) => {
@@ -2247,6 +1936,8 @@ export class HauntedWoodScene extends Phaser.Scene {
     // Quiet Lord fragment ~~Again~~ — fifth realm, full word, no period.
     // The period waits for the finale per §5.5.10. Once per playthrough.
     this.time.delayedCall(1200, () => {
+      this.narration.say("wood_ghost_king_defeated");
+      this.band.interlude = this.narration.currentText();
       const alreadyRevealedWood =
         this.store.get().realms["haunted-wood"]?.quietLordFragmentRevealed ?? false;
       if (!alreadyRevealedWood) {
@@ -2287,6 +1978,7 @@ export class HauntedWoodScene extends Phaser.Scene {
     );
     this.band.setObjective("A wisp-cat watches. Press Enter or Space to meet her.");
     this.showWispCatCompanion();
+    if (this.cat) listenToSpeaker(this.wrenSprite, throneCat.x);
     this.readThen(() => {
       this.band.setObjective("Choose whether to call the wisp-cat or leave her in the clearing.");
       const callPos = this.ownerPassageWordPosition(this.wispCatCompanion, -58, {
@@ -2303,6 +1995,7 @@ export class HauntedWoodScene extends Phaser.Scene {
         fontSize: 30,
         frame: "banner",
         choice: true,
+        onProgress: (cursor, length) => this.cat?.approach(true, cursor / length),
         onSettled: () => this.settleCatChoice(callTarget, true),
         onComplete: () => { if (this.pendingChoice === callTarget) this.finishCatChoice(); },
       });
@@ -2314,6 +2007,7 @@ export class HauntedWoodScene extends Phaser.Scene {
         fontSize: 30,
         frame: "banner",
         choice: true,
+        onProgress: (cursor, length) => this.cat?.approach(false, cursor / length),
         onSettled: () => this.settleCatChoice(leaveTarget, false),
         onComplete: () => { if (this.pendingChoice === leaveTarget) this.finishCatChoice(); },
       });
@@ -2334,9 +2028,10 @@ export class HauntedWoodScene extends Phaser.Scene {
 
   private finishCatChoice(restored = false): void {
     if (!this.pendingChoice) this.checkpoint("cat-answer");
+    this.showWispCatCompanion();
+    this.cat?.settle(this.companionChoice === "call");
     if (this.companionChoice === "call") {
       const choice = this.pendingChoice;
-      this.showWispCatCompanion();
       if (!restored) {
         playChime();
         this.setNarrator("At your call, the wisp-cat comes closer.");
@@ -2345,14 +2040,15 @@ export class HauntedWoodScene extends Phaser.Scene {
       this.settleWispCatByWren(() => {
         if (choice !== this.pendingChoice) return;
         this.setNarrator("She stands beside you, glowing softly at your feet.");
+        if (this.cat) listenToSpeaker(this.wrenSprite, this.wispCatCompanion!.x);
         this.band.setObjective("Wisp-Cat joined you. Press Enter or Space to continue.");
         if (!restored) this.pulseWispCatCompanion();
         this.readThen(() => this.startEnding());
       }, restored);
     } else {
       this.setNarrator("She watches you go. Her light stays in the clearing.");
+      if (this.cat) listenToSpeaker(this.wrenSprite, throneCat.x);
       this.band.setObjective("The wisp-cat stays in the clearing. Press Enter or Space to continue.");
-      if (!restored) this.dismissWispCatCompanion(1450, 740);
       this.readThen(() => this.startEnding());
     }
   }
@@ -2374,7 +2070,7 @@ export class HauntedWoodScene extends Phaser.Scene {
       targets: cat,
       ...beside,
       alpha: 1,
-      duration: 640,
+      duration: 320,
       ease: "Sine.easeInOut",
       onComplete: onSettled,
     });
@@ -2384,17 +2080,16 @@ export class HauntedWoodScene extends Phaser.Scene {
     if (this.wispCatCompanion?.scene) return;
     this.wispCatCompanion = stageCompanionCameo(this, {
       textureKey: "wood-companion-wisp-cat",
-      startX: 1460,
-      startY: 770,
-      x: 1300,
-      y: 770,
+      ...throneCat,
+      entranceMs: reducedMotion(this) ? 0 : 520,
+      arrivalImpact: false,
       height: 104,
       depth: 43,
       shadowWidth: 82,
       shadowHeight: 16,
-      shadowOffsetY: 9,
+      shadowOffsetY: 3,
       shadowAlpha: 0.2,
-      breathDy: -4,
+      breathDy: -2,
       breathMs: 1800,
       wake: {
         kind: "mist",
@@ -2403,9 +2098,10 @@ export class HauntedWoodScene extends Phaser.Scene {
         spreadX: 20,
         spreadY: 10,
         depth: 42,
-        alpha: 0.22,
+        alpha: 0.16,
       },
     });
+    this.cat = new WoodCat(this, this.wispCatCompanion, this.wrenContainer);
   }
 
   private pulseWispCatCompanion(): void {
@@ -2413,12 +2109,6 @@ export class HauntedWoodScene extends Phaser.Scene {
       scale: 1.04,
       durationMs: 220,
     });
-  }
-
-  private dismissWispCatCompanion(x: number, y: number): void {
-    this.clearWispCatWordAnchors();
-    dismissCompanionCameo(this, this.wispCatCompanion, { x, y, durationMs: 720 });
-    this.wispCatCompanion = null;
   }
 
   // ─── Ending ───────────────────────────────────────────────────────────────
@@ -2522,7 +2212,7 @@ export class HauntedWoodScene extends Phaser.Scene {
     const answer = this.ghostWordPositionFor(direction, slot);
     const container = this.add.container(pos.startX, pos.startY);
     const isPunctWord = hasPunctuation(word);
-    this.drawGhostInto(container, isPunctWord);
+    const ward = this.drawGhostInto(container, word, direction);
     addContainerWake(this, container, {
       kind: "mist",
       intervalMs: 300,
@@ -2584,6 +2274,8 @@ export class HauntedWoodScene extends Phaser.Scene {
       // Mask the ward mark — the player supplies the punctuation bound to this
       // ghost's approach direction (read off the compass), not read off the word.
       maskMarks: true, direction,
+      onProgress: ward,
+      onSettled: () => this.checkGhostWaveComplete(),
       onTargetAttached: (t) => {
         this.activeTargets.push(t);
         if (this.mistBlinding) t.setHidden(true, 0);
@@ -2597,6 +2289,7 @@ export class HauntedWoodScene extends Phaser.Scene {
         this.checkGhostWaveComplete();
       },
       onReachWren: (self) => {
+        ward?.(0);
         playBodyContactCue(this, self.container, this.wrenContainer, {
           kind: "mist",
           color: GHOST_BURST_COLOR,
@@ -2637,7 +2330,9 @@ export class HauntedWoodScene extends Phaser.Scene {
         };
       }
       case "south": {
-        const restX = 800 + slot * 180;
+        // Both arrivals must clear the planted feet, the ! and their own
+        // fixed answer before they start closing the distance.
+        const restX = 850 + slot * 186;
         return {
           startX: restX,
           startY: screenH + 120,
@@ -2667,7 +2362,7 @@ export class HauntedWoodScene extends Phaser.Scene {
   private ghostWordPositionFor(direction: WoodDirection, slot: number): { x: number; y: number } {
     switch (direction) {
       case "north": return { x: 760 + slot * 360, y: WOOD_NORTH_GHOST_REST_Y - 92 };
-      case "south": return { x: 750 + slot * 375, y: WREN_Y - 12 };
+      case "south": return { x: 730 + slot * 395, y: WREN_Y - 12 };
       case "east": return { x: 1580, y: 430 - slot * 70 };
       case "west": return { x: 240, y: WOOD_SIDE_GHOST_REST_Y - 92 + slot * 70 };
     }
@@ -2684,12 +2379,11 @@ export class HauntedWoodScene extends Phaser.Scene {
   private ensureCompassDrawn(): void {
     if (this.compassGlyphs.length > 0) return;
     const RADIUS_X = 150;
-    const RADIUS_Y = 104;
-    const compassCenterY = WREN_Y - 84;
+    const compassCenterY = WREN_Y - 140;
     const positions: Array<{ dir: WoodDirection; x: number; y: number }> = [
-      { dir: "north", x: WREN_X, y: compassCenterY - RADIUS_Y },
+      { dir: "north", x: WREN_X, y: WREN_Y - 270 },
       // Keep the south mark in the painted scene instead of under the console.
-      { dir: "south", x: WREN_X, y: compassCenterY + RADIUS_Y },
+      { dir: "south", x: WREN_X, y: WREN_Y + 9 },
       { dir: "east", x: WREN_X + RADIUS_X, y: compassCenterY },
       { dir: "west", x: WREN_X - RADIUS_X, y: compassCenterY },
     ];
@@ -2698,11 +2392,12 @@ export class HauntedWoodScene extends Phaser.Scene {
         .text(p.x, p.y, WOOD_DIRECTION_PUNCTUATION[p.dir], {
           fontFamily: SERIF,
           fontSize: "44px",
+          stroke: "#17141b", strokeThickness: 4,
           color: PALETTE.cream,
           fontStyle: "italic",
         })
         .setOrigin(0.5)
-        .setAlpha(0.50)
+        .setAlpha(0.75)
         .setDepth(2);
       this.compassGlyphs.push(glyph);
     }
@@ -2710,54 +2405,33 @@ export class HauntedWoodScene extends Phaser.Scene {
 
   private drawGhostInto(
     c: Phaser.GameObjects.Container,
-    punctuated: boolean,
-  ): void {
-    // Painted wraith sprite replaces the old translucent-ellipse graphics. The
-    // enemy applies restAlpha (0.6) to the whole container, keeping the ghostly
-    // translucence while the local mist halo keeps the threat physically present.
-    c.add(addLocalGroundShadow(this, 148, 24, { y: 28, alpha: 0.2 }));
-    c.add(this.makeWoodGhostMistHalo(punctuated));
+    word: string,
+    direction: WoodDirection,
+  ): (cursor: number) => void {
+    c.add(addLocalGroundShadow(this, 105, 19, { y: 41, alpha: 0.15 }));
+    c.add(addSoftLocalLight(this, 138, 167, 0xbedcdb, .21));
     const sprite = this.add.image(0, 0, "wood-ghost");
     sprite.setScale(WOOD_GHOST_SPRITE_HEIGHT / sprite.height);
     c.add(sprite);
-  }
-
-  private makeWoodGhostMistHalo(punctuated: boolean): Phaser.GameObjects.Graphics {
-    const g = this.add.graphics();
-    const accent = punctuated ? 0xf1fff1 : GHOST_BURST_COLOR;
-    g.fillStyle(0xceddce, 0.13);
-    g.fillEllipse(0, 8, 162, 92);
-    g.fillStyle(0xe8f2e8, punctuated ? 0.13 : 0.1);
-    g.fillEllipse(0, -8, 112, 142);
-    g.lineStyle(punctuated ? 3 : 2, accent, punctuated ? 0.3 : 0.22);
-    g.strokeEllipse(0, 4, 144, 82);
-    g.lineStyle(1, 0xffffff, punctuated ? 0.18 : 0.12);
-    g.strokeEllipse(0, -20, 82, 118);
-    g.fillStyle(accent, punctuated ? 0.32 : 0.22);
-    g.fillCircle(-54, -28, 4.5);
-    g.fillCircle(56, -18, 3.8);
-    g.fillCircle(-34, 42, 3.2);
-    g.fillCircle(46, 36, 3.2);
-    return g;
+    return paintWoodWard(this, c, sprite, word, direction);
   }
 
   private checkGhostWaveComplete(): void {
-    // The length guard is load-bearing: [].every() is true, so without it a
-    // call between waves (when ghosts is empty) would re-fire the last
-    // continuation. Only advance when a real wave is present and fully down.
-    if (this.ghosts.length === 0 || !this.ghosts.every((g) => g.isDefeated())) {
-      return;
-    }
-
-    const onCleared = this.onWaveCleared;
-    this.ghosts = [];
-    this.onWaveCleared = null;
+    // A solved word is safe even during its fade. An arriving or returning
+    // spirit has no target yet and must still be answered.
+    if (!this.ghosts.length || this.ghosts.some(g => !g.isDefeated() && !g.target?.isComplete())) return;
     const next: Partial<Record<WoodStep, WoodStep>> = {
       crossroads1: "crossroads1-cleared", crossroads2: "crossroads3-intro", crossroads3: "fork1",
       "boss-a": "boss-a-cleared", "boss-b": "boss-b-cleared",
     };
     const boundary = next[this.checkpointStep];
     if (boundary) this.checkpoint(boundary);
+    // Preserve all the original exits and sounds before the reading gate.
+    if (!this.ghosts.every(g => g.isDefeated())) return;
+    const onCleared = this.onWaveCleared;
+    this.ghosts = [];
+    this.onWaveCleared = null;
+    this.mistBlinding = false;
     if (onCleared) {
       this.band.interlude = "The last spirit fades into the trees.";
       this.time.delayedCall(1000, onCleared);
@@ -2767,7 +2441,10 @@ export class HauntedWoodScene extends Phaser.Scene {
   // ─── Mist roll mechanic ───────────────────────────────────────────────────
 
   private triggerMistRoll(): void {
-    if (this.wardPracticeActive) return;
+    const wave = this.ghosts;
+    const live = () => !this.wardPracticeActive && this.ghosts === wave &&
+      wave.some(ghost => !ghost.isDefeated() && !ghost.target?.isComplete());
+    if (!live()) return;
     // Tier 4 — mist-clear (Wind-Phrase): the mist still rolls (ambiance) but
     // never blinds. warm-light (Firefly / Beacon / Pelt): the blind is shorter,
     // capped. Both bounded so the realm's signature mist still reads as a hazard.
@@ -2787,13 +2464,14 @@ export class HauntedWoodScene extends Phaser.Scene {
       duration: 600,
       ease: "Sine.easeIn",
       onComplete: () => {
+        if (!live()) { mist.destroy(); return; }
         // Mist peak: obscure ghost words for the hold duration. Player must
         // clear words before the roll, or hold their nerve and type blind —
         // unless the wind-phrase lifts the mist (words stay readable).
         if (mistClears) this.playWindPhraseClearCue();
         else this.setActiveGhostWordsHidden(true);
         this.time.delayedCall(blindMs, () => {
-          if (!mistClears) this.setActiveGhostWordsHidden(false);
+          if (!mistClears && wave === this.ghosts) this.setActiveGhostWordsHidden(false);
           this.tweens.add({
             targets: mist,
             alpha: 0,
@@ -2848,7 +2526,8 @@ export class HauntedWoodScene extends Phaser.Scene {
       word: string;
       narrator: string;
       onLiveComplete?: () => void;
-      beforeResponse?: (onSettled: () => void) => void;
+      onProgress?: (fraction: number, restored?: boolean) => void;
+      beforeResponse?: (onSettled: () => void, restored?: boolean) => void;
     }>,
     onDone: () => void,
     owner?: {
@@ -2865,7 +2544,6 @@ export class HauntedWoodScene extends Phaser.Scene {
     const respond = (): void => {
       const step = steps[idx];
       if (!step) { onDone(); return; }
-      if (owner?.checkpoint) this.checkpoint(owner.checkpoint, { index: idx, response: true, begun: true });
       this.setNarrator(step.narrator);
       this.band.setObjective("Phrase complete. Press Enter or Space to continue.");
       this.readThen(() => { idx += 1; advance(); });
@@ -2893,6 +2571,10 @@ export class HauntedWoodScene extends Phaser.Scene {
         y: ownerWordPos?.y ?? WOOD_BRANCH_WORD_Y,
         fontSize: 36,
         onClaim: () => playWrenFocus(this.wrenSprite),
+        onProgress: (cursor, length) => step.onProgress?.(cursor / length),
+        onSettled: () => {
+          if (owner?.checkpoint) this.checkpoint(owner.checkpoint, { index: idx, response: true, begun: true });
+        },
         onAdvance: (cursor, wordLength) => {
           // Completion fades the target before its callback runs. Protect that
           // interval too, so an early Continue cannot become a typing miss.
@@ -2901,17 +2583,7 @@ export class HauntedWoodScene extends Phaser.Scene {
         onComplete: () => {
           step.onLiveComplete?.();
           playChime();
-          playWrenAction(this.wrenSprite);
-          playBodyImpact(this, this.wrenContainer, {
-            kind: "mist",
-            color: PALETTE_HEX.moss,
-            offsetY: -108,
-            ringRadius: 30,
-            count: 7,
-            depth: 58,
-          });
           this.clearActiveTargets();
-          if (owner?.checkpoint) this.checkpoint(owner.checkpoint, { index: idx, response: true, begun: true });
           if (step.beforeResponse) step.beforeResponse(respond);
           else respond();
         },
@@ -2923,9 +2595,16 @@ export class HauntedWoodScene extends Phaser.Scene {
           : this.makeWord(opts);
       this.registerActiveTarget(target);
     };
+    // Recover a held answer or a later phrase without playing its contact sound again.
+    const previous = steps[idx - 1];
+    if (previous && !owner?.response) {
+      previous.onProgress?.(1, true);
+      this.setNarrator(previous.narrator);
+    }
     if (owner?.response && steps[idx]) {
       const step = steps[idx]!;
-      if (step.beforeResponse) step.beforeResponse(respond); else respond();
+      step.onProgress?.(1, true);
+      if (step.beforeResponse) step.beforeResponse(respond, true); else respond();
     } else advance();
   }
 
@@ -2938,13 +2617,26 @@ export class HauntedWoodScene extends Phaser.Scene {
     const side =
       opts.side === "left" ? -1 : opts.side === "right" ? 1 : body.x < this.scale.width / 2 ? 1 : -1;
     const x = Math.max(330, Math.min(this.scale.width - 330, body.x + side * 185));
+    if (body === this.wispCatCompanion) {
+      return { x: body.x + side * 172, y: body.y - 240 };
+    }
     if (body === this.groveLightCue && !body.getData?.("grove-ignited")) {
       return { x: 520, y: WOOD_BRANCH_WORD_Y };
     }
     if (body === this.offeringCue || body === this.boneFluteCue) {
+      if (body === this.boneFluteCue && this.fork1Choice === "bone-flute") {
+        return { x: body.x, y: body.y - 264 };
+      }
       // These low, rooted props flank Wren. Center the command over the
       // bowl/hollow rather than displacing it toward an unrelated tree.
       return { x: body.x, y: body.y - 200 };
+    }
+    // Full sentences need room beside the crown. The two branches still
+    // read left to right, with short commands near their speaker.
+    if (body === this.ghostKingBody) {
+      return this.checkpointStep === "bargain"
+        ? { x: body.x - 420, y: 444 }
+        : { x: body.x - 208, y: 430 };
     }
     const y = Math.max(330, Math.min(this.scale.height - 360, body.y + sourceOffsetY - 92));
     return { x, y };
@@ -2968,13 +2660,18 @@ export class HauntedWoodScene extends Phaser.Scene {
     if (event.key.length === 1 && !this.typingInput.hasLiveTarget()) return;
     if (this.wardPracticeActive && event.key.length === 1 &&
       event.key.toLowerCase() !== this.wardPracticeTarget?.remaining()[0]) {
-      this.band.setObjective("Use the arrow’s mark at the dot. Try again.");
+      const target = this.wardPracticeTarget;
+      const next = target?.remaining()[0];
+      if (target && next) this.band.setObjective(`Type “${this.wardPracticeExample}” · Next key “${next}”`);
       return;
     }
     if (event.key.length === 1 || event.key === " ") {
       playClack();
     }
     this.typingInput.handleChar(event.key);
+    // Reopen the other choice as soon as the last letter is erased.
+    if (event.key === "Backspace" && this.typingInput.hasClaim() && !this.typingInput.hasTypedPrefix()
+      && this.typingInput.visibleWords()[0]?.choice) this.typingInput.handleChar("Escape");
   }
 
   // ─── Helpers ─────────────────────────────────────────────────────────────
@@ -2983,19 +2680,15 @@ export class HauntedWoodScene extends Phaser.Scene {
    *  (TTT-style). Fork choices pass frame: "banner". */
   private makeWord(opts: TextWordTargetOptions): TextWordTarget {
     const onClaim = opts.onClaim;
-    const onAdvance = opts.onAdvance;
     const onComplete = opts.onComplete;
     return new TextWordTarget({
       outline: true,
       depth: 70,
+      burstColor: null,
       ...opts,
       onClaim: (mods) => {
         if (opts.frame === "banner") playWrenFocus(this.wrenSprite);
         onClaim?.(mods);
-      },
-      onAdvance: (cursor, wordLength) => {
-        this.playWrenTypingPulse();
-        onAdvance?.(cursor, wordLength);
       },
       onComplete: () => {
         if (opts.frame === "banner") playWrenAction(this.wrenSprite);
@@ -3006,17 +2699,12 @@ export class HauntedWoodScene extends Phaser.Scene {
 
   private registerActiveTarget(...targets: TextWordTarget[]): void {
     const entryMs = 180;
-    targets.forEach((target, index) => {
+    targets.forEach((target) => {
       this.typingInput.register(target);
       this.activeTargets.push(target);
       target.playEntryWake({
         durationMs: entryMs,
         offsetY: 0,
-      });
-      target.playIdleFloat({
-        delayMs: entryMs + 120 + index * 70,
-        dy: -2,
-        durationMs: 1800 + index * 90,
       });
     });
   }
@@ -3026,7 +2714,6 @@ export class HauntedWoodScene extends Phaser.Scene {
     if (!body?.scene) return this.makeWord(opts);
 
     const onClaim = opts.onClaim;
-    const onAdvance = opts.onAdvance;
     const onComplete = opts.onComplete;
     let anchor: WordBodyAnchorHandle | null = null;
     const releaseAnchor = (): void => {
@@ -3039,7 +2726,6 @@ export class HauntedWoodScene extends Phaser.Scene {
 
     const target = this.makeWord({
       ...opts,
-      burstColor: opts.burstColor ?? PALETTE_HEX.moss,
       onClaim: (mods) => {
         playClaimLine(
           this,
@@ -3052,26 +2738,8 @@ export class HauntedWoodScene extends Phaser.Scene {
         this.attendInga();
         onClaim?.(mods);
       },
-      onAdvance: (cursor, wordLength) => {
-        playBodyTypePulse(this, body, {
-          kind: "mist",
-          color: PALETTE_HEX.moss,
-          offsetY: -62,
-          depth: 58,
-          ringRadius: 28,
-        });
-        onAdvance?.(cursor, wordLength);
-      },
       onComplete: () => {
         releaseAnchor();
-        playBodyImpact(this, body, {
-          kind: "mist",
-          color: PALETTE_HEX.moss,
-          offsetY: -62,
-          depth: 58,
-          ringRadius: 46,
-          count: 10,
-        });
         onComplete();
       },
     });
@@ -3093,21 +2761,10 @@ export class HauntedWoodScene extends Phaser.Scene {
     return target;
   }
 
-  private playWrenTypingPulse(): void {
-    playBodyTypePulse(this, this.wrenContainer, {
-      kind: "mist",
-      color: PALETTE_HEX.moss,
-      offsetY: -108,
-      depth: 58,
-      ringRadius: 22,
-    });
-  }
-
   private makeGhostKingWord(opts: TextWordTargetOptions): TextWordTarget {
     if (!this.ghostKingBody) return this.makeWord(opts);
     const body = this.ghostKingBody;
     const onClaim = opts.onClaim;
-    const onAdvance = opts.onAdvance;
     const onComplete = opts.onComplete;
     let anchor: WordBodyAnchorHandle | null = null;
     const releaseAnchor = (): void => {
@@ -3120,7 +2777,6 @@ export class HauntedWoodScene extends Phaser.Scene {
 
     const target = this.makeWord({
       ...opts,
-      burstColor: opts.burstColor ?? PALETTE_HEX.moss,
       onClaim: (mods) => {
         playClaimLine(
           this,
@@ -3132,26 +2788,8 @@ export class HauntedWoodScene extends Phaser.Scene {
         );
         onClaim?.(mods);
       },
-      onAdvance: (cursor, wordLength) => {
-        playBodyTypePulse(this, body, {
-          kind: "mist",
-          color: PALETTE_HEX.moss,
-          offsetY: -28,
-          depth: 58,
-          ringRadius: 30,
-        });
-        onAdvance?.(cursor, wordLength);
-      },
       onComplete: () => {
         releaseAnchor();
-        playBodyImpact(this, body, {
-          kind: "mist",
-          color: PALETTE_HEX.moss,
-          offsetY: -28,
-          depth: 58,
-          ringRadius: 58,
-          count: 14,
-        });
         onComplete();
       },
     });
@@ -3180,7 +2818,6 @@ export class HauntedWoodScene extends Phaser.Scene {
     if (!body?.scene) return this.makeWord(opts);
 
     const onClaim = opts.onClaim;
-    const onAdvance = opts.onAdvance;
     const onComplete = opts.onComplete;
     let anchor: WordBodyAnchorHandle | null = null;
     const releaseAnchor = (): void => {
@@ -3193,7 +2830,6 @@ export class HauntedWoodScene extends Phaser.Scene {
 
     const target = this.makeWord({
       ...opts,
-      burstColor: opts.burstColor ?? PALETTE_HEX.moss,
       onClaim: (mods) => {
         playClaimLine(
           this,
@@ -3212,26 +2848,8 @@ export class HauntedWoodScene extends Phaser.Scene {
         }
         onClaim?.(mods);
       },
-      onAdvance: (cursor, wordLength) => {
-        playBodyTypePulse(this, body, {
-          kind: "mist",
-          color: PALETTE_HEX.moss,
-          offsetY: sourceOffsetY,
-          depth: 58,
-          ringRadius: 24,
-        });
-        onAdvance?.(cursor, wordLength);
-      },
       onComplete: () => {
         releaseAnchor();
-        playBodyImpact(this, body, {
-          kind: "mist",
-          color: PALETTE_HEX.moss,
-          offsetY: sourceOffsetY,
-          depth: 58,
-          ringRadius: 46,
-          count: 10,
-        });
         onComplete();
       },
     });
@@ -3316,8 +2934,8 @@ export class HauntedWoodScene extends Phaser.Scene {
 
   private createBoneFluteCue(): Phaser.GameObjects.Container {
     const c = this.createRootedWoodProp(1230, "wood-flute-hollow", 260, -74, 660);
-    const flute = this.add.image(0, -74, "wood-bone-flute");
-    flute.setScale(104 / flute.height);
+    const flute = this.add.image(-15, -77, "wood-bone-flute");
+    flute.setOrigin(.13, .88).setAngle(53).setScale(46 / flute.height);
     applySceneActorLighting(this, flute);
     c.add(flute);
     this.boneFluteProp = flute;
@@ -3325,7 +2943,7 @@ export class HauntedWoodScene extends Phaser.Scene {
   }
 
   /** Leave the hollow empty before describing the flute in Wren's fingers. */
-  private settleBoneFluteInHand(onSettled: () => void): void {
+  private settleBoneFluteInHand(onSettled: () => void, restored = false): void {
     const flute = this.boneFluteProp;
     if (!flute?.scene) {
       this.fluteHandoffPending = false;
@@ -3337,11 +2955,13 @@ export class HauntedWoodScene extends Phaser.Scene {
     this.boneFluteCue?.remove(flute);
     this.add.existing(flute);
     flute.setPosition(world.tx, world.ty).setDepth(43).setAlpha(1);
-    flute.setOrigin(0.5, 0.8).setScale(72 / flute.height);
+    this.keepsakes?.hollow(this.boneFluteCue, 0);
+    const feet = this.keepsakes?.stand(restored) ?? this.wrenContainer;
+    flute.setOrigin(0.5, 0.8).setScale(72 / flute.height).setAngle(0);
     this.boneFluteProp = null;
     this.heldWoodRelic = flute;
-    const hand = { x: this.wrenContainer.x + 42, y: this.wrenContainer.y - 68 };
-    if (reducedMotion(this)) {
+    const hand = { x: feet.x + 42, y: feet.y - 68 };
+    if (restored || reducedMotion(this)) {
       this.attachHeldWoodRelic(flute);
       onSettled();
       return;
@@ -3468,7 +3088,6 @@ export class HauntedWoodScene extends Phaser.Scene {
     if (!body?.scene) return this.makeWord(opts);
 
     const onClaim = opts.onClaim;
-    const onAdvance = opts.onAdvance;
     const onComplete = opts.onComplete;
     let anchor: WordBodyAnchorHandle | null = null;
     const releaseAnchor = (): void => {
@@ -3481,7 +3100,6 @@ export class HauntedWoodScene extends Phaser.Scene {
 
     const target = this.makeWord({
       ...opts,
-      burstColor: opts.burstColor ?? PALETTE_HEX.moss,
       onClaim: (mods) => {
         playClaimLine(
           this,
@@ -3491,29 +3109,10 @@ export class HauntedWoodScene extends Phaser.Scene {
           body.y - 58,
           { color: PALETTE_HEX.moss, depth: 58 },
         );
-        this.pulseWispCatCompanion();
         onClaim?.(mods);
-      },
-      onAdvance: (cursor, wordLength) => {
-        playBodyTypePulse(this, body, {
-          kind: "mist",
-          color: PALETTE_HEX.moss,
-          offsetY: -58,
-          depth: 58,
-          ringRadius: 24,
-        });
-        onAdvance?.(cursor, wordLength);
       },
       onComplete: () => {
         releaseAnchor();
-        playBodyImpact(this, body, {
-          kind: "mist",
-          color: PALETTE_HEX.moss,
-          offsetY: -58,
-          depth: 58,
-          ringRadius: 42,
-          count: 9,
-        });
         onComplete();
       },
     });
@@ -3541,14 +3140,14 @@ export class HauntedWoodScene extends Phaser.Scene {
 
   private attendSpeaker(speakerName: string | null): void {
     this.setBandSpeaker(speakerName);
-    const speaker = speakerName === "Inga" ? this.ingaFigure
-      : speakerName === "Lost ghost" ? this.ingaFigure
-      : (speakerName === "Ghost-King" || this.checkpointStep === "bargain") ? this.ghostKingBody : null;
+    const speaker = speakerName === "Inga" || speakerName === "Lost ghost" ? this.ingaFigure
+      : (speakerName === "Ghost-King" || ["bargain", "final1", "final2", "final-intro"].includes(this.checkpointStep))
+        ? this.ghostKingBody : null;
     const memory = this.revisit ? this.offeringCue?.x ?? this.boneFluteCue?.x ?? null : null;
     listenToSpeaker(this.wrenSprite, speaker?.scene ? speaker.getWorldTransformMatrix().tx : memory);
     if (speakerName === "Inga" || speakerName === "Lost ghost") {
       this.attendInga();
-    } else if (speakerName === "Ghost-King") {
+    } else if (speakerName === "Ghost-King" && this.checkpointStep !== "capstone") {
       this.attendGhostKing();
     }
   }
@@ -3596,19 +3195,6 @@ export class HauntedWoodScene extends Phaser.Scene {
     });
   }
 
-  private pulseShrine(): void {
-    if (!this.shrineFigure?.scene) return;
-    playBodyImpact(this, this.shrineFigure, {
-      kind: "mist",
-      color: 0xd7ded8,
-      offsetY: -78,
-      depth: 8,
-      ringRadius: 42,
-      count: 8,
-      durationMs: 500,
-    });
-  }
-
   private fadeGhostKingBody(): void {
     const body = this.ghostKingBody;
     if (!body?.scene) return;
@@ -3616,7 +3202,7 @@ export class HauntedWoodScene extends Phaser.Scene {
     this.tweens.add({
       targets: body,
       alpha: 0,
-      y: body.y - 36,
+      y: body.y - (reducedMotion(this) ? 0 : 36),
       duration: 900,
       ease: "Sine.easeInOut",
       onComplete: () => {
@@ -3675,7 +3261,7 @@ export class HauntedWoodScene extends Phaser.Scene {
         count: 10,
         durationMs: 380,
       });
-      playWordCompleteBurst(this, t.container.x, t.restY - 80, {
+      playWordCompleteBurst(this, t.container.x, t.container.y - 80, {
         color: PALETTE_HEX.ember,
         count: 16,
         radius: 60,
@@ -3779,8 +3365,10 @@ export class HauntedWoodScene extends Phaser.Scene {
    *  and trips the most-advanced ghost (a stumble). No-op without the relic. */
   private applyCompanionTrip(): void {
     if (!this.combat.perWaveProcs.includes("companion-trip")) return;
+    const wave = this.ghosts;
     this.time.delayedCall(COMPANION_TRIP_DELAY_MS, () => {
-      const tripped = tripMostAdvancedFoe(this, this.ghosts, {
+      if (wave !== this.ghosts) return;
+      const tripped = tripMostAdvancedFoe(this, wave.filter(g => !g.target?.isComplete()), {
         textureKey: "wood-companion-snow-fox",
         startX: this.wrenContainer.x - 120,
         startY: this.wrenContainer.y - 18,
@@ -3917,8 +3505,6 @@ export class HauntedWoodScene extends Phaser.Scene {
     this.clearBossWordAnchors();
     this.clearForkChoiceWordAnchors();
     this.clearWispCatWordAnchors();
-    this.releasePathCueWordAnchor();
-    this.dismissRevisitMemoryCue(false);
     for (const t of this.activeTargets) {
       this.typingInput.unregister(t);
       t.destroy();
@@ -3947,85 +3533,6 @@ export class HauntedWoodScene extends Phaser.Scene {
   }
 
   // ─── Drawing ──────────────────────────────────────────────────────────────
-
-  private drawShrine(): void {
-    const sx = 960;
-    const sy = 810;
-    const c = this.add.container(sx, sy).setDepth(-1).setAlpha(0);
-    this.shrineFigure = c;
-
-    c.add(addLocalGroundShadow(this, 150, 18, { y: 14, alpha: 0.18 }));
-
-    const glow = this.add.graphics().setPosition(0, -78);
-    glow.fillStyle(0xe8e5c6, 0.14);
-    glow.fillEllipse(0, 0, 92, 56);
-    glow.fillStyle(0xa7d8a2, 0.09);
-    glow.fillEllipse(0, 14, 138, 44);
-    c.add(glow);
-
-    this.addRootedWoodPainting(c, "wood-offering-shrine", 180);
-
-    const flame = this.add.graphics().setPosition(0, -82);
-    flame.fillStyle(0xd4a040, 0.55);
-    flame.fillEllipse(0, 4, 22, 28);
-    flame.fillStyle(0xf6e5a8, 0.92);
-    flame.fillEllipse(0, 0, 10, 18);
-    c.add(flame);
-
-    const wick = this.add.graphics().setPosition(0, -72);
-    wick.lineStyle(1.5, 0x17100a, 0.65);
-    wick.lineBetween(0, 0, 0, 10);
-    c.add(wick);
-
-    const wispOffsets = [-46, 44];
-    for (let i = 0; i < wispOffsets.length; i += 1) {
-      const offsetX = wispOffsets[i] ?? 0;
-      const wisp = this.add
-        .graphics()
-        .setPosition(offsetX, -38 + i * 8)
-        .setAlpha(0.16);
-      wisp.fillStyle(0xd7ded8, 0.42);
-      wisp.fillEllipse(0, 0, 72, 14);
-      c.add(wisp);
-      this.tweens.add({
-        targets: wisp,
-        x: offsetX + (i === 0 ? -18 : 18),
-        y: wisp.y - 22,
-        alpha: 0,
-        duration: 2600 + i * 360,
-        delay: 500 + i * 780,
-        repeat: -1,
-        ease: "Sine.easeInOut",
-      });
-    }
-
-    this.tweens.add({
-      targets: glow,
-      scaleX: 1.08,
-      scaleY: 1.16,
-      alpha: 0.82,
-      duration: 1700,
-      yoyo: true,
-      repeat: -1,
-      ease: "Sine.easeInOut",
-    });
-    this.tweens.add({
-      targets: flame,
-      scaleX: 1.12,
-      scaleY: 1.24,
-      y: -86,
-      duration: 740,
-      yoyo: true,
-      repeat: -1,
-      ease: "Sine.easeInOut",
-    });
-    this.tweens.add({
-      targets: c,
-      alpha: 1,
-      duration: 480,
-      ease: "Sine.easeOut",
-    });
-  }
 
   private drawWren(x: number, y: number): Phaser.GameObjects.Container {
     const c = this.add.container(x, y);
@@ -4098,6 +3605,9 @@ export class HauntedWoodScene extends Phaser.Scene {
     g.fillStyle(0xf0d78a, 0.5);
     g.fillCircle(26, -36, 2.4);
     c.add(g);
+    this.ingaLantern = addSoftLocalLight(this, 93, 105, 0xffc467, .38)
+      .setName("inga-lantern").setPosition(26, -64).setAlpha(.12);
+    c.add(this.ingaLantern);
     this.ingaFigure = c;
     stageContainerEntrance(this, c, {
       entranceMs: 680,
@@ -4106,7 +3616,7 @@ export class HauntedWoodScene extends Phaser.Scene {
     });
   }
 
-  private drawGhostKing(withKing = true): void {
+  private drawGhostKing(withKing = true, restored = false): void {
     const gkx = 1400;
     const gky = 560;
     const rootBase = this.makeGhostKingRootBase(gkx, gky + 270);
@@ -4115,6 +3625,7 @@ export class HauntedWoodScene extends Phaser.Scene {
     const throne = this.drawGhostKingRootThrone(gkx, gky + 170).setAlpha(0);
 
     if (!withKing) {
+      this.king?.seat(throne);
       throne.setAlpha(1);
       rootBase.setAlpha(1);
       return;
@@ -4129,6 +3640,14 @@ export class HauntedWoodScene extends Phaser.Scene {
     applySceneActorLighting(this, sprite);
     sprite.setAlpha(0);
     this.ghostKingBody = sprite;
+    this.king?.seat(throne, sprite);
+    if (restored || reducedMotion(this)) {
+      rootBase.setAlpha(1);
+      throne.setAlpha(1);
+      sprite.setAlpha(1);
+      addIdleBreath(this, sprite, { dy: -4, durationMs: 2600 });
+      return;
+    }
 
     // Fade both in together.
     this.tweens.add({

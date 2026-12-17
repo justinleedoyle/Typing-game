@@ -60,7 +60,7 @@ await suite("Winter return route: checkpoint indexes are bounded and only versio
 const url = new URL("../src/scenes/WinterMountainScene.ts", import.meta.url);
 const source = ts.createSourceFile(url.pathname, readFileSync(url, "utf8"), ts.ScriptTarget.Latest, true);
 const owner = source.statements.find(ts.isClassDeclaration)!;
-const names = new Set(["init", "checkpoint", "savedStageData", "resumeWinter", "hasSavedPassage", "startTrueNamePassage", "onKeyDown", "runPassageChain", "startEnding", "choiceCallbacks"]);
+const names = new Set(["init", "checkpoint", "savedStageData", "resumeWinter", "hasSavedPassage", "startTrueNamePassage", "onKeyDown", "runPassageChain", "startEnding", "restoreJoinedFox", "choiceCallbacks"]);
 const methods = owner.members.filter(member => ts.isMethodDeclaration(member)
   && (names.has(member.name!.getText(source)) || /Return/.test(member.name!.getText(source))));
 const constants = source.statements.filter(ts.isVariableStatement).map(statement => statement.getText(source)).join("\n");
@@ -90,7 +90,7 @@ class ReturnStageBoundary {
   destroy() { this.ended = true; }
 }
 const globals = {
-  ...winterFoxCareBindings, winterReturnRoute, winterRouteActions, winterRouteProgress,
+  ...winterFoxCareBindings, winterRealmSummary, winterReturnRoute, winterRouteActions, winterRouteProgress,
   winterReturnPending, WINTER_ROUTE_REACTIONS, checkpointIndex, committedWinterChoices, winterStep,
   WinterReturnStage: ReturnStageBoundary,
   PALETTE_HEX: { frost: 1, ember: 2, brass: 3 },
@@ -139,6 +139,7 @@ function fixture(initial: SaveState = routeState(), reopened?: SaveStore, persis
     readThen(next: () => void) { assert(!gate, "only the visible current response owns Continue"); gate = next; },
     reading: { handleKey: () => false }, chapterMenu: undefined, setShiftHeld: noop, setAltHeld: noop,
     time: { delayedCall(delay: number, next: () => void) { scheduled.push({ delay, next }); return { remove: noop }; } },
+    showFoxCompanion(opts: any) { scene.foxCompanion = { scene, ...opts }; },
     startWave: (index: number) => waves.push(index), startEnding: () => endings.push(1), showAlmanacStamp: noop,
   });
   const checkpoint = scene.checkpoint.bind(scene);
@@ -311,6 +312,7 @@ await suite("Winter return: four route/fork histories preserve canonical rewards
     const before = winterRealmSummary({ cleared: true, choices: { fox: "spared", fork1: branch, fork2: "bury", ...(branch === "huntress" ? { companion: "accepted" } : {}) } }, state.satchel);
     const f = fixture(state);
     Winter.prototype.startEnding.call(f.scene);
+    assertEqual(!!f.scene.foxCompanion, branch === "huntress", "only the joined fox reappears with Wren at the seal after a crossing");
     const saved = f.store.get(), summary = winterRealmSummary(saved.realms["winter-mountain"], saved.satchel);
     assertEqual(saved.satchel, [...state.satchel, branch === "huntress" ? "hunters-horn" : "firefly-lantern", "cairn-token"], "the route creates no new item and retains the original mutually exclusive branch rewards");
     assertEqual(saved.almanacLore, state.almanacLore, "route consequences create no additional numbered lore page");

@@ -1,3 +1,4 @@
+import { rememberWords } from "../game/revisitMemory";
 import { chapterReadout, type PlayReadout } from "../game/ui/playReadout";
 import { beginAssetLoad, assetLoadBlocked } from "../game/assetLoadRecovery";
 import { installChapterMenu } from "../game/ui/pauseMenu";
@@ -153,7 +154,8 @@ const WOOD_GHOST_SPRITE_HEIGHT = 124;
 const GHOST_KING_SPRITE_HEIGHT = 232;
 const INGA_GHOST_SPRITE_HEIGHT = 92;
 const INGA_FOREGROUND = { x: 560, y: 760 } as const;
-const INGA_TREE_LINE = { x: 390, y: 642, alpha: 0.44, scale: 0.74 } as const;
+// Clear of the carved stone and the combat words, just below the lit root.
+const INGA_TREE_LINE = { x: 524, y: 695, alpha: 0.59, scale: 0.96 } as const;
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -455,6 +457,7 @@ export class HauntedWoodScene extends Phaser.Scene {
     const offensiveOneShots = this.combat.oneShots.filter(isOffensiveOneShot);
     this.band = new ConsoleBand(this, {
       quietPanels: true,
+      showMeterShelf: !this.revisit,
       quietMeterRows: offensiveOneShots.length > 0 ? 2 : 1,
       activity: () => (
         this.wardPracticeActive
@@ -478,6 +481,7 @@ export class HauntedWoodScene extends Phaser.Scene {
     this.typingInput.setKeystrokeHooks({
       onCorrect: () => bobWrenSprite(this.wrenSprite),
       onMiss: () => {
+        if (this.revisit) return;
         if (this.wardPracticeActive) return;
         // forgive-wave-miss (Shrine-Token): spare the first miss of a wave its
         // flinch. Dormant on a forward run (Shrine-Token is earned here, at the
@@ -493,7 +497,7 @@ export class HauntedWoodScene extends Phaser.Scene {
       },
       onClaim: () => playClaim(),
     });
-    new HeartSoulHud(this, {
+    if (!this.revisit) new HeartSoulHud(this, {
       getHeart: () => this.typingInput.getStats().getHeart(),
       getSoul: () => this.typingInput.getStats().getSoul(),
       showSoul: offensiveOneShots.length > 0,
@@ -698,13 +702,20 @@ export class HauntedWoodScene extends Phaser.Scene {
     let words: string[];
 
     if (second === "bargain") {
-      narratorLine = "The wood is quiet. The Ghost-King kept his promise.";
-      words = ["the", "remembered", "rest", "now"];
+      const promise = state.realms["great-battle"]?.cleared
+        ? "At Holdfast, the Ghost-King kept his promise."
+        : "The Ghost-King’s promise goes with you to Holdfast.";
+      narratorLine = first === "offering" ? "A candle burns for Inga. " + promise
+        : first === "bone-flute" ? promise + " The little ghost still waits for her name."
+        : promise;
+      words = first === "bone-flute" ? ["someone", "still", "remembers", "you"] : ["the", "remembered", "rest", "now"];
     } else if (first === "offering") {
-      narratorLine = "The crossroads shrine has a new candle. Someone else found it.";
+      narratorLine = "A new candle burns at the crossroads shrine. Inga has her name again.";
       words = ["we", "are", "not", "forgotten"];
     } else {
-      narratorLine = "The wood is less haunted than it was. Not unhaunted. Just less.";
+      narratorLine = first === "bone-flute"
+        ? "The flute is silent. The little ghost still waits for her name."
+        : "The trees are still. A few small lights remain among the roots.";
       words = ["the", "quiet", "is", "not", "empty"];
     }
 
@@ -744,6 +755,10 @@ export class HauntedWoodScene extends Phaser.Scene {
       this.boneFluteCue.setAlpha(1);
       // The flute stays in the saved satchel; the visited hollow is empty.
       this.boneFluteProp = null;
+      // She is still waiting between the paths. This is her old resting
+      // place, never a fresh offer to name her or a second encounter.
+      this.drawInga(INGA_TREE_LINE.x, INGA_TREE_LINE.y);
+      this.stageIngaAtTreeLine(true);
     }
     if (second === "force") {
       const ash = this.add.graphics();
@@ -774,6 +789,7 @@ export class HauntedWoodScene extends Phaser.Scene {
             () => this.scene.start("PortalChamberScene", {
               store: this.store,
               arrival: "haunted-wood",
+              revisit: true,
             }),
           );
         });
@@ -792,11 +808,7 @@ export class HauntedWoodScene extends Phaser.Scene {
         y: wordPos.y,
         fontSize: 40,
         onProgress: (cursor, length) => this.clearing?.memory(idx, words.length, cursor / length, inset),
-        onSettled: () => {
-          const memory = words.slice(0, idx + 1).join(" ");
-          this.setNarrator(memory);
-          if (idx + 1 === words.length) this.band.interlude = memory;
-        },
+        onSettled: rememberWords(words, idx, line => this.setNarrator(line), this.band),
         onComplete: () => {
           playChime();
           idx += 1;
@@ -1011,17 +1023,19 @@ export class HauntedWoodScene extends Phaser.Scene {
     if (!inga?.scene) return;
 
     this.tweens.killTweensOf(inga);
-    this.ingaLantern?.setAlpha(.55);
+    const spot = INGA_TREE_LINE;
+    const opacity = this.revisit ? .76 : spot.alpha;
+    this.ingaLantern?.setAlpha(this.revisit ? .86 : .65);
     const rest = () => {
       if (inga.scene) addIdleBreath(this, inga, { dy: -2, durationMs: 3600 });
     };
     if (restored || reducedMotion(this)) {
-      inga.setPosition(INGA_TREE_LINE.x, INGA_TREE_LINE.y).setScale(INGA_TREE_LINE.scale).setAlpha(INGA_TREE_LINE.alpha);
+      inga.setPosition(spot.x, spot.y).setScale(spot.scale).setAlpha(opacity);
       rest();
     } else {
       this.tweens.add({
-        targets: inga, x: INGA_TREE_LINE.x, y: INGA_TREE_LINE.y, alpha: INGA_TREE_LINE.alpha,
-        scaleX: INGA_TREE_LINE.scale, scaleY: INGA_TREE_LINE.scale,
+        targets: inga, x: spot.x, y: spot.y, alpha: opacity,
+        scaleX: spot.scale, scaleY: spot.scale,
         duration: 820, ease: "Sine.easeInOut", onComplete: rest,
       });
     }
@@ -1963,7 +1977,16 @@ export class HauntedWoodScene extends Phaser.Scene {
 
   private startWispCatGate(): void {
     this.checkpoint("cat-gate");
-    if (resolveCompanionDecision("haunted-wood", this.store.get().realms["haunted-wood"], this.store.get().satchel)) {
+    const state = this.store.get();
+    const decision = resolveCompanionDecision("haunted-wood", state.realms["haunted-wood"], state.satchel);
+    if (decision) {
+      // A checkpoint can reopen here after the word was committed. Only
+      // restore the pose, without granting a cat or asking the question again.
+      if (this.fork2Choice === "bargain" && decision === "accepted") {
+        this.showWispCatCompanion();
+        this.cat?.settle(true);
+        this.settleWispCatByWren(() => {}, true);
+      }
       this.startEnding(); return;
     }
     if (this.fork2Choice !== "bargain") {

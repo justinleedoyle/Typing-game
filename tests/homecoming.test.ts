@@ -22,6 +22,7 @@ await suite("Homecoming resolves the sibling promise actually made in the openin
   for (const gender of ["boy", "girl", null] as const) {
     const lines = homecomingLines(gender);
     assert(lines[0]?.text.includes("Holdfast"), "returns to the established home");
+    assert(lines[1]!.text.includes("I’m here"), "Wren can answer a voice at home, even on older journeys");
     assertEqual(lines.at(-1)?.speaker, "Runa", "Runa closes the journey");
   }
 });
@@ -249,9 +250,9 @@ await suite("Homecoming drawing: one carried opening sketch unfolds, rests besid
     const f = homecomingFixture("boy", reduced), s = f.scene;
     const paper = s.returnedDrawing, wren = s.wrenActor, sibling = s.siblingActor;
     assert(paper && paper.parentContainer === wren && !s.drawingOnDesk, "the boy arrives with the one drawing still in Wren's hands");
-    assertEqual(paper.commands.filter((c: any[]) => c[0] === "lineBetween"), [
-      ["lineBetween", -14, -5, -3, -14], ["lineBetween", -3, -14, 10, 3], ["lineBetween", -10, 6, 14, 6],
-    ], "the visible keepsake retains the exact three-stroke Opening drawing");
+    const strokes = paper.commands.filter((c: any[]) => c[0] === "lineBetween");
+    assert(strokes.some((c: any[]) => c[3] === 0 && c[4] === -17) && strokes.some((c: any[]) => c[1] === -4 && c[3] === 4),
+      "the same roof and window from Saga's drawing return on the desk");
     assertEqual(paper.getWorldTransformMatrix().transformPoint(0, 0), { x: 1000, y: 779 }, "the paper sits just above both painted palms");
     f.key();
     assertEqual(f.captions.length, 2, "the unchanged Saga caption is readable during the return, without a new card");
@@ -503,7 +504,8 @@ function openingBody(kind: string, x = 0, y = 0): any {
     setDepth(value: number) { this.depth = value; return this; },
     setAlpha(value: number) { this.alpha = value; return this; },
     setPosition(x: number, y: number) { this.x = x; this.y = y; return this; },
-    setScale(value: number) { this.scaleX = this.scaleY = value; return this; },
+    setScale(x: number, y = x) { this.scaleX = x; this.scaleY = y; return this; },
+    setAngle(value: number) { this.angle = value; return this; },
     setTexture(key: string) { this.texture = key; this.height = emptyHandsHeight; return this; },
     add(child: any) { child.parentContainer?.remove(child); child.parentContainer = this; this.children.push(child); return this; },
     remove(child: any) { this.children = this.children.filter((item: any) => item !== child); child.parentContainer = null; return this; },
@@ -521,18 +523,19 @@ function openingBody(kind: string, x = 0, y = 0): any {
 }
 
 function openingFixture(gender: "boy" | "girl" = "boy", reduced = false, missingArt = false) {
-  const Opening = new Function("makeWrenSprite", "addLocalGroundShadow", "setWrenPose", "reducedMotion", "playActorAttention", "PORTAL_TARGET", "OPENING_STEPS", "openingStep", "Phaser",
-    `${openingCode}; return Opening;`)(() => openingBody("wren-sprite"), () => openingBody("shadow"), (sprite: any, pose: string) => { sprite.pose = pose; },
+  const prop = openingBody("drawing");
+  const Opening = new Function("makeSiblingDrawing", "makeWrenCarryHands", "makeWrenSprite", "addLocalGroundShadow", "setWrenPose", "reducedMotion", "playActorAttention", "PORTAL_TARGET", "OPENING_STEPS", "openingStep", "Phaser",
+    `${openingCode}; return Opening;`)(() => prop, () => openingBody("hands"), (_scene: any, pose: string) => ({ ...openingBody("wren-sprite"), pose }), () => openingBody("shadow"), (sprite: any, pose: string) => { sprite.pose = pose; },
     (scene: any) => scene.motionReduced, () => {}, { x: 1510, y: 610 }, OPENING_STEPS, openingStep,
     { Cameras: { Scene2D: { Events: { FADE_OUT_COMPLETE: "fade-out-complete" } } } });
   const scene = new Opening();
-  const sibling = openingBody("sibling", 1180, 950), portrait = openingBody("sibling-portrait"), prop = openingBody("drawing", 24, -116);
-  sibling.add(portrait); if (gender === "boy") sibling.add(prop);
+  const sibling = openingBody("sibling", 1180, 950), portrait = openingBody("sibling-portrait");
+  sibling.add(portrait);
   const tweens: any[] = [], gates: Array<() => void> = [], checkpoints: string[] = [], lines: string[] = [], timers: any[] = [], fades: number[] = [], transitions: string[] = [];
   const state: any = { wrenGender: gender, typewriterAwakened: false, checkpoint: null };
   Object.assign(scene, {
     wrenGender: gender, motionReduced: reduced, siblingActor: sibling, siblingPortrait: portrait,
-    siblingKeepsake: gender === "boy" ? prop : null, carriedKeepsake: null, openingWren: null, openingDepartureStarted: false,
+    carriedKeepsake: null, openingWren: null, openingDepartureStarted: false,
     add: { container: (x: number, y: number) => openingBody("wren", x, y) },
     textures: { exists: () => !missingArt },
     tweens: { add(options: any) { tweens.push(options); return options; }, killTweensOf(target: any) { for (const tween of tweens) if (tween.targets === target) tween.cancelled = true; } },
@@ -543,7 +546,7 @@ function openingFixture(gender: "boy" | "girl" = "boy", reduced = false, missing
     time: { delayedCall: (ms: number, callback: () => void) => timers.push({ ms, callback }) },
     cameras: { main: { fadeOut: (ms: number) => fades.push(ms), once: (_event: string, callback: () => void) => callback() } },
     scene: { start: (key: string) => transitions.push(key) },
-    drawRuna() {}, drawSibling() { this.siblingActor = sibling; this.siblingPortrait = portrait; this.siblingKeepsake = gender === "boy" ? prop : null; },
+    drawRuna() {}, drawSibling() { this.siblingActor = sibling; this.siblingPortrait = portrait; },
   });
   return { scene, sibling, portrait, prop, tweens, gates, checkpoints, lines, state, timers, fades, transitions,
     transfer: () => tweens.find(tween => tween.targets === prop && tween.duration === 420),
@@ -553,14 +556,17 @@ function openingFixture(gender: "boy" | "girl" = "boy", reduced = false, missing
 await suite("Opening keepsake: Saga gives the one drawing to grounded Wren without leaving a painted duplicate", () => {
   for (const reduced of [false, true]) {
     const f = openingFixture("boy", reduced);
-    const before = f.prop.getWorldTransformMatrix().transformPoint(0, 0);
+    const before = f.sibling.getWorldTransformMatrix().transformPoint(6, -110);
     f.scene.playSiblingFarewell();
     const wren = f.scene.openingWren;
     assertEqual([wren.x, wren.y], [982, 936], "receiving uses the original departure footprint");
     assert(!f.sibling.children.includes(f.prop) && wren.children.includes(f.prop), "ownership of the same drawing moves from Saga to Wren");
-    assertEqual([f.scene.siblingKeepsake, f.scene.carriedKeepsake], [null, f.prop], "there is one carried subject and no second source overlay");
-    assertEqual([f.portrait.texture, f.portrait.height * f.portrait.scaleY], ["sibling-empty-hands", 260], "Saga's baked-in drawing is replaced by the matching empty-hands pose at the same display height");
-    if (reduced) assertEqual([f.prop.x, f.prop.y, f.transfer()], [20, -112, undefined], "reduced motion is already received, with no transfer tween");
+    assertEqual(f.scene.carriedKeepsake, f.prop, "there is one carried subject");
+    assertEqual(wren.children.map((item: any) => item.kind), ["shadow", "wren-sprite", "drawing", "hands"],
+      "the one paper sits behind the receiving fingers");
+    assertEqual(f.scene.openingWrenSprite.pose, "carry", "Wren receives in the painted carrying pose");
+    assertEqual([f.portrait.texture, f.portrait.height * f.portrait.scaleY], ["sibling-empty-hands", 270], "Saga's baked-in drawing is replaced by the matching empty-hands pose at the same display height");
+    if (reduced) assertEqual([f.prop.x, f.prop.y, f.transfer()], [0, -171, undefined], "reduced motion is already received, with no transfer tween");
     else {
       assertEqual(f.prop.getWorldTransformMatrix().transformPoint(0, 0), before, "reparenting keeps the drawing at its original world position before movement");
       assertEqual(f.transfer().duration, 420, "normal presentation gives the handoff one finite movement");
@@ -576,9 +582,11 @@ await suite("Opening keepsake: early Continue settles receipt before the origina
   const f = openingFixture(); f.scene.playSiblingFarewell();
   f.scene.beat10();
   assert(f.transfer().cancelled, "early Continue cancels the moving paper before the bridge is shown");
-  assertEqual([f.prop.x, f.prop.y, f.gates.length, f.checkpoints], [20, -112, 1, ["departure"]], "the bridge has its original one gate with the drawing already held");
+  assertEqual([f.prop.x, f.prop.y, f.gates.length, f.checkpoints], [0, -171, 1, ["departure"]], "the bridge has its original one gate with the drawing already held");
   assertEqual(f.lines, ["opening_beat10_bridge_to_hub"], "the original bridge wording is preserved");
   f.gates.shift()!();
+  assertEqual([f.scene.carriedKeepsake, f.scene.carryingHands, f.scene.openingWrenSprite.pose], [null, undefined, "walk"],
+    "Wren tucks the sketch away before walking");
   const crossing = f.tweens.find(tween => tween.targets === f.scene.openingWren && tween.duration === 520);
   assertEqual([crossing.x, crossing.y, crossing.alpha, crossing.scaleX, crossing.scaleY], [1490, 740, .14, .9, .9], "the original travel route, fade and scale are unchanged");
   assertEqual([f.timers[0].ms, f.state.typewriterAwakened, f.state.checkpoint], [560, true, null], "the original departure timer and completed-opening save boundary remain intact");
@@ -593,13 +601,13 @@ await suite("Opening keepsake: restored departure receives immediately while Mag
     const f = openingFixture("boy", reduced);
     f.state.checkpoint = { scene: "OpeningScene", step: "departure", data: {} };
     f.scene.resumeOpening();
-    assertEqual([f.prop.x, f.prop.y, f.transfer(), f.gates.length], [20, -112, undefined, 1], "restoring the bridge settles the received prop without replaying an action or adding a gate");
+    assertEqual([f.prop.x, f.prop.y, f.transfer(), f.gates.length], [0, -171, undefined, 1], "restoring the bridge settles the received prop without replaying an action or adding a gate");
   }
   const magnus = openingFixture("girl"); magnus.scene.playSiblingFarewell(); magnus.scene.beat10();
-  assertEqual([magnus.scene.openingWren, magnus.scene.carriedKeepsake, magnus.portrait.texture], [null, null, undefined], "Magnus is not given Saga's drawing or an earlier Wren entrance");
+  assertEqual([magnus.scene.openingWrenSprite.pose, magnus.scene.carriedKeepsake, magnus.portrait.texture], ["listen", null, undefined], "Wren turns to Magnus without borrowing Saga’s pose or drawing");
   assertEqual(magnus.gates.length, 1, "Magnus retains the same bridge Continue");
   const missing = openingFixture("boy", false, true); missing.scene.playSiblingFarewell(); missing.scene.beat10();
-  assertEqual([missing.scene.openingWren, missing.scene.carriedKeepsake, missing.gates.length], [null, null, 1], "missing optional pose art safely retains the original farewell and never traps progression");
+  assertEqual([missing.scene.openingWrenSprite.pose, missing.scene.carriedKeepsake, missing.gates.length], ["front", null, 1], "missing optional pose art safely retains the original farewell and never traps progression");
 });
 
 await suite("Opening keepsake: cleanup and actual init cannot retain a drawing or transfer across reuse", () => {

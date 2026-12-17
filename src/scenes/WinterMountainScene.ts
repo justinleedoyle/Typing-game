@@ -1,4 +1,5 @@
 import { spellLetter } from "../mobileInput";
+import { rememberWords } from "../game/revisitMemory";
 import { chapterReadout, type PlayReadout } from "../game/ui/playReadout";
 import { beginAssetLoad, assetLoadBlocked } from "../game/assetLoadRecovery";
 import Phaser from "phaser";
@@ -20,6 +21,7 @@ import {
 } from "../game/lowHeartFeedback";
 import { NarrationManager } from "../game/narrationManager";
 import { checkpointIndex, committedWinterChoices, winterStep, type WinterStep } from "../game/chapterFlow";
+import { winterRealmSummary } from "../game/realmLore";
 import { winterReturnRoute, winterReturnPending, winterRouteActions, winterRouteProgress,
   WINTER_ROUTE_REACTIONS, type WinterReturnRoute, type WinterReturnPhase, type WinterRouteAction } from "../game/winterReturnRoute";
 import { WinterPassages } from "../game/winterPassages";
@@ -169,6 +171,7 @@ const CLOAK_EDGE = 46;
 // Keep Wren and the first trail obstacles planted in the painted snowfield,
 // not half-swallowed by the console band.
 const WINTER_WREN_STAGE_Y = 842;
+const WINTER_REVISIT_Y = 900;
 const WINTER_TRAIL_FEET_Y = 810;
 const WINTER_TRAIL_PLATE_Y = -90;
 const WINTER_TRAIL_LOG = { x: 610, y: 810 } as const;
@@ -580,7 +583,7 @@ export class WinterMountainScene extends Phaser.Scene {
       this.scale.width / 2,
       // The centre of the trail opens into the valley in this painting.
       // On a return the path is empty and Wren can stand on its near lip.
-      this.revisit ? 900 : WINTER_WREN_STAGE_Y,
+      this.revisit ? WINTER_REVISIT_Y : WINTER_WREN_STAGE_Y,
     );
     playSceneEventPulse(this, {
       kind: "snow",
@@ -601,7 +604,8 @@ export class WinterMountainScene extends Phaser.Scene {
     // status. Realm 1 has no satchel, so those dock in the satchel zone.
     this.band = new ConsoleBand(this, {
       quietPanels: true,
-      quietMeterRows: this.revisit ? 1 : 2,
+      showMeterShelf: !this.revisit,
+      quietMeterRows: 2,
       quietResourcePanels: this.revisit ? [] : [
         { x: 574, y: 62, width: 96, height: 86 },
         { x: 850, y: 62, width: 104, height: 86 },
@@ -682,16 +686,17 @@ export class WinterMountainScene extends Phaser.Scene {
         this.refreshThunderPips();
       },
       onMiss: () => {
+        if (this.revisit) return;
         this.guide?.miss();
         flashWrenMiss(this.wrenSprite);
         if (!reducedMotion(this)) this.cameras.main.shake(80, 0.002);
       },
       onClaim: () => playClaim(),
     });
-    new HeartSoulHud(this, {
+    if (!this.revisit) new HeartSoulHud(this, {
       getHeart: () => this.typingInput.getStats().getHeart(),
       getSoul: () => this.typingInput.getStats().getSoul(),
-      showSoul: !this.revisit,
+      showSoul: true,
       getCombo: () => this.typingInput.getStats().getCombo(),
       getCastReady: () => this.typingInput.getStats().canCast(SPELL_COST),
       onCastReady: () => this.waveActive && this.waveIndex > 0 &&
@@ -818,7 +823,7 @@ export class WinterMountainScene extends Phaser.Scene {
       case "pelt": this.startAftermathPassage("pelt"); break;
       case "fox-gate": this.startFoxGate(); break;
       case "companion-answer": this.showCompanionAnswer(saved?.data.accepted === true); break;
-      case "true-name": this.startTrueNamePassage(); break;
+      case "true-name": this.restoreJoinedFox(); this.startTrueNamePassage(); break;
       case "ending": this.startEnding(); break;
       default: this.startAct1();
     }
@@ -846,7 +851,10 @@ export class WinterMountainScene extends Phaser.Scene {
       kind: "snow",
       color: PALETTE_HEX.frost,
     });
-    const choices = this.store.get().realms["winter-mountain"]?.choices ?? {};
+    const state = this.store.get();
+    const progress = state.realms["winter-mountain"];
+    const choices = progress?.choices ?? {};
+    this.restoreJoinedFox();
     if (choices["fork1"] === "firefly") {
       this.showFireflyHollow();
       this.clearFireflyLantern();
@@ -886,6 +894,7 @@ export class WinterMountainScene extends Phaser.Scene {
             () => this.scene.start("PortalChamberScene", {
               store: this.store,
               arrival: "winter-mountain",
+              revisit: true,
             }),
           );
         });
@@ -893,7 +902,7 @@ export class WinterMountainScene extends Phaser.Scene {
       }
       const word = words[idx];
       if (word === undefined) return;
-      this.showRevisitMemoryCue(idx, words.length);
+      const trace = this.showRevisitMemoryCue(idx, words.length);
       const wordPos = this.revisitMemoryWordPosition(idx, words.length);
       const target = this.makeWord({
         scene: this,
@@ -901,13 +910,12 @@ export class WinterMountainScene extends Phaser.Scene {
         x: wordPos.x,
         y: wordPos.y,
         fontSize: 40,
-        onClaim: () => {
-          playWrenFocus(this.wrenSprite);
-          this.pulseRevisitMemoryCue(false);
-        },
+        burstColor: null,
+        onClaim: () => playWrenFocus(this.wrenSprite, { faceLeft: wordPos.x < this.wrenContainer.x }),
+        onProgress: (cursor, length) => trace(cursor / length),
+        onSettled: rememberWords(words, idx, line => this.setNarrator(line), this.band),
         onComplete: () => {
-          this.playWrenTrailAction();
-          this.pulseRevisitMemoryCue(true);
+          listenToSpeaker(this.wrenSprite, wordPos.x);
           playChime();
           idx += 1;
           this.typingInput.unregister(target);
@@ -925,55 +933,60 @@ export class WinterMountainScene extends Phaser.Scene {
     advance();
   }
 
-  private showRevisitMemoryCue(idx: number, total: number): void {
+  /** Snow settles in the old wolf's tracks. A print belongs to the slope,
+   * even on a correction or when the player has chosen still motion. */
+  private showRevisitMemoryCue(idx: number, total: number): (fraction: number) => void {
     this.dismissRevisitMemoryCue(false);
     const pos = this.revisitMemoryCuePosition(idx, total);
-    if (Math.abs(pos.x - this.wrenContainer.x) > 64) listenToSpeaker(this.wrenSprite, pos.x);
-    const cue = this.add.container(pos.x, pos.y).setDepth(-1).setAlpha(0);
+    listenToSpeaker(this.wrenSprite, pos.x);
+    const cue = this.add.container(pos.x, pos.y).setDepth(3);
     this.revisitMemoryCue = cue;
-
-    cue.add(addLocalGroundShadow(this, 132, 18, { y: 10, alpha: 0.18 }));
-
-    const frost = this.add.graphics();
-    frost.fillStyle(0xdbeeff, 0.12);
-    frost.fillEllipse(0, 0, 124, 34);
-    frost.lineStyle(2, PALETTE_HEX.frost, 0.36);
-    frost.strokeEllipse(0, 0, 112, 28);
-    frost.lineStyle(1, 0xf4fbff, 0.34);
-    frost.lineBetween(-38, -3, -12, 6);
-    frost.lineBetween(-6, 5, 18, -6);
-    frost.lineBetween(24, -5, 46, 4);
-    frost.fillStyle(0xf4fbff, 0.42);
-    frost.fillCircle(-46, 0, 3.4);
-    frost.fillCircle(0, -2, 2.8);
-    frost.fillCircle(44, 1, 3.1);
-    cue.add(frost);
-
-    this.tweens.add({
-      targets: cue,
-      alpha: 0.82,
-      y: pos.y - 5,
-      duration: 320,
-      ease: "Sine.easeOut",
-      onComplete: () => addIdleBreath(this, cue, { dy: -2, durationMs: 2600 }),
-    });
+    const snow = this.add.graphics();
+    cue.add(snow);
+    const trace = (fraction: number): void => {
+      if (!cue.active) return;
+      snow.clear();
+      // Seen at ground level, each pad has a dark impression under a thin
+      // north-facing lip. The toes whiten from heel to tip as the word grows.
+      const pad = (x: number, y: number, width: number, height: number, start: number) => {
+        const filled = Phaser.Math.Clamp((fraction - start) * 3, 0, 1);
+        snow.fillStyle(0x273854, 0.58);
+        snow.fillEllipse(x, y, width + 2, height + 2);
+        snow.fillStyle(0xb4cff0, 0.45);
+        snow.fillEllipse(x, y + 2, width + 1, height);
+        snow.fillStyle(0x435878, 0.95);
+        snow.fillEllipse(x, y - 1, width, height);
+        if (filled > 0) {
+          snow.fillStyle(0xcce4fb, .8 * filled);
+          snow.fillEllipse(x - 1, y, width - 2, height - 2);
+          snow.fillStyle(0xfff5d4, .82 * filled);
+          snow.fillEllipse(x - 2, y - height * .22, width * .7, height * .37);
+        }
+      };
+      pad(-10, 2, 26, 15, 0);
+      pad(2, -10, 11, 6, .12);
+      pad(16, -5, 14, 7, .32);
+      pad(19, 4, 14, 7, .5);
+      pad(8, 11, 11, 6, .66);
+    };
+    trace(0);
+    return trace;
   }
 
   private revisitMemoryCuePosition(idx: number, total: number): { x: number; y: number } {
     const spacing = total <= 4 ? 185 : 160;
-    const startX = this.scale.width / 2 - ((total - 1) * spacing) / 2;
-    return {
-      x: startX + idx * spacing,
-      y: idx % 2 === 0 ? 818 : 790,
-    };
+    const x = this.scale.width / 2 + (idx - (total - 1) / 2) * spacing;
+    // Follow the near snowbank below the cairn and in front of Wren’s boots.
+    const y = 932 - Math.abs(x - this.wrenContainer.x) * .24 + (idx % 2 === 0 ? -8 : 16);
+    return { x, y };
   }
 
   private revisitMemoryWordPosition(idx: number, total: number): { x: number; y: number } {
     const cue = this.revisitMemoryCuePosition(idx, total);
-    // The middle memory rests under Wren; keep its answer above the hood.
+    // The middle memory runs past Wren’s boots. Keep the word above the hood.
     const y = Math.abs(cue.x - this.wrenContainer.x) < 160
-      ? Math.min(cue.y - 112, this.wrenContainer.y - 280)
-      : cue.y - 112;
+      ? this.wrenContainer.y - 280
+      : Math.min(686, cue.y - 150);
     return { x: cue.x, y };
   }
 
@@ -1000,23 +1013,6 @@ export class WinterMountainScene extends Phaser.Scene {
     this.revisitMemoryWordAnchor = null;
   }
 
-  private pulseRevisitMemoryCue(completion: boolean): void {
-    if (!this.revisitMemoryCue?.scene) return;
-    playActorAttention(this, this.revisitMemoryCue, {
-      scale: completion ? 1.04 : 1.018,
-      durationMs: completion ? 260 : 170,
-    });
-    playBodyImpact(this, this.revisitMemoryCue, {
-      kind: "snow",
-      color: PALETTE_HEX.frost,
-      offsetY: -16,
-      depth: 10,
-      ringRadius: completion ? 42 : 26,
-      count: completion ? 8 : 5,
-      durationMs: completion ? 430 : 240,
-    });
-  }
-
   private dismissRevisitMemoryCue(animate = true): void {
     this.releaseRevisitMemoryWordAnchor();
     const cue = this.revisitMemoryCue;
@@ -1026,14 +1022,13 @@ export class WinterMountainScene extends Phaser.Scene {
     }
     this.revisitMemoryCue = null;
     this.tweens.killTweensOf(cue);
-    if (!animate) {
+    if (!animate || reducedMotion(this)) {
       cue.destroy();
       return;
     }
     this.tweens.add({
       targets: cue,
       alpha: 0,
-      y: cue.y + 14,
       duration: 220,
       ease: "Sine.easeIn",
       onComplete: () => cue.destroy(),
@@ -3447,9 +3442,11 @@ export class WinterMountainScene extends Phaser.Scene {
         // Near-miss: acknowledge specifically what was one step away
         let nearMissLine: string;
         if (!condFox) {
-          // Fox was never spared — she can't return
-          nearMissLine =
-            "You made this place kinder than you found it. But there was a fox in the snow on the way up — she would have followed you home, if you had paused for her.";
+          nearMissLine = this.foxCareApproach === "light"
+            ? "The fox came close to your light. You went on before she heard your voice. Her tracks turn back into the pines."
+            : this.foxCareApproach === "space"
+              ? "You knelt and gave the fox room. When you moved on, she slipped back into the pines."
+              : "The fox you passed on the trail has gone back into the pines. Only her tracks remain.";
         } else if (!condHuntress) {
           // Firefly branch taken — fox returns but looks for Sigrid
           nearMissLine =
@@ -3569,6 +3566,18 @@ export class WinterMountainScene extends Phaser.Scene {
     });
   }
 
+  /** The crossing has its own fox, which goes away with its scenery.
+   * Set the glade companion back on her feet without a second invitation. */
+  private restoreJoinedFox(): void {
+    if (this.foxCompanion?.scene) return;
+    const state = this.store.get();
+    if (winterRealmSummary(state.realms["winter-mountain"], state.satchel).companion !== "joined") return;
+    const x = this.wrenContainer.x + (this.revisit ? 107 : -124);
+    // Wren may still be stepping out of the arch.
+    const y = this.revisit ? WINTER_REVISIT_Y + 6 : WINTER_WREN_STAGE_Y;
+    this.showFoxCompanion({ x, y, startX: x, startY: y, restored: true });
+  }
+
   private showFoxCompanion(
     opts: {
       x?: number;
@@ -3577,6 +3586,7 @@ export class WinterMountainScene extends Phaser.Scene {
       startY?: number;
       height?: number;
       shadowWidth?: number;
+      restored?: boolean;
     } = {},
   ): void {
     if (this.foxCompanion?.scene) return;
@@ -3587,6 +3597,8 @@ export class WinterMountainScene extends Phaser.Scene {
       x: opts.x ?? 700,
       y: opts.y ?? 830,
       height: opts.height ?? 108,
+      entranceMs: opts.restored ? 0 : undefined,
+      arrivalImpact: opts.restored ? false : undefined,
       depth: 43,
       shadowWidth: opts.shadowWidth ?? 88,
       shadowHeight: 16,
@@ -3603,6 +3615,7 @@ export class WinterMountainScene extends Phaser.Scene {
         alpha: 0.35,
       },
     });
+    if (opts.restored) this.foxCompanion.setData("planted", true);
   }
 
   private pulseFoxCompanion(): void {
@@ -3658,6 +3671,7 @@ export class WinterMountainScene extends Phaser.Scene {
   private startEnding(): void {
     this.checkpoint("ending");
     this.clearActiveTargets();
+    this.restoreJoinedFox();
     this.narration.say("winter_almanac_stamp");
     this.band.setObjective("Winter Mountain recorded. Returning to Holdfast…");
 

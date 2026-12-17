@@ -1,3 +1,4 @@
+import { returnThought } from "../src/game/journeyMemory";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import ts from "typescript";
@@ -16,7 +17,7 @@ const earcut = createRequire(import.meta.url)("phaser/src/geom/polygon/Earcut.js
 const url = new URL("../src/scenes/PortalChamberScene.ts", import.meta.url);
 const source = ts.createSourceFile(url.pathname, readFileSync(url, "utf8"), ts.ScriptTarget.Latest, true);
 const owner = source.statements.find(ts.isClassDeclaration)!;
-const names = ["playReadout", "returnForOwner", "drawRoom", "drawChairForeground", "drawRuna", "drawWren", "drawArch", "renderArch", "setPortalSpin", "setCompletedPortalFocus", "updateAllArchAppearances", "focusPortalForScene", "pulsePortalTyping", "playHubArrival", "drawPortalGlow", "drawArchLabels", "drawArchKeystone", "drawKeystoneGlyph", "drawArchStatusPlaque", "registerPortalZoneTargets", "registerDeskZoneTargets", "registerRealmPortalTarget", "registerShelfZoneTargets", "registerPortalReturnTarget", "registerDeskAlmanacTarget", "registerNavTarget", "stageHubTarget", "shelfItems", "showShelfNote", "moveOnShelf", "drawDisplayShelf", "clearShelfDisplay", "stageShelfObject", "openAlmanac", "resumeAfterAlmanac", "enterZone", "commitZoneAction", "clearZoneTargets", "onKeyDown"];
+const names = ["playReadout", "returnForOwner", "drawRoom", "drawChairForeground", "drawRuna", "drawWren", "drawArch", "renderArch", "setPortalSpin", "setCompletedPortalFocus", "updateAllArchAppearances", "focusPortalForScene", "pulsePortalTyping", "playHubArrival", "drawPortalGlow", "drawArchLabels", "drawArchKeystone", "drawKeystoneGlyph", "drawArchStatusPlaque", "registerPortalZoneTargets", "registerHoldfastTarget", "registerDeskZoneTargets", "registerRealmPortalTarget", "registerShelfZoneTargets", "registerPortalReturnTarget", "registerDeskAlmanacTarget", "registerNavTarget", "stageHubTarget", "shelfItems", "showShelfNote", "moveOnShelf", "drawDisplayShelf", "clearShelfDisplay", "stageShelfObject", "openAlmanac", "resumeAfterAlmanac", "enterZone", "commitZoneAction", "clearZoneTargets", "onKeyDown"];
 const constants = source.statements.filter(ts.isVariableStatement).map(node => node.getText(source)).join("\n");
 const targetY = source.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === "archTargetY")!;
 const create = owner.members.find(node => node.name?.getText(source) === "create") as ts.MethodDeclaration;
@@ -77,12 +78,13 @@ function fixture(satchel: string[] = [], cleared = 0, motionReduced = false) {
   const scheduled: Array<{ at: number; next: () => void }> = [];
   const objects: any[] = [], tweens: any[] = [], masks: any[] = [], words: any[] = [], drifts: any[] = [], breaths: any[] = [], launches: any[] = [], stationFocus: any[] = [], lights: any[] = [];
   const events = new EventEmitter();
-  const state = { typewriterAwakened: true, satchel, realms: {} as Record<string, any>, reducedMotion: motionReduced };
+  const state = { typewriterAwakened: true, satchel, almanacLore: [], realms: {} as Record<string, any>, reducedMotion: motionReduced };
   const data = new Map<string, unknown>();
   function object(x = 0, y = 0, key = "") {
     const b: any = { x, y, key, scene: true, active: true, visible: true, alpha: 1, scaleX: 1, scaleY: 1, children: [], ops: [], destroyed: 0,
       frame: { name: "__BASE" }, commandBuffer: [], blendMode: 0,
       tintTopLeft: 0xffffff, tintTopRight: 0xffffff, tintBottomLeft: 0xffffff, tintBottomRight: 0xffffff,
+      setData(key: string, value: unknown) { this[key] = value; return this; },
       setInteractive() { return this; }, on() { return this; },
       setOrigin(x: number, y = x) { this.originX = x; this.originY = y; return this; },
       setDepth(depth: number) { this.depth = depth; return this; }, setAlpha(alpha: number) { this.alpha = alpha; return this; },
@@ -128,7 +130,7 @@ function fixture(satchel: string[] = [], cleared = 0, motionReduced = false) {
     getAnchorX() { return this.opts.x; } getAnchorY() { return this.opts.y; }
   }
   const globals = {
-    TextWordTarget: Target, chapterReadout, keepsakeNotes, REALM_GLYPHS, drawRealmGlyph, RELICS, SERIF: "Iowan Old Style", UI_HEX: { panel: 0, brass: 0xc8a85f, frame: 0 }, PALETTE: { cream: "cream", brass: "brass" }, PALETTE_HEX: { brass: 0xc8a85f },
+    returnThought, TextWordTarget: Target, chapterReadout, keepsakeNotes, REALM_GLYPHS, drawRealmGlyph, RELICS, SERIF: "Iowan Old Style", UI_HEX: { panel: 0, brass: 0xc8a85f, frame: 0 }, PALETTE: { cream: "cream", brass: "brass" }, PALETTE_HEX: { brass: 0xc8a85f },
     Phaser: { Scenes: { Events: { SHUTDOWN: "shutdown", POST_UPDATE: "postupdate" } }, Geom: { Polygon: { Earcut: earcut } } }, navigationAction,
     decorativeTween, reducedMotion, PRESENTATION_CHANGED, playSceneEventPulse: noop,
     isPuristToggleKey: () => false, playClack: noop, playChime: noop,
@@ -142,14 +144,14 @@ function fixture(satchel: string[] = [], cleared = 0, motionReduced = false) {
   };
   const Hub = new Function(...Object.keys(globals), code + "; return Hub;")(...Object.values(globals));
   const hub = new Hub();
-  for (const [i, arch] of Hub.geometry.ARCHES.entries()) state.realms[arch.id] = { cleared: i < cleared };
+  for (const [i, arch] of Hub.geometry.ARCHES.entries()) state.realms[arch.id] = { cleared: i < cleared, choices: {} };
   const keyboard = new Set<unknown>(); keyboard.add(hub.onKeyDown);
   Object.assign(hub, {
     scale: { width: 1920, height: 1080 }, store: { get: () => state }, events, data,
     archGraphics: new Map(), archGlows: new Map(), archSprites: new Map(), portalInstructionObjects: [],
     shelfDisplayObjects: [], shelfCaptions: [], zoneTargets: [], portalWordAnchors: [], stationWordAnchorReleases: [],
     activeZone: "portals", newGameRequest: 0, confirmingNewGame: false, focusedCompletedPortal: null, openingUtilityScene: false, almanacOverlayOpen: false, portalTypingPulseTimes: new Map(),
-    typingInput: new TypingInputController(), narration: { currentText: () => "", speaker: () => "", clear: noop, say: noop, clearAfter: noop },
+    typingInput: new TypingInputController(), narration: { currentText: () => "", speaker: () => "", clear: noop, say: noop, sayRaw: noop, clearAfter: noop },
     input: { keyboard: { on(_event: string, fn: unknown) { keyboard.add(fn); }, off(_event: string, fn: unknown) { keyboard.delete(fn); } } },
     scene: { launch(key: string, data: any) { launches.push({ key, data }); }, pause() { paused = true; }, isActive: () => !paused },
     add: {
@@ -173,7 +175,7 @@ function fixture(satchel: string[] = [], cleared = 0, motionReduced = false) {
     playHubActorFocus: noop, playHubArrivalFlecks: noop, playHubArrivalMaterialize: noop,
     focusStation: (station: any) => stationFocus.push(station), pulseStationTyping: noop, showPortalFloorCallGlow: noop, showPortalFloorCallWake: noop,
     onEnterPortal: noop, registerAccountZoneTargets: noop,
-    deskReflectionLineId() { return "hub_desk_none"; }, drawDeskReflectionCard() {}, playDeskReflectionWake() {}, playRunaAttention() {},
+    deskReflectionLineId() { return "hub_desk_none"; }, drawDeskBookmark() {}, playRunaAttention() {},
     chapterMenu: { handleKey: () => false, setCovered(value: boolean) { hub.hintsCovered = value; } },
   });
   installPresentation(hub, hub.store);
@@ -551,11 +553,11 @@ await suite("Runa's desk: the next arch works here, with the same checkpoint and
       const travel: unknown[] = [];
       f.hub.onEnterPortal = (...args: unknown[]) => travel.push(args);
       let card = 0;
-      f.hub.drawDeskReflectionCard = () => card++;
+      f.hub.drawDeskBookmark = () => card++;
       f.hub.drawArchLabels();
       f.hub.enterZone("desk", false);
       const page = f.hub.playReadout();
-      assertEqual(card, cleared ? 1 : 0, "the first stamp earns the desk card");
+      assertEqual(card, cleared ? 1 : 0, "the first stamp earns the desk bookmark");
       assert(f.hub.portalInstructionObjects.length && f.hub.portalInstructionObjects.every((o: any) => o.visible), "the lit arch stays labelled at the desk");
       assertEqual(page.words.map((w: any) => w.remaining), [next.label, "almanac"], "next arch then the book");
       assertEqual(page.task, "Type " + next.label + (saved ? " to resume." : " to enter."), "tell the player what the arch will do");
@@ -569,7 +571,22 @@ await suite("Runa's desk: the next arch works here, with the same checkpoint and
       assertEqual(travel, [[next.sceneKey, false]], "a new chapter or checkpoint, never a revisit");
     }
   }
+  const defense = fixture([], 5);
+  let starts = 0;
+  defense.hub.enterGreatBattle = () => { starts++; };
+  defense.hub.enterZone("desk", false);
+  const call = defense.hub.playReadout();
+  assertEqual(call.task, "Type defend holdfast.", "the command Runa suggests works at her desk");
+  assertEqual(call.words.map((w: any) => w.remaining), ["defend holdfast", "almanac"], "the battle and the book are distinct choices");
+  defense.type("defend");
+  defense.key("Escape");
+  assertEqual(starts, 0, "releasing the command keeps Wren at the desk");
+  defense.type("defend holdfast");
+  defense.type("portals");
+  defense.tick(330);
+  assertEqual(starts, 1, "the desk starts exactly one trip to the wall");
   const finished = fixture([], 5);
+  finished.state.realms["great-battle"] = { cleared: true, choices: {} };
   finished.hub.enterZone("desk", false);
   assertEqual(finished.hub.playReadout().words.map((w: any) => w.remaining), ["almanac"], "no phantom next arch after all five realms");
 });

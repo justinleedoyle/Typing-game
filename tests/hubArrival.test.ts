@@ -25,10 +25,10 @@ const code = ts.transpileModule(`${constants.join("\n")}\nclass Hub {
   bindShutdown() { ${shutdown!.getText(source)} }
 }`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
 const noop = () => {};
-const Hub = new Function("Phaser", "PRESENTATION_CHANGED", "setWrenPose", "playWrenFocus", "addIdleBreath", "playSceneEventPulse", code + "; return Hub;")(
+const Hub = new Function("Phaser", "PRESENTATION_CHANGED", "setWrenPose", "playWrenFocus", "addIdleBreath", "playSceneEventPulse", "reducedMotion", code + "; return Hub;")(
   { Scenes: { Events: { SHUTDOWN: "shutdown", RESUME: "resume" } } }, "presentation-changed",
   (sprite: any, pose: string, left = false) => { sprite.pose = pose; sprite.left = left; },
-  (sprite: any) => sprite.onFocus(), (scene: any) => scene.breaths++, (scene: any) => scene.pulses++,
+  (sprite: any) => sprite.onFocus(), (scene: any) => scene.breaths++, (scene: any) => scene.pulses++, (scene: any) => scene.store.get().reducedMotion,
 );
 
 interface Body {
@@ -89,6 +89,13 @@ await suite("Hub arrival: early zone navigation settles the actual half-material
   for (const reduced of [false, true]) {
     const f = fixture(reduced);
     f.hub.playHubArrivalMaterialize(461, 0xc8a85f);
+    if (reduced) {
+      assertEqual([f.timers.length, f.tweens.length], [0, 0], "reduced motion skips materialization");
+      f.hub.walkWrenTo(420, true);
+      assertEqual(fit(f.hub.wrenContainer), [420, 1000, 1, 1, 1], "still mode arrives on the station floor immediately");
+      assertEqual(f.tweens.length, 0, "there is no delayed walk to reclaim Wren");
+      continue;
+    }
     assertEqual(f.timers[0].ms, 150, "the original arrival delay remains unchanged");
     f.advance(300);
     const arrival = f.tweens[0];

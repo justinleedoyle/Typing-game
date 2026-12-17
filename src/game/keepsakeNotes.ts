@@ -20,13 +20,25 @@ const USES: Record<CombatEffectId, string> = {
   "companion-trip": "Trips an approaching foe in the Bell, Forge and Wood.",
 };
 
+// Once these are on the shelf, Wren has already left the place where
+// some of their combat effects applied. Describe a use still ahead.
+const HOLDFAST: Record<string, string> = {
+  "trident-token": "Aurland’s gift helps shape Wren’s answer at Holdfast.",
+  "bellows-hammer": "Forn’s gift helps shape Wren’s answer at Holdfast.",
+  "ettas-ledger": "At Holdfast, Etta can finish a short word for you.",
+  "shrine-token": "Steadies the first slip of each wave at Holdfast.",
+  "bone-flute": "The ghosts answer it when the old grief rises.",
+  "ghost-kings-promise": "At Holdfast, the king’s ghosts can stop an attacker.",
+  "wisp-cat": "She finds a path around the Quiet Lord.",
+  "ash-vial": "The ashes lend force to Wren’s answer at Holdfast.",
+};
+
 export function keepsakeNotes(id: string) {
   const relic = RELICS[id];
   const effect = RELIC_EFFECTS[id];
   if (!relic || !effect) return null;
-  const use = effect.combat ? USES[effect.combat.effect]
-    : effect.isCompanion ? "Can guide the haunts away when Holdfast calls."
+  const use = HOLDFAST[id] ?? (effect.combat ? USES[effect.combat.effect]
     : effect.alignment === "kindness" ? "Adds a quiet voice to the last battle."
-    : "Adds a forceful voice to the last battle.";
+    : "Adds a forceful voice to the last battle.");
   return { name: relic.name, flavor: relic.flavor, use, companion: effect.isCompanion };
 }

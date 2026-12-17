@@ -289,3 +289,16 @@ await suite("Wood completion: only its own checkpoint clears and revisits never 
   assertEqual(woodStep("unknown"), "arrival", "unknown stage safely falls back");
   assertEqual([woodIndex(-3, 2), woodIndex(8, 2), woodIndex(NaN, 2), woodIndex(1.5, 2)], [0, 2, 0, 0], "indices reject malformed input");
 });
+
+await suite("Wood checkpoint: a committed call brings the wisp-cat to the last page without a second choice", () => {
+  for (const companion of ["accepted", "declined"]) {
+    const save = emptySave();
+    save.realms["haunted-wood"] = { cleared: false, choices: { fork2: "bargain", companion } };
+    const f = fixture(save);
+    f.scene.fork2Choice = "bargain";
+    f.scene.startWispCatGate();
+    assertEqual(f.staged.includes("cat-beside-wren"), companion === "accepted", "only the accepted cat returns beside Wren");
+    assertEqual(f.targets.length, 0, "no repeated invite or duplicate answer");
+    assertEqual(f.store.get().satchel, [], "staging alone does not re-award the cat");
+  }
+});

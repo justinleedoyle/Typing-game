@@ -279,6 +279,7 @@ for (const [sceneName, feetY, passages] of [
   ]],
   ["HauntedWoodScene", 826, [
     ["the", "remembered", "rest", "now"],
+    ["someone", "still", "remembers", "you"],
     ["we", "are", "not", "forgotten"],
     ["the", "quiet", "is", "not", "empty"],
   ]],

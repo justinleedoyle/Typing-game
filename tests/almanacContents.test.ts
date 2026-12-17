@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import ts from "typescript";
 import { assert, assertEqual, suite } from "./_assert";
 import { ALMANAC_LORE_PAGES, lorePageIdsForRealm } from "../src/game/almanacLorePages";
-import { REALM_LORE, REALM_ORDER, quietLordFragment, realmPathSummary, winterRealmSummary, winterLorePageBody, winterLorePageMatchesChoices } from "../src/game/realmLore";
+import { REALM_LORE, REALM_ORDER, almanacAnswer, quietLordFragment, chapterRecord, winterLorePageBody, discoveryMatchesJourney } from "../src/game/realmLore";
 import { drawRealmGlyph, REALM_GLYPHS } from "../src/game/ui/realmGlyph";
 import { RELICS } from "../src/game/relics";
 import { emptySave, SaveStore, type SaveState } from "../src/game/saveState";
@@ -58,8 +58,8 @@ class FooterTarget implements WordTarget {
   playEntryWake() {} playIdleFloat() {} destroy() { this.destroyed++; }
 }
 const globals = {
-  drawRealmGlyph, REALM_GLYPHS, ALMANAC_LORE_PAGES, lorePageIdsForRealm, REALM_LORE, REALM_ORDER, quietLordFragment, realmPathSummary, winterRealmSummary,
-  winterLorePageBody, winterLorePageMatchesChoices, RELICS, TypingInputController, navigationAction,
+  almanacAnswer, drawRealmGlyph, REALM_GLYPHS, ALMANAC_LORE_PAGES, lorePageIdsForRealm, REALM_LORE, REALM_ORDER, quietLordFragment, chapterRecord,
+  winterLorePageBody, discoveryMatchesJourney, RELICS, TypingInputController, navigationAction,
   TextWordTarget: FooterTarget, SERIF: "serif", UI_CSS: { ink: "#2a1f12" }, UI_HEX: { brass: 1 }, PALETTE_HEX: {},
   iconFor: () => null, playChime() {}, playClack() {},
   attachWordBodyAnchor: (scene: any, body: Display, point: () => unknown) => {

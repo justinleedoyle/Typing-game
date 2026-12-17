@@ -3,10 +3,15 @@
 import { assert, assertEqual, suite } from "./_assert";
 import {
   REALM_LORE, REALM_ORDER, quietLordFragment, realmPathSummary, winterRealmSummary, winterLorePageMatchesChoices,
-  winterLorePageBody,
+  winterLorePageBody, almanacAnswer, chapterRecord, discoveryMatchesJourney,
 } from "../src/game/realmLore";
 import { ALMANAC_LORE_PAGES } from "../src/game/almanacLorePages";
 import { getRunaLine } from "../src/audio/runaLines";
+import { returnThought, type JourneyReturn } from "../src/game/journeyMemory";
+import { rememberWords } from "../src/game/revisitMemory";
+import { keepsakeNotes } from "../src/game/keepsakeNotes";
+import { emptySave } from "../src/game/saveState";
+import { selectFinalPhrase } from "../src/game/relicAlignment";
 import { navigationAction } from "../src/game/ui/navigationPolicy";
 
 const allWinterItems = ["hunters-horn", "firefly-lantern", "cairn-token", "pelt-of-the-old-one", "snow-fox-cub"];
@@ -214,4 +219,96 @@ await suite("The book remembers what Wren did before choosing to move on", () =>
     assert(passage.includes(foxApproach === "light" ? "light" : "knelt") && !passage.includes("without stopping"), "keeps the approach");
     assertEqual(passage.includes("no harm"), fox === "spared", "does not invent a promise");
   }
+});
+
+await suite("Library: Wren carries the last choice home, and has a different thought after a visit", () => {
+  const save = emptySave();
+  const paths: [JourneyReturn, string, string, RegExp][] = [
+    ["winter-mountain", "huntress", "bury", /stone/], ["winter-mountain", "firefly", "pelt", /pelt/],
+    ["sunken-bell", "chant", "free-king", /swim/], ["sunken-bell", "force", "claim-tongue", /ring/],
+    ["clockwork-forge", "forn", "peaceful", /arms/], ["clockwork-forge", "cabal", "fought", /heart/],
+    ["sky-island", "help-etta", "answer-kindly", /Scholar-Spirit/], ["sky-island", "beacon", "cut-tether", /wind/],
+    ["haunted-wood", "offering", "force", /Inga/], ["haunted-wood", "bone-flute", "bargain", /asked me/],
+  ];
+  for (const [id, fork1, fork2, detail] of paths) {
+    save.realms[id] = { cleared: false, choices: { fork1, fork2 } };
+    assertEqual(returnThought(id, save), null, "leaving early cannot give away the outcome");
+    save.realms[id]!.cleared = true;
+    const first = returnThought(id, save);
+    const later = returnThought(id, save, true);
+    assert(first && detail.test(first), id + " remembers the recorded action");
+    assert(later && later !== first, id + " avoids reliving the first seal on a return");
+    if (fork1 === "bone-flute") assert(!/Inga/.test(first + later), "neither reflection discloses the lost name");
+  }
+  assert(returnThought("great-battle", save)?.includes("try again"), "defeat leaves room to return");
+  save.realms["great-battle"] = { cleared: true, choices: {} };
+  assertEqual(returnThought("great-battle", save), null, "homecoming never asks Wren to try again");
+});
+
+await suite("Chapter memories: old conflicting stamps cannot undo a goodbye or add a different reward", () => {
+  const cases: [string, string, string, string, string, string, string][] = [
+    ["sunken-bell", "chant", "free-king", "glass-fish", "trident-token", "bells-tongue", "the-bells-tongue-song"],
+    ["clockwork-forge", "forn", "peaceful", "brass-songbird", "bellows-hammer", "sabotage-wrench", "apprentices-manifesto"],
+    ["sky-island", "help-etta", "cut-tether", "lantern-moth", "ettas-ledger", "beacon-spark", ""],
+    ["haunted-wood", "bone-flute", "bargain", "wisp-cat", "bone-flute", "shrine-token", "ingas-name"],
+  ];
+  for (const [realm, fork1, fork2, friend, earned, other, contrary] of cases) {
+    const save = emptySave();
+    save.satchel = [other, earned, earned, friend];
+    save.almanacLore = contrary ? [contrary] : [];
+    const choices = { fork1, fork2, companion: "leave" };
+    const progress = { cleared: true, choices };
+    save.realms[realm] = progress;
+    const before = JSON.stringify(save);
+    const goodbye = realmPathSummary(realm, choices, save.satchel).companion;
+    const page = chapterRecord(realm, progress, save);
+    assert(goodbye && page.passages.includes(goodbye), realm + " preserves an explicit farewell");
+    assertEqual(page.carriedIds, [earned], realm + " filters the opposing choice and duplicates");
+    if (contrary) assert(!discoveryMatchesJourney(realm, contrary, save), "contradictory stamps stay off the page");
+    assertEqual(JSON.stringify(save), before, "reading the book preserves the original save");
+    choices.companion = "accepted";
+    const joined = chapterRecord(realm, progress, save);
+    assertEqual(joined.carriedIds, [earned, friend], realm + " keeps earned company");
+    assert(!joined.passages.includes(goodbye), "a companion that joined cannot have stayed behind");
+  }
+  const sky = realmPathSummary("sky-island", { fork1: "beacon", ettaHelped: "yes" }, ["lantern-moth"]);
+  assert(sky.primary.includes("shelf") && !sky.companion, "shelving a book before taking the spark is distinct from staying with Etta");
+});
+
+await suite("Homecoming: all seven answers keep exact punctuation on the Almanac page", () => {
+  const save = emptySave();
+  const battle = { cleared: true, choices: {} as Record<string, string> };
+  save.realms["great-battle"] = battle;
+  assertEqual(almanacAnswer(save), null, "an older victory without a final page cannot invent a quote");
+  battle.choices.homecomingStarted = "yes";
+  const answers = new Set<string>();
+  for (const gear of [
+    [], ["hunters-horn"], ["hunters-horn", "bells-tongue"], ["master-key", "quiet-chant"],
+    ["snow-fox-cub", "ghost-kings-promise"], ["bellows-hammer", "trident-token", "shrine-token"],
+    ["bone-flute", "ash-vial", "golem-heart"],
+  ]) {
+    save.satchel = gear;
+    const answer = selectFinalPhrase(gear);
+    answers.add(answer);
+    assertEqual(almanacAnswer(save), answer, "the book quotes the sentence actually selected in the battle");
+  }
+  assertEqual(answers.size, 7, "all distinct final sentences are covered");
+  battle.cleared = false;
+  assertEqual(almanacAnswer(save), null, "an unfinished defense cannot reveal a final answer");
+});
+
+await suite("Revisits: a whole line settles without a second request to type", () => {
+  const words = ["cold,", "and", "still."];
+  const band = { interlude: "" };
+  const lines: string[] = [];
+  const commits = words.map((_, i) => rememberWords(words, i, line => lines.push(line), band));
+  assertEqual(lines, [], "registering a word cannot overwrite the opening thought");
+  commits[0]!(); commits[1]!();
+  assertEqual(band.interlude, "", "a partial sentence is not yet a farewell");
+  commits[2]!();
+  assertEqual(lines, ["cold,", "cold, and", "cold, and still."], "the passage grows on each completed word");
+  assertEqual(band.interlude, lines[2], "the last word and its punctuation survive the exit");
+  assert(keepsakeNotes("bellows-hammer")?.use.includes("Holdfast"), "the shelf avoids advertising Forge spells after the Forge");
+  assert(getRunaLine("finale_facet_grief_flute")?.text.includes("silent"), "the Bone Flute stays silent, even when it answers grief");
+  assert(getRunaLine("finale_facet_grief_countered")?.text.includes("promise"), "the Ghost-King pays off the bargain");
 });

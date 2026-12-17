@@ -243,7 +243,7 @@ const WAVE_DEFS: WaveDef[] = [
     bank: SUNKEN_BELL_WORD_BANK,
     baseY: 560,
     companionId: "glass-fish",
-    companionLine: "The glass-fish leaps the harbor wall. The wraiths follow it back.",
+    companionLine: "The glass-fish turns. The tide-wraiths follow her light.",
     label: "tide-wraiths",
   },
   {
@@ -267,7 +267,7 @@ const WAVE_DEFS: WaveDef[] = [
     bank: HAUNTED_WOOD_WORD_BANK,
     baseY: 580,
     companionId: "wisp-cat",
-    companionLine: "The wisp-cat leads the haunts back into the deep wood.",
+    companionLine: "The wisp-cat slips past the wall. The haunts follow her.",
     label: "wood-haunts",
   },
 ];
@@ -949,6 +949,8 @@ export class GreatBattleScene extends Phaser.Scene {
       this.band.setPortrait("band-portrait-runa", "Runa");
     } else if (speakerName === "Quiet Lord") {
       this.band.setPortrait("quiet-lord", "Quiet Lord");
+    } else if (speakerName === "Wren") {
+      this.band.setPortrait("wren-front", "Wren");
     } else if (speakerName === "Again") {
       this.band.setPortrait(undefined, "Again");
     } else {
@@ -3404,7 +3406,8 @@ export class GreatBattleScene extends Phaser.Scene {
       if (this.runOver) return;
       if (counteredBy) {
         // A relic answers it — neutralized, no challenge. The Lord flickers.
-        this.narration.say(FACET_LINES[facet.id].countered);
+        this.narration.say(counteredBy === "bone-flute"
+          ? "finale_facet_grief_flute" : FACET_LINES[facet.id].countered);
         const reply = `${keepsake} turns aside ${facet.name}.`;
         this.band.setObjective(reply);
         this.band.showNotice(reply, { label: "ally", itemId: counteredBy, durationMs: 1550 });
@@ -3954,7 +3957,7 @@ export class GreatBattleScene extends Phaser.Scene {
   // §5.5.9 — glass-fish: a lit corridor through the duel
   private applyGlassFishHitWindow(onDone: () => void): void {
     this.showRelicNotice("finale_companion_glass_fish", "ally");
-    this.band.setObjective("Type light while the glass-fish opens the corridor.");
+    this.band.setObjective("Type light to follow the glass-fish through his shadow.");
     const companion = this.showFinaleCompanionAction("glass-fish");
     // The corridor is the cue. Keep the word readable and playable throughout.
     const wordPos = { x: this.scale.width * 0.64, y: 500 };
@@ -4001,7 +4004,7 @@ export class GreatBattleScene extends Phaser.Scene {
     if (this.runOver || !roundTargets.some((target) =>
       this.activeTargets.includes(target) && !target.isComplete())) return;
     this.showRelicNotice("finale_companion_lantern_moth", "ally");
-    this.band.setObjective("Type throne to light the hall, or finish the duel words.");
+    this.band.setObjective("Type throne for the moth’s flash, or finish the duel words.");
     const companion = this.showFinaleCompanionAction("lantern-moth");
     this.playLanternMothThroneCue();
 
@@ -4466,7 +4469,7 @@ export class GreatBattleScene extends Phaser.Scene {
     this.watchingLord = false;
     const phrase = selectFinalPhrase(this.store.get().satchel);
     const words = phrase.split(" ");
-    this.setNarrator(`One word at a time, including punctuation. Spaces are optional.\n${phrase}`);
+    this.setNarrator(`Type your answer, including punctuation. Spaces are optional.\n${phrase}`);
     this.band.setObjective("Type the final phrase into Again.");
     this.runFinalPhraseWords(words, 0);
   }
@@ -4510,7 +4513,7 @@ export class GreatBattleScene extends Phaser.Scene {
           return;
         }
         this.watchingLord = true;
-        this.setNarrator(words.join(" "));
+        this.setNarrator(words.join(" "), "Wren");
         this.band.setObjective("");
         this.commitFinalVictory();
       },

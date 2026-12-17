@@ -19,12 +19,12 @@ function actualClass(file: string, name: string, methods: string[], constantName
 }
 const Forge = actualClass("ClockworkForgeScene", "Forge", ["startRevisit", "restoreForgeRevisitAftermath", "restoreForgeStage", "revisitMemoryWordPosition"],
   ["FLOOR_Y", "GOLEM_SPRITE_HEIGHT", "FOUNDRY_GROUND_Y", "FORGE_BELLOWS", "CATWALK_Y", "CATWALK_SURFACE_Y"]);
-const Wood = actualClass("HauntedWoodScene", "Wood", ["startRevisit", "restoreWoodRevisitAftermath"], ["WOOD_OFFERING"]);
+const Wood = actualClass("HauntedWoodScene", "Wood", ["startRevisit", "restoreWoodRevisitAftermath"], ["WOOD_OFFERING", "INGA_TREE_LINE"]);
 
-function fixture(kind: "forge" | "wood", choices: Record<string, string>, satchel: string[] = []) {
+function fixture(kind: "forge" | "wood", choices: Record<string, string>, satchel: string[] = [], won = false) {
   const realm = kind === "forge" ? "clockwork-forge" : "haunted-wood";
   const save = Object.freeze({ realms: Object.freeze({ [realm]: Object.freeze({ cleared: true,
-    choices: Object.freeze({ ...choices }) }) }), satchel: Object.freeze([...satchel]) });
+    choices: Object.freeze({ ...choices }) }), "great-battle": { cleared: won, choices: {} } }), satchel: Object.freeze([...satchel]) });
   const before = JSON.stringify(save), bodies: any[] = [], drawings: any[] = [], props: any[] = [];
   const body = (x: number, y: number) => ({ x, y, scene: true, children: [] as any[], data: {} as any,
     setPosition(x: number, y: number) { this.x = x; this.y = y; return this; },
@@ -38,6 +38,8 @@ function fixture(kind: "forge" | "wood", choices: Record<string, string>, satche
   } as any);
   const scene = kind === "forge" ? new Forge() : new Wood();
   let gates = 0, caption = "";
+  let start!: () => void;
+  let memory: string[] = [];
   Object.assign(scene, {
     store: { get: () => save }, scale: { width: 1920, height: 1080 }, wrenContainer: body(520, 460),
     peacefulGuards: [], fork1Choice: null, companionAwarded: false,
@@ -62,13 +64,18 @@ function fixture(kind: "forge" | "wood", choices: Record<string, string>, satche
         } }); drawings.push(drawing); return drawing;
       },
     },
+    drawInga(x: number, y: number) { this.ingaFigure = body(x, y); },
+    stageIngaAtTreeLine(restored: boolean) { this.stillWaiting = restored; },
     band: { setObjective: noop }, setNarrator(text: string) { caption = text; },
-    readThen() { gates++; }, deliverRevisitPassage() { throw new Error("memory skipped its reading gate"); },
+    readThen(continueReading: () => void) { gates++; start = continueReading; },
+    deliverRevisitPassage(words: string[]) { memory = words; },
   });
   scene.startRevisit();
   assertEqual(JSON.stringify(save), before, "aftermath staging never changes choices, completion, rewards or inventory");
   assertEqual(gates, 1, "the original deliberate reading gate still owns the memory");
-  return { scene, bodies, drawings, props, save, before, caption };
+  assertEqual(memory, [], "reading must finish before the memory begins");
+  start();
+  return { scene, bodies, drawings, props, save, before, caption, memory };
 }
 
 await suite("Forge aftermath: both worker routes and both final golem outcomes return to supported floor without replaying rewards", () => {
@@ -83,6 +90,7 @@ await suite("Forge aftermath: both worker routes and both final golem outcomes r
     assertEqual(f.scene.peacefulGuards, [], "aftermath figures never enter combat or guard targeting");
     for (let index = 0; index < 4; index++) {
       const word = f.scene.revisitMemoryWordPosition(index, 4);
+      assert(word.y >= 280, "even middle commands clear the growing memory at the top of the room");
       if (Math.abs(word.x - f.scene.wrenContainer.x) < 165) {
         assert(word.y <= f.scene.wrenContainer.y - 280, "the lower-floor memory words stay above Wren's hood");
       }
@@ -101,6 +109,7 @@ await suite("Forge aftermath: both worker routes and both final golem outcomes r
 await suite("Wood aftermath: offering, empty flute hollow and spent-fire mark persist independently without manufacturing names", () => {
   for (const fork1 of ["offering", "bone-flute"]) for (const fork2 of ["bargain", "force"]) {
     const f = fixture("wood", { fork1, fork2 });
+    assertEqual(!!f.scene.stillWaiting, fork1 === "bone-flute", "only a missed promise keeps the unnamed ghost waiting in the trees");
     assertEqual(f.props.map(p => p.texture), [fork1 === "offering" ? "wood-offering-shrine" : "wood-flute-hollow"], "the original chosen support survives the return");
     assertEqual(f.props[0].y, 812, "the physical remnant retains the original rooted floor");
     assertEqual(f.drawings.some(d => d.strokes.some((s: any[]) => s[0] === "fillRoundedRect")), fork1 === "offering", "only the offering shrine gains the remembered candle");
@@ -124,4 +133,16 @@ await suite("Wood aftermath: offering, empty flute hollow and spent-fire mark pe
   assert(!explicit.drawings.some(d => d.strokes.some((s: any[]) => s[0] === "lineBetween")), "a recorded bargain does not inherit fire from a stale vial");
   const unknown = fixture("wood", {}, ["shrine-token", "bone-flute", "ghost-kings-promise", "ash-vial"]);
   assertEqual([unknown.props, unknown.drawings], [[], []], "ambiguous old inventory leaves the scenery neutral");
+});
+
+await suite("Wood revisit: the king’s promise and the lost child’s name are separate promises", () => {
+  for (const fork1 of ["offering", "bone-flute"]) {
+    const before = fixture("wood", { fork1, fork2: "bargain" });
+    const after = fixture("wood", { fork1, fork2: "bargain" }, [], true);
+    assert(before.caption.includes("goes with you") && after.caption.includes("kept his promise"), "the Ghost-King cannot have kept his word before Holdfast");
+    for (const visit of [before, after]) {
+      assertEqual(visit.caption.includes("Inga"), fork1 === "offering", "Wren knows her name only after the offering");
+      assertEqual(visit.memory.join(" "), fork1 === "offering" ? "the remembered rest now" : "someone still remembers you", "a child still waiting for her name is never said to be at rest");
+    }
+  }
 });

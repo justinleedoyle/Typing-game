@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import ts from "typescript";
-import { REALM_LORE, REALM_ORDER, quietLordFragment } from "../src/game/realmLore";
+import { REALM_LORE, REALM_ORDER, almanacAnswer, quietLordFragment } from "../src/game/realmLore";
 import { RELICS } from "../src/game/relics";
 import { assert, assertEqual, suite } from "./_assert";
 
@@ -14,7 +14,7 @@ const code = ts.transpileModule(`${source.statements.filter(ts.isVariableStateme
     .map(declaration => `const ${declaration.getText(source)};`)).join("\n")}
 class Almanac { ${names.map(name => owner.members.find(method => method.name?.getText(source) === name)!.getText(source)).join("\n")} }
 return { Almanac, LEFT_PAGE_X, TOP_TEXT_Y, PAGE_TEXT_WIDTH };`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
-const { Almanac, LEFT_PAGE_X, TOP_TEXT_Y, PAGE_TEXT_WIDTH } = new Function("REALM_LORE", "REALM_ORDER", "RELICS", "UI_CSS", "quietLordFragment", code)(REALM_LORE, REALM_ORDER, RELICS, { ink: "#2a1f12" }, quietLordFragment);
+const { Almanac, LEFT_PAGE_X, TOP_TEXT_Y, PAGE_TEXT_WIDTH } = new Function("REALM_LORE", "REALM_ORDER", "RELICS", "UI_CSS", "almanacAnswer", "quietLordFragment", code)(REALM_LORE, REALM_ORDER, RELICS, { ink: "#2a1f12" }, almanacAnswer, quietLordFragment);
 
 // A measuring renderer double exercises the production method with unequal
 // glyph advances. The browser screenshot separately checks the bundled font.

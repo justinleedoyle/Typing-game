@@ -42,7 +42,7 @@ function fixture() {
   const input = new TypingInputController(store);
   const scene = Object.assign(new Opening(), {
     store, typingInput: input, wrenGender: null, narration: { clear: noop, say: noop }, setNarrator: noop,
-    drawIdentityChoiceCards: noop, clearIdentityChoiceCards: noop,
+    showOpeningWren: noop, drawIdentityChoiceCards: noop, clearIdentityChoiceCards: noop,
     study: { progress: (word: string, cursor: number) => impressions.push(word.slice(0, cursor)) },
     stageStudyTarget: (t: Target) => assert(!t.destroyed, "never stage a retired option"),
     time: { delayedCall: (_: number, fn: () => void) => timers.push(fn) },

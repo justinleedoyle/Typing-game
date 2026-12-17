@@ -1,4 +1,5 @@
 import { titleAction } from "../game/titleResume";
+import { returnThought, type JourneyReturn } from "../game/journeyMemory";
 import { keepsakeNotes } from "../game/keepsakeNotes";
 import { REALM_GLYPHS, drawRealmGlyph, type RealmGlyph } from "../game/ui/realmGlyph";
 import { chapterReadout, panelText, type PlayReadout } from "../game/ui/playReadout";
@@ -36,6 +37,7 @@ import {
   addLocalGroundShadow,
   addLivingLight,
   attachWordBodyAnchor,
+  playActorAttention,
   playClaimLine,
   playSceneEventPulse,
   type WordBodyAnchorHandle,
@@ -55,18 +57,12 @@ import hubBackdrop from "../../art/references/hub-portal-chamber-clean.png";
 import portalActiveSheet from "../../art/portal/portal-active-sheet.png";
 import runaSprite from "../../art/runa/runa-front.png";
 
-type HubArrivalSource =
-  | "opening"
-  | "winter-mountain"
-  | "sunken-bell"
-  | "clockwork-forge"
-  | "sky-island"
-  | "haunted-wood"
-  | "great-battle";
+type HubArrivalSource = "opening" | JourneyReturn;
 
 interface ChamberSceneData {
   store: SaveStore;
   arrival?: HubArrivalSource;
+  revisit?: boolean;
 }
 
 type Zone = "portals" | "desk" | "shelf" | "account";
@@ -162,12 +158,8 @@ const RUNA_DESK_STATION = {
   targetX: 250,
   targetY: 1046,
 } as const;
-const DESK_REFLECTION_CARD = {
-  x: 258,
-  y: 628,
-  width: 218,
-  height: 82,
-} as const;
+// The right-hand page of the painted book, just beyond its spine.
+const DESK_PAGE = { x: 251, y: 678 } as const;
 const ACCOUNT_PANEL = {
   x: 1788,
   y: 234,
@@ -191,7 +183,7 @@ const HUB_STATIONS = {
     width: RUNA_DESK_STATION.width,
     height: RUNA_DESK_STATION.height,
   },
-  almanac: { x: 230, y: 690, width: 185, height: 42 },
+  almanac: { x: 242, y: 714, width: 185, height: 42 },
   portalFloor: { x: 960, y: 962, width: 330, height: 46 },
   shelf: {
     x: SHELF_STATION.x,
@@ -211,8 +203,7 @@ const HUB_STATIONS = {
 const PORTAL_CALL_WORD_Y = Math.max(...ARCHES.map(arch => arch.baseY)) + 30;
 const SAVE_RETRY_WORD_Y = HUB_STATIONS.portalFloor.y - 360;
 const PORTAL_CALL_SOURCE_Y = HUB_STATIONS.portalFloor.y - 100;
-const HUB_FIRST_ARRIVAL_CAPTION_MS = 6_400;
-const HUB_SHORT_CAPTION_MS = 2_600;
+const HUB_ARRIVAL_CAPTION_MS = 6_400;
 
 // Default desk-line IDs. Realms with distinct consequences choose a line from
 // the saved branch below; absent history gets a neutral reflection.
@@ -259,6 +250,7 @@ export class PortalChamberScene extends Phaser.Scene {
   private ambientHandle?: SceneSoundscape;
   private focusedCompletedPortal: string | null = null;
   private hubArrival: HubArrivalSource | null = null;
+  private fromRevisit = false;
   private hubArrivalEpoch = 0;
   private hubArrivalInFlight = false;
   private hubArrivalTimer?: Phaser.Time.TimerEvent;
@@ -322,8 +314,8 @@ export class PortalChamberScene extends Phaser.Scene {
       display.task = "";
       if (!this.typingInput.hasPendingInput() && !this.guide?.cue?.text) {
         if (next) display.task = "Type " + next.label + (state.checkpoint?.scene === next.sceneKey ? " to resume." : " to enter.");
-        else if (inRoom && !display.caption) display.task = state.realms["great-battle"]?.cleared
-          ? "Type a realm or almanac." : "Type defend holdfast.";
+        else if (!state.realms["great-battle"]?.cleared) display.task = "Type defend holdfast.";
+        else if (inRoom && !display.caption) display.task = "Type a realm or almanac.";
       }
     }
     display.large = this.store.get().textScale === "large";
@@ -340,6 +332,7 @@ export class PortalChamberScene extends Phaser.Scene {
     this.settleHubArrival();
     this.store = data.store;
     this.hubArrival = data.arrival ?? null;
+    this.fromRevisit = data.revisit === true;
     this.archGraphics = new Map();
     this.archGlows = new Map();
     this.archSprites = new Map();
@@ -390,7 +383,7 @@ export class PortalChamberScene extends Phaser.Scene {
       frameWidth: 168,
       frameHeight: 338,
     });
-    preloadWren(this);
+    preloadWren(this, { profile: true });
   }
 
   create(): void {
@@ -558,7 +551,8 @@ export class PortalChamberScene extends Phaser.Scene {
   private walkWrenTo(targetX: number, animate: boolean): void {
     this.settleHubArrival();
     this.tweens.killTweensOf(this.wrenContainer);
-    if (!animate || targetX === this.wrenContainer.x) {
+    this.wrenContainer.setPosition(this.wrenContainer.x, WREN_Y).setScale(1);
+    if (!animate || reducedMotion(this) || targetX === this.wrenContainer.x) {
       this.wrenContainer.x = targetX;
       setWrenPose(this.wrenSprite, "front");
       addIdleBreath(this, this.wrenContainer, { dy: -4, durationMs: 2100 });
@@ -579,8 +573,37 @@ export class PortalChamberScene extends Phaser.Scene {
 
   // ─── Portal zone ──────────────────────────────────────────────────────────
 
+  /** Runa can send Wren straight to the wall, just as she can to any arch. */
+  private registerHoldfastTarget(): void {
+    let releaseAnchor = (): void => {};
+    const battleTarget = new TextWordTarget({
+      scene: this,
+      word: "defend holdfast",
+      x: HUB_STATIONS.portalFloor.x,
+      y: PORTAL_CALL_WORD_Y,
+      fontSize: 30,
+      frame: "inscription",
+      outline: true,
+      idleAlpha: 0.92,
+      onClaim: () => this.focusStation(HUB_STATIONS.portalFloor),
+      onAdvance: () => this.pulseStationTyping(HUB_STATIONS.portalFloor),
+      onSettled: () => this.commitZoneAction("Returning to Holdfast…"),
+      onComplete: () => {
+        releaseAnchor();
+        this.enterGreatBattle();
+      },
+    });
+    releaseAnchor = this.attachPortalFloorCallAnchor(battleTarget, 0x8b6ad8);
+    this.showPortalFloorCallGlow(0x8b6ad8);
+    this.showPortalFloorCallWake(0x8b6ad8);
+    this.typingInput.register(battleTarget);
+    this.zoneTargets.push(battleTarget);
+    battleTarget.playEntryWake({ delayMs: 80, durationMs: 230, offsetY: 0 });
+  }
+
   private registerPortalZoneTargets(): void {
     const state = this.store.get();
+    this.narration.clear();
     const firstUnclearedIdx = REALM_SEQUENCE.findIndex(
       (id) => !state.realms[id]?.cleared,
     );
@@ -597,51 +620,15 @@ export class PortalChamberScene extends Phaser.Scene {
         fontSize: 24,
         entryDelayMs: 40,
       });
-      // First-arrival narration — only while nothing is cleared yet (the
-      // "you're new here" state). On returns the desk reflections carry Runa.
-      if (!REALM_SEQUENCE.some((id) => state.realms[id]?.cleared)) {
-        this.narration.say("hub_first_arrival");
-        this.narration.clearAfter(HUB_FIRST_ARRIVAL_CAPTION_MS);
-      } else {
-        this.narration.clear();
-      }
     } else {
       const battleCleared = !!state.realms["great-battle"]?.cleared;
 
       if (!battleCleared) {
-        // All five realms cleared — show the final battle target.
-        let releaseAnchor = (): void => {};
-        const battleTarget = new TextWordTarget({
-          scene: this,
-          word: "defend holdfast",
-          x: HUB_STATIONS.portalFloor.x,
-          y: PORTAL_CALL_WORD_Y,
-          fontSize: 30,
-          frame: "inscription",
-          outline: true,
-          idleAlpha: 0.92,
-          onClaim: () => this.focusStation(HUB_STATIONS.portalFloor),
-          onAdvance: () => this.pulseStationTyping(HUB_STATIONS.portalFloor),
-          onSettled: () => this.commitZoneAction("Returning to Holdfast…"),
-          onComplete: () => {
-            releaseAnchor();
-            this.enterGreatBattle();
-          },
-        });
-        releaseAnchor = this.attachPortalFloorCallAnchor(battleTarget, 0x8b6ad8);
-        this.showPortalFloorCallGlow(0x8b6ad8);
-        this.showPortalFloorCallWake(0x8b6ad8);
-        this.typingInput.register(battleTarget);
-        this.zoneTargets.push(battleTarget);
-        battleTarget.playEntryWake({ delayMs: 80, durationMs: 230, offsetY: 0 });
-        this.narration.say("hub_all_cleared");
-        this.narration.clearAfter(HUB_SHORT_CAPTION_MS);
+        this.registerHoldfastTarget();
       } else {
         // The completed room keeps its earned places and book available.
         // Starting a replacement journey belongs in Profile, behind confirmation.
         this.registerDeskAlmanacTarget();
-        this.narration.say("hub_post_battle");
-        this.narration.clearAfter(HUB_SHORT_CAPTION_MS);
       }
     }
 
@@ -958,20 +945,24 @@ export class PortalChamberScene extends Phaser.Scene {
 
   private registerDeskZoneTargets(): void {
     const state = this.store.get();
-    const lastCleared = [...REALM_SEQUENCE]
-      .reverse()
-      .find((id) => state.realms[id]?.cleared) ?? "none";
-    this.narration.say(this.deskReflectionLineId(lastCleared));
-    if (lastCleared !== "none") {
-      this.drawDeskReflectionCard(lastCleared);
-      this.playDeskReflectionWake();
+    const returned = REALM_SEQUENCE.find(id => id === this.hubArrival && state.realms[id]?.cleared);
+    const lastCleared = returned ?? [...REALM_SEQUENCE].reverse().find(id => state.realms[id]?.cleared);
+    const home = state.realms["great-battle"]?.cleared;
+    if (!returned && home) {
+      this.narration.say(state.wrenGender === "boy" ? "hub_desk_saga"
+        : state.wrenGender === "girl" ? "hub_desk_magnus" : "hub_desk_home");
+    } else if (!returned && this.hubArrival === "great-battle") {
+      this.narration.say("hub_desk_again");
+    } else {
+      this.narration.say(this.deskReflectionLineId(lastCleared ?? "none"));
+      if (lastCleared) this.drawDeskBookmark(lastCleared);
     }
-    this.playRunaAttention();
 
     // Runa points to the next arch. Its name works right here, including
     // when that arch leads back to a checkpoint rather than a new chapter.
     const next = ARCHES.findIndex(arch => !state.realms[arch.id]?.cleared);
     if (next >= 0) this.registerRealmPortalTarget(ARCHES[next], next, false, { fontSize: 24, entryDelayMs: 40 });
+    else if (!home) this.registerHoldfastTarget();
     this.registerDeskAlmanacTarget();
     this.registerPortalReturnTarget(70);
   }
@@ -1001,64 +992,30 @@ export class PortalChamberScene extends Phaser.Scene {
       return ending === "answer-kindly" ? "hub_desk_sky_kind"
         : ending === "cut-tether" ? "hub_desk_sky_untethered" : "hub_desk_sky";
     }
+    if (realmId === "haunted-wood") {
+      const shrine = resolveRealmFork(realmId, "fork1", state.realms[realmId], state.satchel);
+      if (shrine === "bone-flute") return "hub_desk_wood_waiting";
+      if (shrine === "offering" || state.almanacLore.includes("ingas-name")) return "hub_desk_wood_inga";
+    }
     return DESK_LINE_IDS[realmId] ?? DESK_LINE_IDS["none"]!;
   }
 
-  private drawDeskReflectionCard(lastCleared: string): void {
+  private drawDeskBookmark(realm: string): void {
     this.clearDeskDisplay();
-
-    const clearedCount = REALM_SEQUENCE.filter((id) => this.store.get().realms[id]?.cleared).length;
-    const { x, y, width, height } = DESK_REFLECTION_CARD;
-    const card = this.add.container(x, y).setDepth(-0.18).setAlpha(0.9).setRotation(-0.035);
-    this.deskDisplayObjects.push(card);
-    this.stageDeskObject(card, 45);
-
-    const paper = this.add.graphics();
-    paper.fillStyle(UI_HEX.parchment, 0.66);
-    paper.fillRoundedRect(-width / 2, -height / 2, width, height, 8);
-    paper.lineStyle(1, UI_HEX.brass, 0.3);
-    paper.strokeRoundedRect(-width / 2, -height / 2, width, height, 8);
-    paper.lineStyle(1, UI_HEX.frame, 0.18);
-    paper.lineBetween(-width / 2 + 26, -16, width / 2 - 30, -18);
-    paper.lineBetween(-width / 2 + 30, 2, width / 2 - 46, -1);
-    paper.lineBetween(-width / 2 + 36, 19, width / 2 - 60, 17);
-    card.add(paper);
-
-    const corners = cornerTicks(this, width - 12, height - 10, {
-      inset: 5,
-      size: 8,
-      width: 1,
-    }).setAlpha(0.32);
-    card.add(corners);
-
-    const quill = this.add.graphics();
-    quill.lineStyle(2, UI_HEX.ink, 0.32);
-    quill.lineBetween(width / 2 - 48, -26, width / 2 - 14, 24);
-    quill.lineStyle(1, UI_HEX.brass, 0.34);
-    quill.strokeEllipse(width / 2 - 54, -29, 28, 11);
-    quill.strokeEllipse(width / 2 - 44, -19, 22, 9);
-    card.add(quill);
-
-    const stamps = this.add.graphics();
-    const startX = -width / 2 + 34;
-    const stampY = height / 2 - 18;
-    for (let i = 0; i < REALM_SEQUENCE.length; i += 1) {
-      const sx = startX + i * 22;
-      const filled = i < clearedCount;
-      stamps.lineStyle(1, filled ? UI_HEX.brass : UI_HEX.frame, filled ? 0.42 : 0.22);
-      stamps.strokeCircle(sx, stampY, 6);
-      if (filled) {
-        stamps.fillStyle(UI_HEX.brass, lastCleared === REALM_SEQUENCE[i] ? 0.34 : 0.22);
-        stamps.fillCircle(sx, stampY, 3.2);
-      }
+    const arch = ARCHES.find(a => a.id === realm);
+    if (!arch) return;
+    const page = this.add.graphics().setPosition(DESK_PAGE.x, DESK_PAGE.y)
+      .setDepth(-0.18).setRotation(-0.16).setScale(1, 0.68);
+    this.deskDisplayObjects.push(page);
+    // Warm the open page without covering the lamp, quill or book title.
+    for (let i = 1; i <= 6; i++) {
+      page.fillStyle(0xffd88a, 0.09);
+      page.fillEllipse(-14, 0, 24 + 14 * i, 8 + 8 * i);
     }
-    card.add(stamps);
-
-    addIdleBreath(this, card, {
-      dy: -1.5,
-      durationMs: 2400,
-      delayMs: 250,
-    });
+    drawRealmGlyph(page, arch.glyph, 0, 0, UI_HEX.ink, 0.87);
+    if (!reducedMotion(this)) {
+      this.tweens.add({ targets: page, alpha: { from: 0, to: 1 }, duration: 330, ease: "Sine.easeOut" });
+    }
   }
 
   private clearDeskDisplay(): void {
@@ -1067,65 +1024,6 @@ export class PortalChamberScene extends Phaser.Scene {
       obj.destroy();
     }
     this.deskDisplayObjects = [];
-  }
-
-  private stageDeskObject(
-    object: Phaser.GameObjects.GameObject,
-    delayMs: number,
-  ): void {
-    const item = object as Phaser.GameObjects.GameObject & {
-      alpha: number;
-      y: number;
-      setAlpha: (value: number) => Phaser.GameObjects.GameObject;
-      setY: (value: number) => Phaser.GameObjects.GameObject;
-    };
-    if (typeof item.y !== "number" || !item.setAlpha || !item.setY) return;
-
-    const baseY = item.y;
-    const finalAlpha = item.alpha;
-    item.setAlpha(0);
-    item.setY(baseY + 8);
-    this.time.delayedCall(delayMs, () => {
-      if (!object.scene) return;
-      this.tweens.add({
-        targets: item,
-        alpha: finalAlpha,
-        y: baseY,
-        duration: 220,
-        ease: "Sine.easeOut",
-      });
-    });
-  }
-
-  private playDeskReflectionWake(): void {
-    const { x, y, width, height } = DESK_REFLECTION_CARD;
-    const frame = this.add
-      .container(x, y)
-      .setDepth(8)
-      .setAlpha(0.46)
-      .setRotation(-0.035);
-    const g = this.add.graphics();
-    g.fillStyle(UI_HEX.brass, 0.035);
-    g.fillRoundedRect(-width / 2, -height / 2, width, height, 9);
-    g.lineStyle(1.5, UI_HEX.brass, 0.48);
-    g.strokeRoundedRect(-width / 2, -height / 2, width, height, 9);
-    frame.add(g);
-    frame.add(
-      cornerTicks(this, width, height, {
-        inset: 5,
-        size: 11,
-        width: 2,
-      }),
-    );
-    this.tweens.add({
-      targets: frame,
-      alpha: 0,
-      scaleX: 1.05,
-      scaleY: 1.08,
-      duration: 360,
-      ease: "Sine.easeOut",
-      onComplete: () => frame.destroy(),
-    });
   }
 
   // ─── Shelf zone ───────────────────────────────────────────────────────────
@@ -2769,6 +2667,18 @@ export class PortalChamberScene extends Phaser.Scene {
 
   private playHubArrival(): void {
     const arrival = this.hubArrival;
+    const state = this.store.get();
+    // Only on entering the library. Returning from a station or the book
+    // must not repeat Wren's thought or interrupt the next command.
+    const thought = arrival && arrival !== "opening" ? returnThought(arrival, state, this.fromRevisit) : null;
+    if (thought) {
+      this.narration.sayRaw(thought, { speakerName: "Wren" });
+    } else if (REALM_SEQUENCE.every(id => state.realms[id]?.cleared)) {
+      this.narration.say(state.realms["great-battle"]?.cleared ? "hub_post_battle" : "hub_all_cleared");
+    } else if (!REALM_SEQUENCE.some(id => state.realms[id]?.cleared)) {
+      this.narration.say("hub_first_arrival");
+    }
+    if (this.narration.currentText()) this.narration.clearAfter(HUB_ARRIVAL_CAPTION_MS);
     if (!arrival) return;
 
     const arch = ARCHES.find((a) => a.id === arrival);
@@ -2832,6 +2742,7 @@ export class PortalChamberScene extends Phaser.Scene {
   private playHubArrivalMaterialize(sourceX: number, color: number): void {
     if (!this.wrenContainer?.active || !this.wrenSprite?.active) return;
     this.settleHubArrival();
+    if (reducedMotion(this)) return;
     const epoch = this.hubArrivalEpoch;
     this.hubArrivalInFlight = true;
 
@@ -3156,31 +3067,8 @@ export class PortalChamberScene extends Phaser.Scene {
   }
 
   private playRunaAttention(): void {
-    const img = this.runaSprite;
-    if (!img?.active) return;
-
-    const originalX = img.x;
-    const originalY = img.y;
-    const originalScaleX = img.scaleX;
-    const originalScaleY = img.scaleY;
-    this.tweens.killTweensOf(img);
-    this.tweens.add({
-      targets: img,
-      x: originalX + 6,
-      y: originalY - 5,
-      scaleX: originalScaleX * 1.012,
-      scaleY: originalScaleY * 1.012,
-      duration: 135,
-      yoyo: true,
-      ease: "Sine.easeOut",
-      onComplete: () => {
-        if (!img.scene) return;
-        img.x = originalX;
-        img.y = originalY;
-        img.scaleX = originalScaleX;
-        img.scaleY = originalScaleY;
-        addIdleBreath(this, img, { dy: -4, durationMs: 2200, delayMs: 160 });
-      },
+    playActorAttention(this, this.runaSprite, {
+      towardX: this.wrenContainer?.x, scale: 1.034, durationMs: 380, tint: 0xffdfa4,
     });
   }
 
@@ -3190,6 +3078,7 @@ export class PortalChamberScene extends Phaser.Scene {
     const img = this.add
       .image(250, 1010, "runa-sprite")
       .setOrigin(0.5, 1);
+    img.setData("planted", true);
     this.runaSprite = img;
     // Foreground desk space leaves the first arch and its nameplate readable.
     img.setScale(280 / img.height);
@@ -3574,7 +3463,7 @@ export class PortalChamberScene extends Phaser.Scene {
   // ─── Wren character ───────────────────────────────────────────────────────
 
   private drawWren(x: number, y: number): Phaser.GameObjects.Container {
-    const c = this.add.container(x, y);
+    const c = this.add.container(x, y).setData("planted", true);
     c.add(addLocalGroundShadow(this, 94, 22, { y: 6, alpha: 0.32 }));
     this.wrenSprite = makeWrenSprite(this);
     c.add(this.wrenSprite);

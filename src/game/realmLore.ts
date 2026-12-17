@@ -5,7 +5,9 @@
 // text that swaps based on the choices made in that realm. The Almanac page
 // therefore looks different on every run.
 
-import type { RealmProgress } from "./saveState";
+import type { RealmProgress, SaveState } from "./saveState";
+import { chapterKeepsakes, companionOffered, resolveCompanionDecision, resolveRealmFork, type LaterRealm } from "./realmChoices";
+import { selectFinalPhrase } from "./relicAlignment";
 import { foxCanReturn } from "./winterMechanics";
 import { winterRouteMemory } from "./winterReturnRoute";
 
@@ -37,18 +39,18 @@ export const REALM_LORE: Record<string, RealmLore> = {
   "sunken-bell": {
     title: "The Sunken Bell",
     intro:
-      "The second portal opened underwater — or nearly so. The kingdom of Tide-Glass sat on the seafloor, its glass spires green with old light, and its bell had kept the same drowned rhythm for a hundred years.",
+      "Beyond the second portal, the glass spires of Tide-Glass glowed green beneath the sea. For a hundred years the bell had kept the same drowned rhythm.",
     endings: {
       chant:
-        "Wren opened the cathedral doors slowly, with a quiet chant. The doors parted with grace, and Wren carried the Quiet Chant onward.",
+        "Wren opened the cathedral doors slowly, with a quiet chant. The rhythm stayed with Wren.",
       force:
         "Wren forced the cathedral doors open with OPEN. A lock-bar came away from the doors and went into the satchel.",
       "free-king":
-        "King Aurland had been imprisoned inside the bell's voice since the silence began. Wren unspoke the binding word by word. The king surfaced, gasping, and pressed a trident token into Wren's palm.",
+        "Wren unspoke the binding word by word. King Aurland swam free, leaving a sealed letter and a trident token.",
       "claim-tongue":
-        "Wren reached beneath the bell and took its iron tongue. The bell went silent for good. The tide receded; whether that was a kindness remained uncertain.",
+        "Wren reached beneath the bell and took its iron tongue. The bell went silent for good.",
       glass:
-        "A glass-fish had watched from the harbor. When Wren welcomed the creature, it darted forward and tucked itself against the satchel.",
+        "The glass-fish led Wren up through the dark water. At the portal, she came too.",
     },
   },
 
@@ -58,7 +60,7 @@ export const REALM_LORE: Record<string, RealmLore> = {
       "The third portal opened in a wall of heat. The Forge had been running for three hundred years with no one at the bellows, and the golems had started giving themselves orders.",
     endings: {
       forn:
-        "Wren helped Forn repair the iron bellows. The old smith pressed a warm hammer into Wren's hands as a deep breath moved through the foundry.",
+        "Wren helped Forn repair the iron bellows. The smith’s hammer was still warm when it changed hands.",
       cabal:
         "Wren joined the apprentices and shut a furnace valve. The foundry slowed, and the cabal pressed a sabotage-wrench into Wren's palm.",
       peaceful:
@@ -66,43 +68,43 @@ export const REALM_LORE: Record<string, RealmLore> = {
       fought:
         "Wren fought the last two command-golems. When the final golem fell, Wren claimed the Golem-Heart.",
       songbird:
-        "A brass songbird had watched from a high corner of the Forge. When Wren welcomed it, the bird landed on Wren's shoulder and sang three notes.",
+        "Wren whistled. The brass songbird landed on Wren’s shoulder and answered with three notes.",
     },
   },
 
   "sky-island": {
     title: "The Sky-Island of Lanterns",
     intro:
-      "The fourth portal opened in golden air. The island had been tethered too low for years, and the lanterns the scholars hung from every surface were running out of moths.",
+      "The fourth portal opened in golden air. Above the hanging lanterns, a beacon lit the shelves of an island library. One book still needed a home.",
     endings: {
       "help-etta":
-        "Wren helped Scholar Etta return a book to the shelves. The beacon brightened, and Etta's Ledger came home with Wren.",
+        "Wren helped Scholar Etta return a book to the shelves and stayed for her ledger. The beacon brightened.",
       beacon:
-        "Wren took a curl of flame from the beacon. The lanterns dipped as the beacon dimmed; Wren carried away the Beacon-Spark.",
+        "Wren took a spark. The lanterns dipped as the beacon dimmed.",
       "answer-kindly":
         "Wren told the Scholar-Spirit, “you kept the light.” The summit lanterns brightened, and Wren carried away the Wind-Phrase.",
       "cut-tether":
-        "Wren pulled the thread binding the spirit to the beacon. The island lurched, then steadied as a freed wind rushed past. Wren kept the Tether-Cord.",
+        "Wren pulled the thread binding the spirit to the beacon. The wind broke free. Wren kept the cord.",
       moth:
-        "A lantern-moth had watched from the beacon. When Wren welcomed her, she flew down and settled on Wren's wrist.",
+        "The lantern-moth settled on Wren’s wrist and came home.",
     },
   },
 
   "haunted-wood": {
     title: "The Haunted Wood",
     intro:
-      "The fifth portal opened into fog. The wood had been haunted for two hundred years — not because anything bad lived there, but because no one had told the ghosts they could go.",
+      "The fifth portal opened into fog. A little ghost waited between the paths. Wren promised to find the name she had forgotten.",
     endings: {
       offering:
-        "At the crossroads shrine, Wren said, “i remember you.” The shrine glowed, and its keeper whispered Inga's name. Wren carried away the Shrine-Token.",
+        "At the shrine, Wren said, “i remember you.” The keeper whispered a name. Wren gave it back to the little ghost. “Inga.”",
       "bone-flute":
         "Wren took the bone flute from the shrine. The ghosts grew restless, and their whispers followed Wren along the path. The lost ghost's name remained unfound.",
       bargain:
-        "Wren answered the Ghost-King with remembrance: “you are not gone.” The king listened, bowed, and gave Wren the Ghost-King's Promise.",
+        "Wren told the Ghost-King, “you are not gone.” The king promised to stand by Wren when the old grief returned.",
       "light-grove":
         "Wren lit the grove and faced the Ghost-King. The Ash-Vial carried that choice home after the last ward held.",
       "wisp-cat":
-        "A wisp-cat appeared beside the root-throne. When Wren welcomed her, she pressed her glowing side against Wren's ankle and followed home.",
+        "Wren called to the wisp-cat. She came to stand at Wren’s feet, glowing softly.",
     },
   },
 };
@@ -122,61 +124,73 @@ export function quietLordFragment(realms: Readonly<Record<string, RealmProgress>
     ? "Again." : "Again".slice(0, count);
 }
 
+/** The battle and the study select from the same sealed satchel. An older
+ * victory with no homecoming marker has no evidenced closing line. */
+export function almanacAnswer(state: Pick<SaveState, "realms" | "satchel">): string | null {
+  const battle = state.realms["great-battle"];
+  return battle?.cleared && battle.choices.homecomingStarted === "yes"
+    ? selectFinalPhrase(state.satchel) : null;
+}
+
 export interface RealmPathSummary {
   primary: string;
   secondary?: string;
+  companion?: string;
 }
 
-/** Read recorded decisions without guessing from relics or rewriting old saves.
- * Forge's historical combined ending and earlier lore-key aliases still work.
- * An absent/unknown choice stays unrecorded instead of inventing a kind path. */
+const FAREWELLS: Record<LaterRealm, readonly [string, string]> = {
+  "sunken-bell": ["glass", "Wren let the glass-fish go. Her light drifted back into the deep."],
+  "clockwork-forge": ["songbird", "Wren left the brass songbird in the warmth of the Forge."],
+  "sky-island": ["moth", "Wren let the lantern-moth go. She rose into the golden air."],
+  "haunted-wood": ["wisp-cat", "The wisp-cat watched Wren go. Her light stayed in the clearing."],
+};
+
+/** Share the same branch and legacy reward evidence as the scenes. Missing
+ * or conflicting rewards cannot silently turn into a decision. */
 export function realmPathSummary(
   realmId: string,
   choices: Readonly<Record<string, string>> = {},
+  satchel: readonly string[] = [],
+  lore: readonly string[] = [],
 ): RealmPathSummary {
   const endings = REALM_LORE[realmId]?.endings;
   if (!endings) return { primary: "This realm's path is not recorded." };
-  let first: string | undefined = choices.fork1;
-  let second: string | undefined = choices.fork2;
-  switch (realmId) {
-    case "clockwork-forge": {
-      const legacy = /^(forn|cabal)-(peaceful|fought)$/.exec(choices.ending ?? "");
-      first ??= legacy?.[1];
-      second ??= legacy?.[2];
-      break;
-    }
-    case "sunken-bell":
-      if (second === "free-aurland") second = "free-king";
-      break;
-    case "sky-island":
-      if (first === "steal-flame") first = "beacon";
-      break;
-    case "haunted-wood":
-      if (second === "force") second = "light-grove";
-      break;
+  const noFirst = "The first path choice is not recorded.";
+  const noLast = "The final path choice is not recorded.";
+  if (realmId === "winter-mountain") {
+    return {
+      primary: choices.fork1 === "huntress" || choices.fork1 === "firefly" ? endings[choices.fork1] : noFirst,
+      secondary: choices.fork2 === "bury" || choices.fork2 === "pelt" ? endings[choices.fork2] : noLast,
+    };
   }
-  const validFirst: Record<string, readonly string[]> = {
-    "winter-mountain": ["huntress", "firefly"],
-    "sunken-bell": ["chant", "force"],
-    "clockwork-forge": ["forn", "cabal"],
-    "sky-island": ["help-etta", "beacon"],
-    "haunted-wood": ["offering", "bone-flute"],
-  };
-  const validSecond: Record<string, readonly string[]> = {
-    "winter-mountain": ["bury", "pelt"],
-    "sunken-bell": ["free-king", "claim-tongue"],
-    "clockwork-forge": ["peaceful", "fought"],
-    "sky-island": ["answer-kindly", "cut-tether"],
-    "haunted-wood": ["bargain", "light-grove"],
-  };
+  const realm = realmId as LaterRealm;
+  const progress = { choices, cleared: true };
+  const first = resolveRealmFork(realm, "fork1", progress, satchel);
+  const second = resolveRealmFork(realm, "fork2", progress, satchel);
+  let primary = first ? endings[first === "steal-flame" ? "beacon" : first] : noFirst;
+  if (first === "steal-flame" && (choices.ettaHelped === "yes" || lore.includes("scholar-ettas-last-volume"))) {
+    primary = "Etta’s book was safely on its shelf. " + primary;
+  }
+  const lastKey = second === "free-aurland" ? "free-king" : second === "force" ? "light-grove" : second;
+  const decision = companionOffered(realm, first, second) ? resolveCompanionDecision(realm, progress, satchel) : null;
+  const [welcome, goodbye] = FAREWELLS[realm];
   return {
-    primary: first && validFirst[realmId]?.includes(first)
-      ? endings[first]! : "The first path choice is not recorded.",
-    secondary: second && validSecond[realmId]?.includes(second)
-      ? endings[second]! : "The final path choice is not recorded.",
+    primary, secondary: lastKey ? endings[lastKey] : noLast,
+    companion: decision === "accepted" ? endings[welcome] : decision === "declined" ? goodbye : undefined,
   };
 }
 
+/** Use the same layout for all five chapters. Only the memories and the
+ * number of items Wren actually carried away determine the space needed. */
+export function chapterRecord(realmId: string, progress: RealmProgress, state: Pick<SaveState, "satchel" | "almanacLore">) {
+  if (realmId === "winter-mountain") return winterRealmSummary(progress, state.satchel);
+  const { primary, secondary, companion } = realmPathSummary(realmId, progress.choices, state.satchel, state.almanacLore);
+  return {
+    pathHeading: "Wren's path:", carriedHeading: "Carried away:",
+    passages: [primary, secondary, companion].filter(Boolean),
+    carriedIds: chapterKeepsakes(realmId as LaterRealm, progress, state.satchel),
+  };
+}
 
 export interface WinterRealmSummary {
   pathHeading: string;
@@ -244,6 +258,30 @@ export function winterRealmSummary(
     passages: [fox, trail, aftermath, farewell], companion,
     carriedIds: [...new Set(satchel.filter((id) => allowed.has(id)))],
   };
+}
+
+/** Check the history on every route to a discovery (contents, page turn,
+ * typed title and count). Stamps without contrary evidence remain readable. */
+export function discoveryMatchesJourney(
+  realm: string, id: string, state: Pick<SaveState, "realms" | "satchel">,
+): boolean {
+  const progress = state.realms[realm];
+  if (realm === "winter-mountain") return winterLorePageMatchesChoices(id, progress?.choices);
+  if (realm === "sunken-bell") {
+    const ending = resolveRealmFork(realm, "fork2", progress, state.satchel);
+    if (id === "king-auriands-promise") return ending !== "claim-tongue";
+    if (id === "the-bells-tongue-song") return ending !== "free-aurland";
+  }
+  if (realm === "clockwork-forge") {
+    const worker = resolveRealmFork(realm, "fork1", progress, state.satchel);
+    if (id === "forn-bellows-song") return worker !== "cabal";
+    if (id === "apprentices-manifesto") return worker !== "forn";
+  }
+  // Etta can be helped even if the player later takes a spark.
+  if (realm === "haunted-wood" && id === "ingas-name") {
+    return resolveRealmFork(realm, "fork1", progress, state.satchel) !== "bone-flute";
+  }
+  return true;
 }
 
 /** Old saves could stamp both branches after restarting an unfinished realm.

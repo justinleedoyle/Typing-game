@@ -1,4 +1,5 @@
 import { spellLetter } from "../mobileInput";
+import { rememberWords } from "../game/revisitMemory";
 import { chapterReadout, type PlayReadout } from "../game/ui/playReadout";
 import { beginAssetLoad, assetLoadBlocked } from "../game/assetLoadRecovery";
 import { installChapterMenu } from "../game/ui/pauseMenu";
@@ -486,6 +487,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
         if (this.wrenSprite.texture.key !== "wren-press" && !this.catwalkCue) bobWrenSprite(this.wrenSprite);
       },
       onMiss: () => {
+        if (this.revisit) return;
         // forgive-wave-miss (Shrine-Token): the first miss of a wave is spared
         // the flinch. Revisit-only (Shrine-Token is a later realm's relic).
         if (this.waveForgivenessReady) {
@@ -505,7 +507,8 @@ export class ClockworkForgeScene extends Phaser.Scene {
     // replaces the floating top-right HUD and the centered one-shot stack.
     this.band = new ConsoleBand(this, {
       quietPanels: true,
-      quietMeterRows: this.revisit ? 1 : 2,
+      showMeterShelf: !this.revisit,
+      quietMeterRows: 2,
       activity: () => (
         this.waveActive
         || (Boolean(this.bossContainer?.scene) && this.activeTargets.some(target => !target.isComplete()))) ? "combat" : "story",
@@ -516,10 +519,10 @@ export class ClockworkForgeScene extends Phaser.Scene {
     });
     const band = this.band;
 
-    new HeartSoulHud(this, {
+    if (!this.revisit) new HeartSoulHud(this, {
       getHeart: () => this.typingInput.getStats().getHeart(),
       getSoul: () => this.typingInput.getStats().getSoul(),
-      showSoul: !this.revisit,
+      showSoul: true,
       getCombo: () => this.typingInput.getStats().getCombo(),
       getCastReady: () => this.typingInput.getStats().canCast(this.spellCost),
       onCastReady: () => this.waveActive &&
@@ -660,7 +663,8 @@ export class ClockworkForgeScene extends Phaser.Scene {
       this.showFork1ChoiceCues();
     }
     if (["peaceful", "peaceful-answer", "fight"].includes(step)) this.showFork2ChoiceCues();
-    if (this.companionAwarded && ["companion-gate", "true-name-intro", "true-name", "ending"].includes(step)) {
+    if (this.companionAwarded && this.fork1Choice === "forn" && this.fork2Choice === "peaceful" &&
+        ["companion-gate", "true-name-intro", "true-name", "ending"].includes(step)) {
       this.showSongbirdCompanion();
       this.perchSongbirdOnWren(() => {}, true);
     }
@@ -735,6 +739,10 @@ export class ClockworkForgeScene extends Phaser.Scene {
     const second = resolveRealmFork("clockwork-forge", "fork2", progress, state.satchel);
     this.soundscape?.setMood(forgeSoundscapeMood("ending", first, second));
     this.restoreForgeRevisitAftermath(first, second);
+    if (this.companionAwarded && first === "forn" && second === "peaceful") {
+      this.showSongbirdCompanion();
+      this.perchSongbirdOnWren(() => {}, true);
+    }
     playPortalArrivalWake(this, this.wrenContainer, {
       kind: "ember",
       color: PALETTE_HEX.ember,
@@ -805,7 +813,6 @@ export class ClockworkForgeScene extends Phaser.Scene {
   }
 
   private deliverRevisitPassage(words: string[]): void {
-    this.narration.clear();
     let idx = 0;
     const advance = (): void => {
       if (idx >= words.length) {
@@ -818,6 +825,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
             () => this.scene.start("PortalChamberScene", {
               store: this.store,
               arrival: "clockwork-forge",
+              revisit: true,
             }),
           );
         });
@@ -826,11 +834,12 @@ export class ClockworkForgeScene extends Phaser.Scene {
       const word = words[idx];
       if (word === undefined) return;
       const pos = this.revisitMemoryWordPosition(idx, words.length);
-      listenToSpeaker(this.wrenSprite, pos.x);
+      if (!this.songbirdCompanion?.scene) listenToSpeaker(this.wrenSprite, pos.x);
       const target = this.makeWord({
         scene: this,
         word, ...pos, fontSize: 40,
         onProgress: (cursor, length) => this.room?.remember((idx + cursor / length) / words.length),
+        onSettled: rememberWords(words, idx, line => this.setNarrator(line), this.band),
         onComplete: () => {
           playChime();
           idx++;
@@ -844,9 +853,9 @@ export class ClockworkForgeScene extends Phaser.Scene {
   }
 
   private revisitMemoryWordPosition(idx: number, total: number): { x: number; y: number } {
-    // Follow the work across the room, clear of the people and the heart.
+    // Trace the tops of the two wheels, below the growing memory and above Wren.
     const f = total > 1 ? idx / (total - 1) : .5;
-    return { x: this.scale.width * (.305 + f * .45), y: idx === 0 || idx === total - 1 ? 430 : 145 };
+    return { x: this.scale.width * (.305 + f * .45), y: idx === 0 || idx === total - 1 ? 430 : 292 };
   }
 
   // ─── ACT 1 — Descent into the Forge ─────────────────────────────────────────
@@ -1862,7 +1871,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
     if (this.fork2Choice === "fought") { this.startFork2FightBranch(); return; }
     this.showPeacefulGuards();
     this.setNarrator(
-      "Two guard-golems remain. Give them a peaceful order for the Master Key, or fight them for a Golem Heart.",
+      "Two command-golems remain. Give them a peaceful order for the Master Key, or fight them for a Golem Heart.",
     );
     this.band.setObjective("Choose the final order for the forge.");
 
@@ -2229,7 +2238,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
   private startEnding(): void {
     this.clearActiveTargets();
     this.room?.engrave(3, this.fork2Choice);
-    this.setNarrator("You return to the portal. The Almanac stamps a new page.");
+    this.setNarrator("Feel how warm the page is. The Forge is still breathing.");
     this.band.setObjective("Forge journey complete. Press Enter or Space to return to the library.");
 
     // Determine ending key for almanac lore
@@ -3439,7 +3448,9 @@ export class ClockworkForgeScene extends Phaser.Scene {
       : speakerName === "Old Gregor" ? this.gregorSprite
       : speakerName === "Apprentice" ? this.apprenticeSprite : null;
     const memory = this.revisit ? this.bellowsWorkstation?.x ?? this.apprenticeCue?.x ?? this.revisitGolem?.x ?? null : null;
-    listenToSpeaker(this.wrenSprite, speaker?.scene ? speaker.getWorldTransformMatrix().tx : memory);
+    if (!this.songbirdCompanion?.scene || !this.revisit) {
+      listenToSpeaker(this.wrenSprite, speaker?.scene ? speaker.getWorldTransformMatrix().tx : memory);
+    }
     if (speaker?.scene) playActorAttention(this, speaker, {
       towardX: this.wrenContainer.x, lightFrom: "below", tint: PALETTE_HEX.ember,
     });

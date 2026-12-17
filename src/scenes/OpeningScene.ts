@@ -28,7 +28,8 @@ import {
 } from "../game/livingScene";
 import openingBackdrop from "../../art/references/opening-typewriter-study-clean.png";
 import { makeQuietLordSprite, preloadQuietLord } from "../game/quietLord";
-import { makeWrenSprite, preloadWren, setWrenPose } from "../game/wren";
+import { makeWrenCarryHands, makeWrenSprite, preloadWren, setWrenPose } from "../game/wren";
+import { makeSiblingDrawing } from "../game/siblingDrawing";
 import runaSprite from "../../art/runa/runa-front.png";
 import siblingSprite from "../../art/sibling/sibling-front.png";
 import siblingEmptyHands from "../../art/sibling/sibling-empty-hands.png";
@@ -82,7 +83,7 @@ export class OpeningScene extends Phaser.Scene {
   private openingWren: Phaser.GameObjects.Container | null = null;
   private openingWrenSprite: Phaser.GameObjects.Image | null = null;
   private openingDepartureStarted = false;
-  private siblingKeepsake: Phaser.GameObjects.Graphics | null = null;
+  private carryingHands?: Phaser.GameObjects.Container;
   private carriedKeepsake: Phaser.GameObjects.Graphics | null = null;
   private study?: StudyResponse;
   private identityChoiceCards: Phaser.GameObjects.Container[] = [];
@@ -122,7 +123,6 @@ export class OpeningScene extends Phaser.Scene {
     this.openingWrenSprite = null;
     this.openingDepartureStarted = false;
     this.awaitingSibling = false;
-    this.siblingKeepsake = null;
     this.study = undefined;
     this.identityChoiceCards = [];
     // Honor an existing gender choice on revisit / New Game+; null on a
@@ -140,7 +140,7 @@ export class OpeningScene extends Phaser.Scene {
     this.load.image("sibling-empty-hands", siblingEmptyHands);
     this.load.image("magnus-sprite", magnusSprite);
     preloadQuietLord(this);
-    preloadWren(this);
+    preloadWren(this, { carry: this.wrenGender !== "girl", profile: true });
   }
 
   create(): void {
@@ -241,7 +241,6 @@ export class OpeningScene extends Phaser.Scene {
       this.input.keyboard?.off("keydown", this.onKeyDown, this);
       this.clearIdentityChoiceCards();
       this.clearCarriedKeepsake();
-      this.siblingKeepsake = null;
       this.siblingPortrait = null;
       this.openingWren = null;
       this.openingWrenSprite = null;
@@ -315,17 +314,17 @@ export class OpeningScene extends Phaser.Scene {
   /** Beat 1 — Narrator intro, held until the reader continues. */
   private beat1(): void {
     this.checkpoint("arrival");
-    this.narration.say("opening_beat1_intro");
+    this.narration.say("opening_beat1_intro", { speakerName: null });
     this.readThen(() => this.beat2());
   }
 
-  /** Beat 2 — Runa descends, then waits for the reader. If Wren's
+  /** Beat 2 — Reveal Runa by the lamp and wait for the reader. If Wren's
    *  gender is already in saveState (revisit / New Game+), skip the identity
    *  prompt and go straight to the sibling appearance; otherwise route through
    *  Beat 2.5 to capture the choice. */
   private beat2(): void {
     this.checkpoint("runa");
-    this.narration.say("opening_beat2_runa_descends");
+    this.narration.say("opening_beat2_runa_descends", { speakerName: null });
     this.drawRuna();
     const next = this.wrenGender === null ? () => this.beat2_5() : () => this.beat3();
     // Reading pace belongs to the player; continued/replayed lines do not alter identity.
@@ -509,6 +508,7 @@ export class OpeningScene extends Phaser.Scene {
   /** Beat 8 — Wake the arch. The player names the destination in the chamber. */
   private beat8(): void {
     this.checkpoint("portal-name");
+    this.showOpeningWren();
     this.narration.say("opening_beat8_winter_woken");
 
     const target = this.makeStudyTarget({
@@ -535,8 +535,8 @@ export class OpeningScene extends Phaser.Scene {
     const isBoy = this.wrenGender === "boy";
     this.setNarrator(
       isBoy
-        ? "At the doorway, she holds the drawing out at last — both hands, no more hiding it. ‘Wren. I made you something.’"
-        : "At the doorway, the joke finally leaves his face. ‘Wren. I’ll be here. Don’t take long.’",
+        ? "Saga holds out the drawing at last. “Wren. I made you something.” A house, with a light in the window."
+        : "Magnus looks from you to the open door. “Wren. I’ll be here. Don’t take long.”",
       isBoy ? "Saga" : "Magnus",
     );
     this.playSiblingFarewell();
@@ -547,8 +547,9 @@ export class OpeningScene extends Phaser.Scene {
    *  Wren walks into, not a redundant second scene. */
   private beat10(): void {
     this.checkpoint("departure");
+    this.showOpeningWren();
     this.receiveSiblingKeepsake(true);
-    this.narration.say("opening_beat10_bridge_to_hub");
+    this.narration.say("opening_beat10_bridge_to_hub", { speakerName: null });
     this.readThen(() => {
       this.store.update((s) => {
         s.typewriterAwakened = true;
@@ -576,7 +577,6 @@ export class OpeningScene extends Phaser.Scene {
     this.study?.departure();
     playActorAttention(this, this.runaActor, { scale: 1.018, durationMs: 260 });
     playActorAttention(this, this.siblingActor, { scale: 1.035, durationMs: 300 });
-    this.pulseSiblingKeepsake();
 
     if (reducedMotion(this) || reducedFlashes(this)) return;
     this.playOpeningPortalFlecks({ ...TYPEWRITER_SOURCE, color: PALETTE_HEX.brass }, portal, 7, 90);
@@ -603,8 +603,9 @@ export class OpeningScene extends Phaser.Scene {
     if (this.openingWren?.scene) return this.openingWren;
 
     const actor = this.add.container(982, 936).setDepth(0).setAlpha(0);
-    const sprite = makeWrenSprite(this);
-    actor.add(addLocalGroundShadow(this, 92, 22, { y: 6, alpha: 0.3 }));
+    const sprite = makeWrenSprite(this, this.textures.exists("wren-profile") ? "listen" : "front");
+    sprite.setScale(320 / sprite.height);
+    actor.add(addLocalGroundShadow(this, 140, 24, { y: 6, alpha: 0.3 }));
     actor.add(sprite);
     this.openingWren = actor;
     this.openingWrenSprite = sprite;
@@ -622,14 +623,22 @@ export class OpeningScene extends Phaser.Scene {
     const actor = this.showOpeningWren();
     if (this.openingDepartureStarted) return actor;
     this.openingDepartureStarted = true;
-    if (this.openingWrenSprite) setWrenPose(this.openingWrenSprite, "walk");
+    this.tweens.killTweensOf(actor);
+    actor.setAlpha(1);
+    // Tuck the paper away before changing to the stepping pose. Otherwise
+    // both the paper and the painted carrying hands follow an empty sleeve.
+    this.clearCarriedKeepsake();
+    if (this.openingWrenSprite) {
+      setWrenPose(this.openingWrenSprite, "walk");
+      this.openingWrenSprite.setScale(320 / this.openingWrenSprite.height);
+    }
     this.tweens.add({
       targets: actor,
-      x: PORTAL_TARGET.x - 20,
-      y: PORTAL_TARGET.y + 130,
+      x: reducedMotion(this) ? actor.x : PORTAL_TARGET.x - 20,
+      y: reducedMotion(this) ? actor.y : PORTAL_TARGET.y + 130,
       alpha: 0.14,
-      scaleX: 0.9,
-      scaleY: 0.9,
+      scaleX: reducedMotion(this) ? 1 : 0.9,
+      scaleY: reducedMotion(this) ? 1 : 0.9,
       duration: 520,
       ease: "Sine.easeIn",
     });
@@ -637,37 +646,50 @@ export class OpeningScene extends Phaser.Scene {
   }
 
   private receiveSiblingKeepsake(immediate = false): void {
-    if (this.wrenGender !== "boy") return;
-    const held = { x: 20, y: -112 };
+    if (this.wrenGender !== "boy" || this.openingDepartureStarted) return;
+    const finish = (paper: Phaser.GameObjects.Graphics) => {
+      paper.setPosition(0, -171).setScale(1.32, 1.28).setAngle(-2).setAlpha(1);
+    };
     if (this.carriedKeepsake?.scene) {
       if (immediate || reducedMotion(this)) {
         this.tweens.killTweensOf(this.carriedKeepsake);
-        this.carriedKeepsake.setPosition(held.x, held.y).setScale(1).setAlpha(0.92);
+        finish(this.carriedKeepsake);
       }
       return;
     }
-    const prop = this.siblingKeepsake;
-    if (!prop?.scene || !this.siblingActor?.scene || !this.siblingPortrait?.scene ||
+    if (!this.siblingActor?.scene || !this.siblingPortrait?.scene ||
         !this.textures.exists("sibling-empty-hands")) return;
-    const world = prop.getWorldTransformMatrix().transformPoint(0, 0);
+    const world = this.siblingActor.getWorldTransformMatrix().transformPoint(6, -110);
     const wren = this.showOpeningWren();
+    const sprite = this.openingWrenSprite!;
+    setWrenPose(sprite, "carry");
+    sprite.setScale(320 / sprite.height);
     const start = wren.getWorldTransformMatrix().applyInverse(world.x, world.y);
-    this.tweens.killTweensOf(prop);
-    this.siblingActor.remove(prop);
-    wren.add(prop);
     this.siblingPortrait.setTexture("sibling-empty-hands");
-    this.siblingPortrait.setScale(260 / this.siblingPortrait.height);
-    this.siblingKeepsake = null;
-    this.carriedKeepsake = prop;
-    prop.setPosition(start.x, start.y).setScale(1).setAlpha(0.92);
+    this.siblingPortrait.setScale(270 / this.siblingPortrait.height);
+    // The paper only becomes a separate object when Saga lets go.
+    const paper = makeSiblingDrawing(this);
+    this.carriedKeepsake = paper;
+    wren.add(paper);
+    this.carryingHands = makeWrenCarryHands(this, sprite).setScale(sprite.scaleX, sprite.scaleY);
+    wren.add(this.carryingHands);
     if (immediate || reducedMotion(this)) {
-      prop.setPosition(held.x, held.y);
+      finish(paper);
       return;
     }
-    this.tweens.add({ targets: prop, x: held.x, y: held.y, duration: 420, ease: "Sine.easeInOut" });
+    // Keep the paper at full opacity as the receiving figure comes into view.
+    this.tweens.killTweensOf(wren);
+    wren.setAlpha(1);
+    paper.setPosition(start.x, start.y).setScale(1.08, 1.55).setAngle(-6);
+    this.tweens.add({
+      targets: paper, x: 0, y: -171, scaleX: 1.32, scaleY: 1.28, angle: -2,
+      alpha: 1, duration: 420, ease: "Sine.easeInOut",
+    });
   }
 
   private clearCarriedKeepsake(): void {
+    this.carryingHands?.destroy();
+    this.carryingHands = undefined;
     if (this.carriedKeepsake?.scene) {
       this.tweens?.killTweensOf(this.carriedKeepsake);
       this.carriedKeepsake.destroy();
@@ -733,7 +755,6 @@ export class OpeningScene extends Phaser.Scene {
       playActorAttention(this, this.runaActor, { scale: 1.015, durationMs: 190 });
     } else if (speakerName === "Saga" || speakerName === "Magnus") {
       playActorAttention(this, this.siblingActor, { scale: 1.025, durationMs: 190 });
-      if (speakerName === "Saga") this.pulseSiblingKeepsake();
     }
   }
 
@@ -742,24 +763,11 @@ export class OpeningScene extends Phaser.Scene {
       scale: 1.03,
       durationMs: 260,
     });
+    const wren = this.showOpeningWren();
     this.receiveSiblingKeepsake();
-  }
-
-  private pulseSiblingKeepsake(): void {
-    const prop = this.siblingKeepsake;
-    if (!prop?.scene) return;
-    const baseScaleX = prop.scaleX;
-    const baseScaleY = prop.scaleY;
-    prop.setScale(baseScaleX * 1.12, baseScaleY * 1.12);
-    prop.setAlpha(Math.min(1, prop.alpha + 0.16));
-    this.tweens.add({
-      targets: prop,
-      scaleX: baseScaleX,
-      scaleY: baseScaleY,
-      alpha: 0.92,
-      duration: 260,
-      ease: "Sine.easeOut",
-    });
+    if (this.wrenGender === "girl") {
+      playActorAttention(this, this.openingWrenSprite, { towardX: wren.x + 240, scale: 1.045, durationMs: 580 });
+    }
   }
 
   private makeStudyTarget(opts: StudyTargetOptions): TextWordTarget {
@@ -863,7 +871,7 @@ export class OpeningScene extends Phaser.Scene {
 
   /** Leave a clear sightline to Bjarn between Runa and the chair. */
   private drawRuna(): void {
-    const actor = this.add.container(244, 900).setAlpha(0).setDepth(-1);
+    const actor = this.add.container(244, 900).setAlpha(0).setDepth(-1).setData("planted", true);
     this.runaActor = actor;
     actor.add(addLocalGroundShadow(this, 180, 28, { y: 7, alpha: 0.32 }));
     addContainerWake(this, actor, {
@@ -883,8 +891,8 @@ export class OpeningScene extends Phaser.Scene {
     const img = this.add
       .image(0, 0, "runa-sprite")
       .setOrigin(0.5, 1);
-    // 420px tall — matches painted desk + chair proportions in this study.
-    img.setScale(420 / img.height);
+    // The same study and the same scale as the reunion.
+    img.setScale(365 / img.height);
     applySceneActorLighting(this, img);
     actor.add(img);
     this.tweens.add({
@@ -892,7 +900,7 @@ export class OpeningScene extends Phaser.Scene {
       x: 288,
       y: 945,
       alpha: 1,
-      duration: 850,
+      duration: reducedMotion(this) ? 0 : 850,
       ease: "Sine.easeOut",
       onComplete: () => addIdleBreath(this, actor, { dy: -4, durationMs: 2200 }),
     });
@@ -907,7 +915,7 @@ export class OpeningScene extends Phaser.Scene {
    */
   private drawSibling(): void {
     const isBoy = this.wrenGender === "boy";
-    const actor = this.add.container(isBoy ? 1240 : 1260, 950).setAlpha(0).setDepth(-1);
+    const actor = this.add.container(isBoy ? 1240 : 1260, 950).setAlpha(0).setDepth(-1).setData("planted", true);
     this.siblingActor = actor;
     addContainerWake(this, actor, {
       kind: "mote",
@@ -932,33 +940,18 @@ export class OpeningScene extends Phaser.Scene {
       .setOrigin(0.5, 1);
     // Magnus reads taller (older sibling) than Saga; both still sit below
     // doorway height so the painted portal stays legible past them.
-    img.setScale((isBoy ? 260 : 300) / img.height);
+    img.setScale((isBoy ? 270 : 350) / img.height);
     // Both siblings share the study's light, just like Runa and Wren.
     applySceneActorLighting(this, img);
     actor.add(img);
     this.siblingPortrait = img;
 
-    if (isBoy) {
-      const drawing = this.add.graphics().setPosition(24, -116).setAlpha(0.92);
-      drawing.fillStyle(0xf0dfbd, 0.92);
-      drawing.fillRoundedRect(-22, -24, 44, 36, 4);
-      drawing.lineStyle(2, 0xb98f49, 0.72);
-      drawing.strokeRoundedRect(-22, -24, 44, 36, 4);
-      drawing.lineStyle(1, 0x7b623d, 0.44);
-      drawing.lineBetween(-14, -5, -3, -14);
-      drawing.lineBetween(-3, -14, 10, 3);
-      drawing.lineBetween(-10, 6, 14, 6);
-      actor.add(drawing);
-      this.siblingKeepsake = drawing;
-    } else {
-      this.siblingKeepsake = null;
-    }
-
+    // Saga's portrait already contains the paper, behind her fingers.
     this.tweens.add({
       targets: actor,
       x: isBoy ? 1180 : 1198,
       alpha: 1,
-      duration: 760,
+      duration: reducedMotion(this) ? 0 : 760,
       ease: "Sine.easeOut",
       onComplete: () => addIdleBreath(this, actor, { dy: -3, durationMs: 2100 }),
     });

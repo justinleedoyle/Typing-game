@@ -1,3 +1,4 @@
+import { rememberWords } from "../game/revisitMemory";
 import { chapterReadout, type PlayReadout } from "../game/ui/playReadout";
 import { beginAssetLoad, assetLoadBlocked } from "../game/assetLoadRecovery";
 import { installChapterMenu } from "../game/ui/pauseMenu";
@@ -494,12 +495,13 @@ export class SunkenBellScene extends Phaser.Scene {
     // empty right-side slot so late-game icon overflows never collide with it.
     this.band = new ConsoleBand(this, {
       quietPanels: true,
+      showMeterShelf: !this.revisit,
       quietMeterRows: 1,
       activity: () => (this.rhythmPracticeActive || this.breathActive || this.beatPhase !== "free") ? "combat" : "story",
       portraitKey: "band-portrait-runa",
       portraitName: "Runa",
       passiveIconIds: this.combat.passiveRelicIds,
-      maxOneShots: 1,
+      maxOneShots: this.revisit ? 0 : 1,
     });
     const band = this.band;
     this.createEchoDim();
@@ -518,13 +520,14 @@ export class SunkenBellScene extends Phaser.Scene {
         if (this.rhythmPracticeActive) this.rhythmPracticeCoach?.setText("Good. Finish the remaining letters freely.");
       },
       onMiss: () => {
+        if (this.revisit) return;
         if (this.rhythmPracticeActive) return;
         flashWrenMiss(this.wrenSprite);
         if (!reducedMotion(this)) this.cameras.main.shake(120, 0.002);
       },
       onClaim: () => playClaim(),
     });
-    new HeartSoulHud(this, {
+    if (!this.revisit) new HeartSoulHud(this, {
       getHeart: () => this.typingInput.getStats().getHeart(),
       getSoul: () => this.typingInput.getStats().getSoul(),
       showSoul: false,
@@ -721,7 +724,7 @@ export class SunkenBellScene extends Phaser.Scene {
       case "companion-answer": this.showCompanionAnswer(saved?.data.accepted === true); break;
       case "true-name": this.startTrueNamePassage(); break;
       case "ending":
-        if (resolveCompanionDecision("sunken-bell", this.store.get().realms["sunken-bell"], this.store.get().satchel) === "accepted") this.showGlassFishCompanion();
+        if (this.fork2Choice === "free-aurland" && resolveCompanionDecision("sunken-bell", this.store.get().realms["sunken-bell"], this.store.get().satchel) === "accepted") this.showGlassFishCompanion();
         this.startEnding(); break;
       default: this.startArrival();
     }
@@ -761,6 +764,9 @@ export class SunkenBellScene extends Phaser.Scene {
     let words: string[];
 
     if (ending === "free-aurland") {
+      if (resolveCompanionDecision("sunken-bell", state.realms["sunken-bell"], state.satchel) === "accepted") {
+        this.showGlassFishCompanion();
+      }
       narratorLine = "The water is clearer. King Aurland sent word.";
       words = ["the", "deep", "is", "listening"];
     } else if (ending === "claim-tongue") {
@@ -789,6 +795,7 @@ export class SunkenBellScene extends Phaser.Scene {
             () => this.scene.start("PortalChamberScene", {
               store: this.store,
               arrival: "sunken-bell",
+              revisit: true,
             }),
           );
         });
@@ -805,6 +812,7 @@ export class SunkenBellScene extends Phaser.Scene {
         y: wordPos.y,
         fontSize: 40,
         onProgress: (c, n) => reflect(c / n),
+        onSettled: rememberWords(words, idx, line => this.setNarrator(line), this.band),
         onComplete: () => {
           playChime();
           idx += 1;
@@ -1888,7 +1896,7 @@ export class SunkenBellScene extends Phaser.Scene {
     this.dismissDescentLanterns();
     this.setStoryObjective("Answer Old Olin. Type the words shown freely.");
     this.drawOlin();
-    if (index === 3) this.setNarrator("i taught the bell its name. i can teach you if you let me.", "Old Olin");
+    if (index === 3) this.setNarrator("i taught the bell its name once. i can teach you how to listen.", "Old Olin");
     this.showOlinExchange(index);
   }
 
@@ -1901,7 +1909,7 @@ export class SunkenBellScene extends Phaser.Scene {
       return;
     }
     if (index === 2) {
-      this.setNarrator("i taught the bell its name. i can teach you if you let me.", "Old Olin");
+      this.setNarrator("i taught the bell its name once. i can teach you how to listen.", "Old Olin");
       this.readThen(() => this.showOlinExchange(3));
       return;
     }
@@ -3183,8 +3191,8 @@ export class SunkenBellScene extends Phaser.Scene {
       if (!this.aurlandImage?.scene) this.showAurland();
       this.bindings?.(3);
       this.showAurlandToken();
-      this.setNarrator("Aurland swims free. He presses a trident token into your hand before he goes.");
-      this.setStoryObjective("Aurland's trident token is yours. Continue toward the surface.");
+      this.setNarrator("Aurland swims free. He presses a trident token into your hand and leaves you a letter sealed in wax.");
+      this.setStoryObjective("Keep the king’s letter and trident token. Continue toward the surface.");
       this.readThen(() => {
         this.clearAurlandToken();
         this.hideAurland();
@@ -3283,14 +3291,17 @@ export class SunkenBellScene extends Phaser.Scene {
   private showGlassFishCompanion(): void {
     if (this.glassFishCompanion?.scene) return;
     const together = resolveCompanionDecision("sunken-bell", this.store.get().realms["sunken-bell"], this.store.get().satchel) === "accepted";
-    const here = together ? 1104 : 1220;
+    // On a return the doorway stands open. Keep her on Wren's outer
+    // shoulder, out of the path of the reflections coming from the nave.
+    const here = this.revisit ? this.wrenContainer.x - 118 : together ? 1104 : 1220;
+    const level = this.revisit ? this.wrenContainer.y - 70 : 718;
     const still = reducedMotion(this);
     const fish = stageCompanionCameo(this, {
       textureKey: "bell-companion-glass-fish",
       startX: still || together ? here : 1300,
-      startY: still || together ? 718 : 751,
+      startY: still || together ? level : 751,
       x: here,
-      y: 718,
+      y: level,
       entranceMs: still ? 0 : 200, arrivalImpact: false,
       height: 96,
       depth: 43,
@@ -3318,12 +3329,12 @@ export class SunkenBellScene extends Phaser.Scene {
     this.swimFish = (join, f) => {
       if (!fish.active) return;
       const turn = !join && f > 0;
-      sprite.setFlipX(turn);
+      sprite.setFlipX(this.revisit || turn);
       const motion = reducedMotion(this) && f < 1 ? 0 : f;
-      fish.x = 1220 + motion * (join ? -116 : 154);
+      fish.x = this.revisit ? here : 1220 + motion * (join ? -116 : 154);
       sprite.y = (join ? -10 : -47) * motion;
-      glow.setPosition(turn ? 7 : -7, sprite.y - 43);
-      glow.setAlpha((.16 + .84 * f) * (reducedFlashes(this) ? .5 : 1));
+      glow.setPosition(this.revisit || turn ? 7 : -7, sprite.y - 43);
+      glow.setAlpha((.16 + .84 * f) * (reducedFlashes(this) ? .5 : 1) * (this.revisit ? .42 : 1));
       sprite.setAlpha(1 - (turn ? .34 * f : 0));
     };
     this.swimFish(true, together ? 1 : 0);
@@ -3340,7 +3351,7 @@ export class SunkenBellScene extends Phaser.Scene {
 
   private startTrueNamePassage(): void {
     this.checkpoint("true-name");
-    if (resolveCompanionDecision("sunken-bell", this.store.get().realms["sunken-bell"], this.store.get().satchel) === "accepted") this.showGlassFishCompanion();
+    if (this.fork2Choice === "free-aurland" && resolveCompanionDecision("sunken-bell", this.store.get().realms["sunken-bell"], this.store.get().satchel) === "accepted") this.showGlassFishCompanion();
     this.clearActiveTargets();
     this.narration.say("sunken_truename_intro");
     this.setStoryObjective("Type the bell's true name, including spaces and punctuation. No rhythm needed.");
@@ -3376,7 +3387,7 @@ export class SunkenBellScene extends Phaser.Scene {
     });
 
     this.showAlmanacStamp(() => {
-      this.setNarrator("The Sunken Bell rests in the Almanac. The way back to Holdfast is open.");
+      this.setNarrator("The ink ripples around the second seal. Beyond the arch, a lamp is burning in the library.");
       this.setStoryObjective("The Sunken Bell is remembered. Continue to return to the library.");
       this.readThen(() => {
         this.setStoryObjective("Returning to the portal library…");

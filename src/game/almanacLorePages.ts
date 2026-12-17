@@ -86,7 +86,7 @@ export const ALMANAC_LORE_PAGES: Record<string, AlmanacLorePage> = {
     realmId: "sunken-bell",
     title: "King Aurland's Promise",
     body:
-      "Aurland had been bound inside the bell's voice for a century and could not stop hearing himself silenced. When Wren unmade the binding word by word, the king surfaced gasping and pressed his trident token into Wren's palm. “Find me again,” he said, “if you are ever pulled down.”",
+      "Aurland had been bound inside the bell's voice for a century and could not stop hearing himself silenced. When Wren unmade the binding word by word, the king swam free. He pressed his trident token and a letter sealed in wax into Wren’s hands. “Find me again,” he said, “if you are ever pulled down.”",
   },
 
   "the-bells-tongue-song": {
@@ -130,7 +130,7 @@ export const ALMANAC_LORE_PAGES: Record<string, AlmanacLorePage> = {
     realmId: "clockwork-forge",
     title: "Forn's Bellows Song",
     body:
-      "Forn had timed his work to a four-beat hammer song since he was a boy, and he taught it to Wren now. “You don't keep tempo,” he said, marking it out on the anvil-edge — one, two, three, rest. “You let the metal keep tempo, and you follow where it goes.” When the bellows drew their first full breath in three hundred years, he wrapped his spare hammer in cloth and pressed it into Wren's hands, still warm from the fire.",
+      "Forn had timed his work to a four-beat hammer song since he was a boy, and he taught it to Wren now. “You don't keep tempo,” he said, marking it out on the anvil-edge — one, two, three, rest. “You let the metal keep tempo, and you follow where it goes.” When the bellows drew their first full breath in three hundred years, he wrapped his hammer in cloth and pressed it into Wren's hands, still warm from the fire.",
   },
 
   "apprentices-manifesto": {

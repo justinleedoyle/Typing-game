@@ -1,3 +1,4 @@
+import { rememberWords } from "../game/revisitMemory";
 import { chapterReadout, type PlayReadout } from "../game/ui/playReadout";
 import { beginAssetLoad, assetLoadBlocked } from "../game/assetLoadRecovery";
 import { installChapterMenu } from "../game/ui/pauseMenu";
@@ -553,6 +554,7 @@ export class SkyIslandScene extends Phaser.Scene {
     // replaces the floating top-right HUD and the centered one-shot stack.
     this.band = new ConsoleBand(this, {
       quietPanels: true,
+      showMeterShelf: !this.revisit,
       quietMeterRows: offensiveOneShots.length > 0 ? 2 : 1,
       activity: () => (
         this.templeBeamsActive
@@ -578,12 +580,13 @@ export class SkyIslandScene extends Phaser.Scene {
     this.typingInput.setKeystrokeHooks({
       onCorrect: () => bobWrenSprite(this.wrenSprite),
       onMiss: () => {
+        if (this.revisit) return;
         flashWrenMiss(this.wrenSprite);
         if (!reducedMotion(this)) this.cameras.main.shake(80, 0.002);
       },
       onClaim: () => playClaim(),
     });
-    new HeartSoulHud(this, {
+    if (!this.revisit) new HeartSoulHud(this, {
       getHeart: () => this.typingInput.getStats().getHeart(),
       getSoul: () => this.typingInput.getStats().getSoul(),
       showSoul: offensiveOneShots.length > 0,
@@ -691,7 +694,7 @@ export class SkyIslandScene extends Phaser.Scene {
       || saved.step === "true-name" || saved.step === "ending"
     );
     this.setAmbientLanternFieldAlpha(kindnessSettled ? 1 : 0.42, 0);
-    if (this.companionChoice === "take" && (saved.step === "true-name" || saved.step === "ending")) this.restoreMothPerch();
+    if (this.fork1Choice === "help-etta" && this.companionChoice === "take" && (saved.step === "true-name" || saved.step === "ending")) this.restoreMothPerch();
     switch (saved.step) {
       case "path": this.resumePath(Math.max(0, Math.min(PATH_BEATS.length - 1, index)), data.reading === true); break;
       case "lighter": this.startLanternLighter(); break;
@@ -918,7 +921,7 @@ export class SkyIslandScene extends Phaser.Scene {
 
   private startRevisit(): void {
     this.stageSkyRevisitAftermath();
-    if (this.companionChoice === "take") this.restoreMothPerch();
+    if (this.fork1Choice === "help-etta" && this.companionChoice === "take") this.restoreMothPerch();
     this.terrace?.summit(this.fork1Choice === "help-etta", this.fork2Choice === "answer-kindly", false);
     playPortalArrivalWake(this, this.wrenContainer, {
       kind: "mote",
@@ -995,6 +998,7 @@ export class SkyIslandScene extends Phaser.Scene {
             () => this.scene.start("PortalChamberScene", {
               store: this.store,
               arrival: "sky-island",
+              revisit: true,
             }),
           );
         });
@@ -1015,6 +1019,7 @@ export class SkyIslandScene extends Phaser.Scene {
         burstColor: null,
         onProgress: (c, n) => this.terrace?.memory(idx, words.length, c / n),
         onClaim: () => playWrenFocus(this.wrenSprite),
+        onSettled: rememberWords(words, idx, line => this.setNarrator(line), this.band),
         onComplete: () => {
           playWrenAction(this.wrenSprite);
           playChime();

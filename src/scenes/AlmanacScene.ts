@@ -11,8 +11,8 @@ import {
 import { PALETTE, PALETTE_HEX, SERIF } from "../game/palette";
 import { UI_CSS, UI_HEX } from "../game/ui/uiTheme";
 import {
-  REALM_LORE, REALM_ORDER, realmPathSummary, winterRealmSummary, quietLordFragment,
-  winterLorePageMatchesChoices, winterLorePageBody,
+  REALM_LORE, REALM_ORDER, almanacAnswer, chapterRecord, quietLordFragment,
+  discoveryMatchesJourney, winterLorePageBody,
 } from "../game/realmLore";
 import { RELICS } from "../game/relics";
 import type { SaveStore } from "../game/saveState";
@@ -178,6 +178,8 @@ export class AlmanacScene extends Phaser.Scene {
     if (waiting) lines.push(waiting + (waiting === 1 ? " discovery awaits its realm’s seal." : " discoveries await their realms’ seals."));
     if (companions.length) lines.push("Companions · " + companions.join(", "));
     if (fragment) lines.push((fragment === "Again." ? "The final mark" : "The Quiet Lord whispers") + " · “" + fragment + "”");
+    const answer = almanacAnswer(state);
+    if (answer) lines.push("Wren’s answer · “" + answer + "”");
     return lines.join("\n");
   }
 
@@ -349,11 +351,12 @@ export class AlmanacScene extends Phaser.Scene {
   private buildPageStack(stampedLoreIds: string[]): AlmanacPageEntry[] {
     const stack: AlmanacPageEntry[] = [{ kind: "overview" }];
     const stamped = new Set(stampedLoreIds);
+    const state = this.store.get();
     for (const realmId of this.clearedRealms) {
       stack.push({ kind: "realm", realmId });
       for (const loreId of lorePageIdsForRealm(realmId)) {
         if (stamped.has(loreId) && ALMANAC_LORE_PAGES[loreId] &&
-            (realmId !== "winter-mountain" || winterLorePageMatchesChoices(loreId, this.store.get().realms[realmId]?.choices))) {
+            discoveryMatchesJourney(realmId, loreId, state)) {
           stack.push({ kind: "lore", loreId, realmId });
         }
       }
@@ -423,87 +426,35 @@ export class AlmanacScene extends Phaser.Scene {
       },
     );
 
-    // Winter records all four decisions, including the earned/declined fox.
-    // Later chapters record both forks without inferring choices from relics.
-    if (realmId === "winter-mountain") {
-      const summary = winterRealmSummary(realmProgress, state.satchel);
-      this.addPageText(RIGHT_PAGE_X, TOP_TEXT_Y, summary.pathHeading, {
-        fontSize: "30px", fontStyle: "italic", color: PAGE_INK_DIM,
+    // Every chapter reserves the space its actual satchel rows need.
+    // Let short memories sit together and longer ones grow into the page.
+    const path = chapterRecord(realmId, realmProgress, state);
+    this.addPageText(RIGHT_PAGE_X, TOP_TEXT_Y, path.pathHeading, {
+      fontSize: "30px", fontStyle: "italic", color: PAGE_INK_DIM,
+    });
+    const bodyY = TOP_TEXT_Y + 60;
+    const body = this.addPageText(RIGHT_PAGE_X, bodyY, path.passages.join("\n\n"), {
+      fontSize: "26px", color: PAGE_INK, wordWrap: { width: PAGE_TEXT_WIDTH },
+    });
+    const reserve = path.carriedIds.length ? 64 + path.carriedIds.length * 44 : 0;
+    const maxBodyHeight = PAGE_BOTTOM_Y - 76 - bodyY - reserve;
+    for (let size = 25; body.height > maxBodyHeight && size >= 21; size--) body.setFontSize(size);
+    if (path.carriedIds.length) {
+      const relicsY = bodyY + body.height + 24;
+      this.addPageText(RIGHT_PAGE_X, relicsY, path.carriedHeading, {
+        fontSize: "26px", fontStyle: "italic", color: PAGE_INK_DIM,
       });
-      const bodyY = TOP_TEXT_Y + 60;
-      const body = this.addPageText(RIGHT_PAGE_X, bodyY, summary.passages.join("\n\n"), {
-        fontSize: "26px", color: PAGE_INK, wordWrap: { width: PAGE_TEXT_WIDTH },
+      path.carriedIds.forEach((id, i) => {
+        const relic = RELICS[id];
+        if (relic) this.addSatchelRow(RIGHT_PAGE_X, relicsY + 40 + i * 44, id, relic.name);
       });
-      const reserve = summary.carriedIds.length > 0 ? 64 + summary.carriedIds.length * 44 : 0;
-      const maxBodyHeight = PAGE_BOTTOM_Y - 76 - bodyY - reserve;
-      for (let size = 25; body.height > maxBodyHeight && size >= 22; size--) body.setFontSize(size);
-      if (summary.carriedIds.length > 0) {
-        const relicsY = bodyY + body.height + 24;
-        this.addPageText(RIGHT_PAGE_X, relicsY, summary.carriedHeading, {
-          fontSize: "26px", fontStyle: "italic", color: PAGE_INK_DIM,
-        });
-        summary.carriedIds.forEach((id, i) => {
-          const relic = RELICS[id];
-          if (relic) this.addSatchelRow(RIGHT_PAGE_X, relicsY + 40 + i * 44, id, relic.name);
-        });
-      }
-    } else {
-      // Right page: ending + satchel
-      const summary = realmPathSummary(realmId, realmProgress.choices);
-      const primaryText = summary.primary;
-      const secondaryText = summary.secondary;
-
-      this.addPageText(RIGHT_PAGE_X, TOP_TEXT_Y, "Wren's path:", {
-        fontSize: "30px",
-        fontStyle: "italic",
-        color: PAGE_INK_DIM,
-      });
-      const primaryBody = this.addPageText(RIGHT_PAGE_X, TOP_TEXT_Y + 60, primaryText, {
-        fontSize: "26px",
-        color: PAGE_INK,
-        wordWrap: { width: PAGE_TEXT_WIDTH },
-      });
-
-      let carriedY = TOP_TEXT_Y + 320;
-      if (secondaryText) {
-        const secondaryY = Math.max(TOP_TEXT_Y + 180, primaryBody.y + primaryBody.height + 24);
-        const secondaryBody = this.addPageText(RIGHT_PAGE_X, secondaryY, secondaryText, {
-          fontSize: "26px",
-          color: PAGE_INK,
-          wordWrap: { width: PAGE_TEXT_WIDTH },
-        });
-        carriedY = Math.max(TOP_TEXT_Y + 420, secondaryBody.y + secondaryBody.height + 30);
-      }
-
-      const relicsY = carriedY;
-
-      const realmRelics = state.satchel
-        .map((id) => RELICS[id])
-        .filter((r) => r?.realmId === realmId);
-
-      if (realmRelics.length > 0) {
-        this.addPageText(
-          RIGHT_PAGE_X,
-          relicsY,
-          "Carried away:",
-          {
-            fontSize: "26px",
-            fontStyle: "italic",
-            color: PAGE_INK_DIM,
-          },
-        );
-        realmRelics.forEach((r, i) => {
-          this.addSatchelRow(RIGHT_PAGE_X, relicsY + 40 + i * 44, r.id, r.name);
-        });
-      }
-
     }
 
     // Left page bottom — earned titles are printed commands to their original
     // discovery spreads. Sequential page navigation remains available too.
     const stampedLoreIds = lorePageIdsForRealm(realmId).filter((id) =>
       state.almanacLore.includes(id) &&
-      (realmId !== "winter-mountain" || winterLorePageMatchesChoices(id, realmProgress.choices)),
+      discoveryMatchesJourney(realmId, id, state),
     );
     if (stampedLoreIds.length > 0) {
       const loreY = TOP_TEXT_Y + 380;
@@ -705,7 +656,7 @@ export class AlmanacScene extends Phaser.Scene {
     return [...new Set(state.almanacLore)].filter(id => {
       const realm = ALMANAC_LORE_PAGES[id]?.realmId;
       return realm && !state.realms[realm]?.cleared &&
-        (realm !== "winter-mountain" || winterLorePageMatchesChoices(id, state.realms[realm]?.choices));
+        discoveryMatchesJourney(realm, id, state);
     }).length;
   }
 
@@ -783,27 +734,21 @@ export class AlmanacScene extends Phaser.Scene {
       });
     }
 
-    // Quiet Lord fragment — recorded as an in-page omen, not as the global
-    // full-screen intrusion treatment. The old cream-on-ink scratch effect
-    // reads like stray overlay chrome when it sits on parchment.
     const fragment = quietLordFragment(state.realms);
-    this.addPageText(
-      RIGHT_PAGE_X,
-      TOP_TEXT_Y + 360,
-      fragment === "Again." ? "The final mark" : "The Quiet Lord whispers",
-      {
-        fontSize: "26px",
-        fontStyle: "italic",
-        color: PAGE_INK_DIM,
-      },
-    );
+    const answer = almanacAnswer(state);
+    const markY = TOP_TEXT_Y + 318;
+    const label = { fontSize: "26px", fontStyle: "italic", color: PAGE_INK_DIM };
+    this.addPageText(RIGHT_PAGE_X, markY,
+      fragment === "Again." ? "The final mark" : "The Quiet Lord whispers", label);
     if (fragment) {
-      this.addOverviewQuietLordRecord(RIGHT_PAGE_X, TOP_TEXT_Y + 402, fragment);
+      this.addOverviewQuietLordRecord(RIGHT_PAGE_X, markY + 44, fragment);
     } else {
-      this.addPageText(RIGHT_PAGE_X, TOP_TEXT_Y + 410, "...quiet, for now", {
-        fontSize: "26px",
-        fontStyle: "italic",
-        color: PAGE_INK_DIM,
+      this.addPageText(RIGHT_PAGE_X, markY + 46, "…quiet, for now", { ...label, fontSize: "26px" });
+    }
+    if (answer) {
+      this.addPageText(RIGHT_PAGE_X + 216, markY, "Wren’s answer", label);
+      this.addPageText(RIGHT_PAGE_X + 216, markY + 44, "“" + answer + "”", {
+        fontSize: "30px", color: PAGE_INK, wordWrap: { width: PAGE_TEXT_WIDTH - 222 },
       });
     }
 
@@ -847,7 +792,7 @@ export class AlmanacScene extends Phaser.Scene {
 
   private addOverviewQuietLordRecord(x: number, y: number, fragment: string): void {
     const c = this.add.container(x, y).setDepth(10);
-    const width = 254;
+    const width = 178;
     const height = 74;
     const g = this.add.graphics();
 
@@ -859,7 +804,7 @@ export class AlmanacScene extends Phaser.Scene {
     g.lineBetween(18, height - 15, width - 18, height - 15);
     c.add(g);
 
-    const label = this.add.text(22, 10, "recorded fragment", {
+    const label = this.add.text(22, 10, "The Quiet Lord", {
       fontFamily: SERIF,
       fontSize: "15px",
       fontStyle: "italic",
@@ -1039,8 +984,8 @@ export class AlmanacScene extends Phaser.Scene {
     g.lineBetween(width / 2, -height / 2 + 12, width / 2, height / 2 - 12);
     c.add(g);
 
-    this.addTallyCell(c, 38, relicCount, "relics carried");
-    this.addTallyCell(c, width / 2 + 38, loreCount, "lore pages");
+    this.addTallyCell(c, 38, relicCount, relicCount === 1 ? "relic carried" : "relics carried");
+    this.addTallyCell(c, width / 2 + 38, loreCount, loreCount === 1 ? "lore page" : "lore pages");
 
     this.pageTexts.push(c);
     this.stagePageObject(c, this.nextPageWakeDelay(), { offsetY: 6 });
@@ -1295,7 +1240,7 @@ export class AlmanacScene extends Phaser.Scene {
     return ALMANAC_LORE_PAGES[entry.loreId]?.realmId === entry.realmId
       && lorePageIdsForRealm(entry.realmId).includes(entry.loreId)
       && state.almanacLore.includes(entry.loreId)
-      && (entry.realmId !== "winter-mountain" || winterLorePageMatchesChoices(entry.loreId, state.realms[entry.realmId]?.choices));
+      && discoveryMatchesJourney(entry.realmId, entry.loreId, state);
   }
 
   private openPage(index: number): void {

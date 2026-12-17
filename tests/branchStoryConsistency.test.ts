@@ -2,7 +2,8 @@ import { REALM_GLYPHS } from "../src/game/ui/realmGlyph";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
 import { assert, assertEqual, suite } from "./_assert";
-import { rememberRealmFork, resolveRealmFork } from "../src/game/realmChoices";
+import { winterRealmSummary } from "../src/game/realmLore";
+import { rememberRealmFork, resolveRealmFork, resolveCompanionDecision } from "../src/game/realmChoices";
 import { winterReturnRoute } from "../src/game/winterReturnRoute";
 import type { SaveState } from "../src/game/saveState";
 import { getRunaLine } from "../src/audio/runaLines";
@@ -20,11 +21,11 @@ function sceneMethods(file: string, className: string, names: string[], bindings
 }
 
 const noArrivalWake = () => {};
-const Winter = sceneMethods("WinterMountainScene", "Winter", ["startRevisit"], {
-  playPortalArrivalWake: noArrivalWake, PALETTE_HEX: { frost: 0 },
+const Winter = sceneMethods("WinterMountainScene", "Winter", ["startRevisit", "restoreJoinedFox"], {
+  winterRealmSummary, playPortalArrivalWake: noArrivalWake, PALETTE_HEX: { frost: 0 },
 });
 const Bell = sceneMethods("SunkenBellScene", "Bell", ["startRevisit", "startEnding"], {
-  playPortalArrivalWake: noArrivalWake, BELL_BURST_COLOR: 0, resolveRealmFork, rememberRealmFork,
+  resolveCompanionDecision, playPortalArrivalWake: noArrivalWake, BELL_BURST_COLOR: 0, resolveRealmFork, rememberRealmFork,
 });
 const hubUrl = new URL("../src/scenes/PortalChamberScene.ts", import.meta.url);
 const hubSource = ts.createSourceFile(hubUrl.pathname, readFileSync(hubUrl, "utf8"), ts.ScriptTarget.Latest, true);
@@ -42,7 +43,7 @@ const Hub = sceneMethods("PortalChamberScene", "Hub", ["deskReflectionLineId", "
 function frozenStory(realm: string, choices: Record<string, string>, satchel: string[] = []) {
   return Object.freeze({
     realms: Object.freeze({ [realm]: Object.freeze({ cleared: true, choices: Object.freeze(choices) }) }),
-    satchel: Object.freeze(satchel),
+    satchel: Object.freeze(satchel), almanacLore: [],
   });
 }
 
@@ -224,15 +225,27 @@ await suite("Hub branches: entering the actual desk zone uses its latest complet
   const actions: string[] = [];
   Object.assign(scene, {
     store: { get: () => state }, narration: { say: (id: string) => spoken.push(id) },
-    drawDeskReflectionCard: (realm: string) => cards.push(realm),
-    playDeskReflectionWake: () => actions.push("wake"), playRunaAttention: () => actions.push("runa"),
+    drawDeskBookmark: (realm: string) => cards.push(realm),
     registerRealmPortalTarget: (arch: { id: string }) => actions.push(arch.id),
     registerDeskAlmanacTarget: () => actions.push("book"), registerPortalReturnTarget: () => actions.push("return"),
   });
   scene.registerDeskZoneTargets();
   assertEqual(spoken, ["hub_desk_forge_cabal"], "actual desk registration selects the saved apprentice consequence");
-  assertEqual(cards, ["clockwork-forge"], "reflection card and narration describe the same completed realm");
-  assertEqual(actions, ["wake", "runa", "sky-island", "book", "return"], "the next arch and the existing desk controls follow the reflection");
+  assertEqual(cards, ["clockwork-forge"], "bookmark and narration describe the same completed realm");
+  assertEqual(actions, ["sky-island", "book", "return"], "the next arch and the existing desk controls follow the reflection");
+  scene.hubArrival = "sunken-bell";
+  scene.registerDeskZoneTargets();
+  assertEqual(spoken.at(-1), "hub_desk_sunken_freed", "Runa responds to the arch Wren has just used, even after finishing a later realm");
+  assertEqual(cards.at(-1), "sunken-bell", "the stamped bookmark follows the memory");
+  assertEqual(actions.slice(-3), ["sky-island", "book", "return"], "remembering the Bell does not redirect Wren away from the next chapter");
+  scene.hubArrival = "great-battle";
+  scene.registerDeskZoneTargets();
+  assertEqual(spoken.at(-1), "hub_desk_again", "an interrupted defense offers a fresh start");
+  for (const [wrenGender, speaker] of [["boy", "saga"], ["girl", "magnus"], [null, "home"]]) {
+    scene.store.get = () => ({ ...state, wrenGender, realms: { ...state.realms, "great-battle": { cleared: true, choices: {} } } });
+    scene.registerDeskZoneTargets();
+    assertEqual(spoken.at(-1), "hub_desk_" + speaker, "after homecoming the desk remembers the family from this opening");
+  }
   assertEqual(JSON.stringify(state), before, "visiting the desk preserves progress and inventory");
 });
 
@@ -298,8 +311,7 @@ await suite("Runa's Winter reflection: repeated desk visits preserve interaction
     const before = JSON.stringify(state), scene = new Hub(), spoken: string[] = [], cards: string[] = [], actions: string[] = [];
     Object.assign(scene, {
       store: { get: () => state }, narration: { say: (id: string) => spoken.push(id) },
-      drawDeskReflectionCard: (realm: string) => cards.push(realm),
-      playDeskReflectionWake: () => actions.push("wake"), playRunaAttention: () => actions.push("runa"),
+      drawDeskBookmark: (realm: string) => cards.push(realm),
       registerRealmPortalTarget: (arch: { id: string }) => actions.push(arch.id),
       registerDeskAlmanacTarget: () => actions.push("book"), registerPortalReturnTarget: () => actions.push("return"),
     });
@@ -307,8 +319,8 @@ await suite("Runa's Winter reflection: repeated desk visits preserve interaction
     const id = bellCleared ? "hub_desk_sunken_freed" : `hub_desk_winter_${route}`;
     assertEqual(spoken, [id, id, id], "each real desk visit selects the same earned current reflection without a one-shot flag or stale Winter override");
     const realm = bellCleared ? "sunken-bell" : "winter-mountain";
-    assertEqual(cards, [realm, realm, realm], "Runa's response and the desk card continue to describe the same latest completed realm");
-    assertEqual(actions, Array.from({ length: 3 }, () => ["wake", "runa", bellCleared ? "clockwork-forge" : "sunken-bell", "book", "return"]).flat(), "repeated character responses retain the existing Almanac and portal-return interactions without an added reading gate");
+    assertEqual(cards, [realm, realm, realm], "Runa's response and the desk bookmark continue to describe the same latest completed realm");
+    assertEqual(actions, Array.from({ length: 3 }, () => [bellCleared ? "clockwork-forge" : "sunken-bell", "book", "return"]).flat(), "repeated character responses retain the existing Almanac and portal-return interactions without an added reading gate");
     assertEqual(JSON.stringify(state), before, "visiting Runa cannot add read flags, change completion, grant items or rewrite route history");
   }
 });

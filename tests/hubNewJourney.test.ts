@@ -13,7 +13,7 @@ import { assert, assertEqual, suite } from "./_assert";
 const url = new URL("../src/scenes/PortalChamberScene.ts", import.meta.url);
 const source = ts.createSourceFile(url.pathname, readFileSync(url, "utf8"), ts.ScriptTarget.Latest, true);
 const owner = source.statements.find(ts.isClassDeclaration)!;
-const names = ["init", "enterZone", "commitZoneAction", "clearZoneTargets", "registerPortalZoneTargets", "registerRealmPortalTarget",
+const names = ["init", "enterZone", "commitZoneAction", "clearZoneTargets", "registerPortalZoneTargets", "registerHoldfastTarget", "registerRealmPortalTarget",
   "registerNavTarget", "registerPortalReturnTarget", "registerDeskAlmanacTarget", "registerAccountZoneTargets",
   "renderAccountStatus", "addAccountAuthTarget", "clearAccountDisplay", "accountPanelGeometry",
   "openAlmanac", "resumeAfterAlmanac", "requestNewGame", "startNewGame", "onKeyDown"];

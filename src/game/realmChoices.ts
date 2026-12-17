@@ -71,6 +71,35 @@ export function resolveCompanionDecision(
   if (["declined", "let-go", "leave", "none"].includes(value ?? "")) return "declined";
   return satchel.includes(COMPANION[realm]) ? "accepted" : null;
 }
+/** Old journeys may contain rewards from a discarded choice. Only show
+ * companions on a chapter page when its recorded path allowed the meeting.
+ * Keep the save and the inventory used at Holdfast untouched. */
+export function chapterKeepsakes(
+  realm: LaterRealm, progress: RealmProgress, satchel: readonly string[],
+): string[] {
+  const first = resolveRealmFork(realm, "fork1", progress, satchel);
+  const second = resolveRealmFork(realm, "fork2", progress, satchel);
+  const allowed = new Set<string>();
+  for (const [key, selection] of [["fork1", first], ["fork2", second]] as const) {
+    for (const [choice, rewards] of FORKS[realm][key]) {
+      if (choice === selection) rewards.forEach(id => allowed.add(id));
+    }
+  }
+  if (companionOffered(realm, first, second) && resolveCompanionDecision(realm, progress, satchel) === "accepted") {
+    allowed.add(COMPANION[realm]);
+  }
+  return [...new Set(satchel.filter(id => allowed.has(id)))];
+}
+
+export function companionOffered(realm: LaterRealm, first: string | null, second: string | null): boolean {
+  switch (realm) {
+    case "sunken-bell": return second === "free-aurland";
+    case "clockwork-forge": return first === "forn" && second === "peaceful";
+    case "sky-island": return first === "help-etta";
+    case "haunted-wood": return second === "bargain";
+  }
+}
+
 export function rememberCompanionDecision(
   state: SaveState, realmId: LaterRealm, requested: CompanionDecision,
 ): CompanionDecision {

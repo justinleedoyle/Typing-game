@@ -1,7 +1,8 @@
 import type Phaser from "phaser";
 import { touchInstructions, chooseScreenKeys, LETTER_ROWS, NUMBER_ROWS, screenKeysChosen, sendStroke, standaloneKeyActivation, suggestScreenKeys, TypewriterKeys } from "../../mobileInput";
 import { touchLayout, type PauseActions, type PlayReadout, type ReadableScene, type TouchLayout } from "./playReadout";
-import { reducedMotion } from "../presentation";
+import { reducedFlashes, reducedMotion } from "../presentation";
+import { makeInkTrail } from "./inkTrail";
 import { WOOD_DIRECTION_PUNCTUATION } from "../wordBank";
 import type { VisibleWord } from "../typingInput";
 import { setKeyText } from "./keyMarks";
@@ -278,12 +279,19 @@ export function installScreenKeyboard(game: Phaser.Game) {
   const show = el("button", "keyboard-switch open-keys", "Show keys");
   show.type = "button";
   const readout = makeReadout(hide);
+  const trail = makeInkTrail(readout.panel, game);
   const state = new TypewriterKeys();
   let enabled = false, current = "", lastLayout = "";
   let data: PlayReadout = {};
   let mode: TouchLayout = "keys";
   let showBrowseKeys = false;
   let readerScene: Phaser.Scene | undefined;
+  const landed = (x: number, y: number) => {
+    if (!enabled || mode !== "keys" || !readerScene || !data.storyAction || data.automatic ||
+        data.status || data.timing || data.movingScrolls || !data.words?.length || document.hidden ||
+        reducedMotion(readerScene) || reducedFlashes(readerScene)) return;
+    trail.play(x, y);
+  };
   const reset = () => { state.reset(); if (enabled) renderKeys(); };
   const change = (value: boolean) => {
     (document.activeElement as HTMLElement | null)?.blur?.();
@@ -317,7 +325,8 @@ export function installScreenKeyboard(game: Phaser.Game) {
   function renderKeys() {
     const confirm = current === "SettingsScene" && !!data.selected;
     const turns = data.pageTurns;
-    const guided = data.guide ? state.guidedKeys(data.guide.keys, data.words ?? []) : [];
+    const guided = mode === "keys" && !data.automatic && !data.timing
+      ? state.guidedKeys(data.guide?.keys ?? [], data.words ?? []) : [];
     const layout = [mode, data.presentation, data.automatic, confirm, data.arrows, turns?.previous, turns?.next,
       state.numbers, state.shift, state.caps, state.alt, data.reading, data.back, guided].join("|");
     if (lastLayout === layout) return;
@@ -458,6 +467,9 @@ export function installScreenKeyboard(game: Phaser.Game) {
     show.hidden = !available || want || !(suggested || name === "ChapterPauseMenu");
     const changed = current !== name || enabled !== want;
     if (changed) {
+      trail.clear();
+      readerScene?.events.off("almanac-word-landed", landed);
+      if (want) active.events.on("almanac-word-landed", landed);
       readerScene?.events.off("almanac-read-again", readout.replay);
       if (mode === "story") readerScene?.events.emit("almanac-story-view", false);
       readerScene = want ? active : undefined;
@@ -485,6 +497,7 @@ export function installScreenKeyboard(game: Phaser.Game) {
       && next.status === data.status && next.speaker === data.speaker && next.caption === data.caption
       ? readout.bookmark() : undefined;
     if (changed || nextMode !== mode) {
+      trail.clear();
       // The last row reuses Enter and Escape. Do not leave focus on a
       // repurposed reading button that could consume the next typed space.
       if (strip.contains(document.activeElement) || readout.panel.contains(document.activeElement)) {
@@ -499,9 +512,9 @@ export function installScreenKeyboard(game: Phaser.Game) {
       document.body.classList.toggle("still-page", reducedMotion(active));
     }
     if (mode === "story" && next.words?.length) next.words = [];
-    // The duel's counters end with capitals. Start the next counter or the
-    // final sentence in lowercase, without disturbing Caps inside a word.
-    const counterEnded = name === "GreatBattleScene" && data.words?.some(w => w.matchCase)
+    // OPEN gives way to 'crash', and the duel ends on a capital run.
+    // Return to ordinary typing without toggling Caps mid-command.
+    const counterEnded = (name === "GreatBattleScene" || name === "SunkenBellScene") && data.words?.some(w => w.matchCase)
       && !next.words?.some(w => w.matchCase);
     if (counterEnded) state.reset();
     data = next;
@@ -512,19 +525,23 @@ export function installScreenKeyboard(game: Phaser.Game) {
     readout.update(name, data, state, mode);
     restorePlace?.();
   };
-  const resize = () => { suggested = suggestScreenKeys(); useKeys = screenKeysChosen(); draw(); };
+  const resize = () => { trail.clear(); suggested = suggestScreenKeys(); useKeys = screenKeysChosen(); draw(); };
   show.hidden = readout.panel.hidden = strip.hidden = true;
   document.body.append(readout.panel, strip, show);
   observer.observe(area);
   window.addEventListener("resize", resize);
   window.addEventListener("almanac-keyboard", resize);
   window.addEventListener("blur", reset);
+  window.addEventListener("blur", trail.clear);
   game.events.on("poststep", draw);
   game.events.once("destroy", () => {
     observer.disconnect();
     window.removeEventListener("resize", resize);
     window.removeEventListener("almanac-keyboard", resize);
     window.removeEventListener("blur", reset);
+    window.removeEventListener("blur", trail.clear);
+    readerScene?.events.off("almanac-word-landed", landed);
+    trail.clear();
     game.events.off("poststep", draw);
     readerScene?.events.off("almanac-read-again", readout.replay);
     delete document.body.dataset.reader;

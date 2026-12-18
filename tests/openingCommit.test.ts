@@ -16,6 +16,33 @@ const code = ts.transpileModule("class Opening {\n" + methods.map(m => m.getText
 const noop = () => {};
 const point = { x: 20, y: 40 };
 
+await suite("Opening: both names follow the roller, including edits, camera drift and shutdown", () => {
+  const path = new URL("../src/game/studyResponse.ts", import.meta.url);
+  const study = ts.createSourceFile(path.pathname, readFileSync(path, "utf8"), ts.ScriptTarget.Latest, true);
+  const body = study.statements.find(ts.isClassDeclaration)!.members
+    .filter(member => ts.isMethodDeclaration(member) &&
+      ["bindPaperWord", "releasePaperWord", "alignPaperWord", "paperEdge"].includes(member.name.getText(study)))
+    .map(m => m.getText(study)).join("\n");
+  const page = ts.transpileModule(`class Page { ${body} }`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
+  const Page = new Function(page + "; return Page;")();
+  const handlers = new Map<string, () => void>();
+  const on = (name: string, fn: () => void, self: unknown) => handlers.set(name, fn.bind(self));
+  const painting = { x: 0, y: 0, scaleX: 1920 / 1672, scaleY: 1080 / 941 };
+  const sheet = Object.assign(new Page(), {
+    painting, letters: 0, scene: { events: { on, once: on, off: (name: string) => handlers.delete(name) } },
+  });
+  let x = 0, y = 0;
+  sheet.bindPaperWord({ setAnchorX(next: number) { x = next; }, setAnchorY(next: number) { y = next; } });
+  const type = (n: number) => { sheet.letters = n; handlers.get("postupdate")!(); return [x, y]; };
+  const first = type(4);
+  assert(first[1] > type(5)[1] + 16, "Bjarn's first key moves the label up with the first printed line");
+  assertEqual(type(4), first, "erasing the new line reverses that feed");
+  painting.x = -5; painting.y = -3;
+  assertEqual(type(4), [first[0] - 5, first[1] - 3], "the label tracks the painted paper even while the player waits");
+  handlers.get("shutdown")!();
+  assertEqual(handlers.size, 0, "leaving the study removes the follow callback");
+});
+
 function fixture() {
   const impressions: string[] = [];
   const exits: (() => void)[] = [], timers: (() => void)[] = [], writes: SaveState[] = [];
@@ -55,8 +82,15 @@ function fixture() {
     store, typingInput: input, wrenGender: null, narration: { clear: noop, say: noop }, setNarrator: noop,
     showOpeningWren: noop, drawIdentityChoiceCards: noop, identityChoiceCards: cards,
     tweens: { killTweensOf: noop, add: (fade: typeof fades[number]) => fades.push(fade) },
-    study: { progress: (word: string, cursor: number) => impressions.push(word.slice(0, cursor)) },
-    stageStudyTarget: (t: Target) => assert(!t.destroyed, "never stage a retired option"),
+    study: {
+      progress: (word: string, cursor: number) => impressions.push(word.slice(0, cursor)),
+      bindPaperWord(target: Target) { assert(["Wren", "Bjarn"].includes(target.opts.word), "only the names move with the roller"); },
+      releasePaperWord: noop,
+    },
+    stageStudyTarget(t: Target) {
+      assert(!t.destroyed, "never stage a retired option");
+      assert(t.opts.fixedToProp, "the ink stays on the study's stationery while the page responds");
+    },
     time: { delayedCall: (_: number, fn: () => void) => timers.push(fn) },
   });
   return { scene, impressions, writes, exits, timers, fades, store, type: (word: string) => { for (const key of word) input.handleChar(key); } };

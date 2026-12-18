@@ -1,4 +1,4 @@
-import { playChime, playClack, playClaim } from "../audio/interactions";
+import { playChime, playClack, playClaim, playInteraction } from "../audio/interactions";
 import { MEMORY_HOLD_MS, rememberWords } from "../game/revisitMemory";
 import { chapterReadout, type PlayReadout } from "../game/ui/playReadout";
 import { beginAssetLoad, assetLoadBlocked } from "../game/assetLoadRecovery";
@@ -128,7 +128,7 @@ const WREN_Y = 820;
 // drawn into the recess. Coordinates belong to the accepted1024×1536 asset.
 const NAVE_DOOR = {
   centerX: 1118, thresholdY: 802, width: 375, height: 595,
-  wrenX: 600, wrenY: 842, wordY: 500, chantWordX: 520, forceWordX: 1510,
+  wrenX: 600, wrenY: 842, barOffsetY: -236, choiceOffsetX: 392,
   leafClip: { left: 116, seam: 512, right: 908, top: 55, bottom: 1460,
     curve: [[512, 55], [340, 180], [220, 300], [116, 450]] },
 } as const;
@@ -2371,10 +2371,7 @@ export class SunkenBellScene extends Phaser.Scene {
     if (this.fork1Choice === "force") { this.startFork1Force(); return; }
     this.narration.say("sunken_fork1_intro");
 
-    const chantPos = this.bellPassageWordPosition(this.doorChantCue, -62, {
-      side: "left",
-      long: true,
-    });
+    const chantPos = this.bellPassageWordPosition(this.doorChantCue, 0);
     const chantTarget: TextWordTarget = this.makeBellForkWord(this.doorChantCue, {
       scene: this,
       word: "open slowly",
@@ -2384,11 +2381,8 @@ export class SunkenBellScene extends Phaser.Scene {
       fontSize: 32,
       frame: "banner",
       ...this.storyChoice(() => chantTarget, () => this.settleDoorOrFate("chant"), () => this.startFork1Chant()),
-    }, -62);
-    const forcePos = this.bellPassageWordPosition(this.doorForceCue, -48, {
-      side: "right",
-      long: true,
-    });
+    }, 0);
+    const forcePos = this.bellPassageWordPosition(this.doorForceCue, 0);
     const forceTarget: TextWordTarget = this.makeBellForkWord(this.doorForceCue, {
       scene: this,
       word: "force them open",
@@ -2398,7 +2392,7 @@ export class SunkenBellScene extends Phaser.Scene {
       fontSize: 32,
       frame: "banner",
       ...this.storyChoice(() => forceTarget, () => this.settleDoorOrFate("force"), () => this.startFork1Force()),
-    }, -48);
+    }, 0);
     this.registerActiveTarget(chantTarget, forceTarget);
   }
 
@@ -2448,25 +2442,23 @@ export class SunkenBellScene extends Phaser.Scene {
     this.setStoryObjective("");
     this.readThen(() => {
       this.setNarrator("The seal is listening.");
-      this.setStoryObjective("Hold Shift for the whole word. No rhythm needed.");
-      const pos = this.bellPassageWordPosition(this.doorForceCue, -48, {
-        side: "left",
-      });
+      this.setStoryObjective("Hold Shift for the whole word. No rhythm needed.", "No rhythm needed.");
+      const pos = this.bellPassageWordPosition(this.doorForceCue, 0, { inscriptionSize: 56 });
       const openTarget = this.makeBellForkWord(this.doorForceCue, {
         scene: this,
         word: "OPEN",
         onProgress: (c, n) => this.doorLight?.force(.1 + .16 * c / n),
         x: pos.x,
         y: pos.y,
-        fontSize: 56,
+        fontSize: 56, frame: "inscription", fixedToProp: true,
         caseSensitive: true,
         onComplete: () => {
           this.clearActiveTargets();
           if (!reducedMotion(this)) this.cameras.main.shake(240, 0.006);
-          playDamageThud();
+          playInteraction("crossbar");
           this.startFork1ForceBreak();
         },
-      }, -48);
+      }, 0);
       this.registerActiveTarget(openTarget);
     });
   }
@@ -2491,15 +2483,13 @@ export class SunkenBellScene extends Phaser.Scene {
       }
       const word = forcePhrases[step];
       if (word === undefined) return;
-      const pos = this.bellPassageWordPosition(this.doorForceCue, -48, {
-        side: "left",
-      });
+      const pos = this.bellPassageWordPosition(this.doorForceCue, 0, { inscriptionSize: 40 });
       const target = this.makeBellForkWord(this.doorForceCue, {
         scene: this,
         word,
         x: pos.x,
         y: pos.y,
-        fontSize: 40,
+        fontSize: 40, frame: "inscription", fixedToProp: true,
         onProgress: (c, n) => strain(c / n),
         onAdvance: (cursor, length) => {
           if (step === forcePhrases.length - 1 && cursor === length) {
@@ -2513,7 +2503,7 @@ export class SunkenBellScene extends Phaser.Scene {
           this.clearActiveTargets();
           advance();
         },
-      }, -48);
+      }, 0);
       this.registerActiveTarget(target);
     };
     this.checkpoint("force-break", { index: step });
@@ -3480,10 +3470,13 @@ export class SunkenBellScene extends Phaser.Scene {
     sourceOffsetY: number,
   ): TextWordTarget {
     if (!body?.scene) return this.makeWord(opts);
+    let anchor: WordBodyAnchorHandle | undefined;
     const release = () => {
+      if (!anchor) return;
       body.off("destroy", release);
       const index = anchors.indexOf(anchor);
       if (index >= 0) anchors.splice(index, 1)[0]?.destroy();
+      anchor = undefined;
     };
     const target = this.makeWord({
       ...opts,
@@ -3500,7 +3493,10 @@ export class SunkenBellScene extends Phaser.Scene {
         opts.onComplete();
       },
     });
-    const anchor = attachWordBodyAnchor(this, body,
+    // The latch carries its lettering directly. There is no longer a line
+    // stretching to one side of the door once the player commits to a way in.
+    if (opts.fixedToProp) return target;
+    anchor = attachWordBodyAnchor(this, body,
       () => ({ x: target.getAnchorX(), y: target.getAnchorY() }),
       { color: BELL_BURST_COLOR, alpha: .19, depth: 44, sourceOffsetY, targetOffsetY: 24 });
     anchors.push(anchor);
@@ -3511,14 +3507,20 @@ export class SunkenBellScene extends Phaser.Scene {
   private bellPassageWordPosition(
     body: Phaser.GameObjects.Container | Phaser.GameObjects.Image | null | undefined,
     sourceOffsetY: number,
-    opts: { side?: "left" | "right"; long?: boolean; lift?: number } = {},
+    opts: { side?: "left" | "right"; long?: boolean; lift?: number; inscriptionSize?: number } = {},
   ): { x: number; y: number } {
     const width = this.scale.width;
     const height = this.scale.height;
     if (body?.scene && (body === this.doorChantCue || body === this.doorForceCue)) {
+      // Two decisions flank the jambs. Once chosen, the changing text
+      // shares one baseline just above the bar, leaving its cracks visible.
+      const barY = NAVE_DOOR.thresholdY + NAVE_DOOR.barOffsetY;
+      if (opts.inscriptionSize) return {
+        x: NAVE_DOOR.centerX, y: barY - 13 - Math.round(opts.inscriptionSize * .65),
+      };
       return {
-        x: body === this.doorChantCue ? NAVE_DOOR.chantWordX : NAVE_DOOR.forceWordX,
-        y: NAVE_DOOR.wordY,
+        x: NAVE_DOOR.centerX + (body === this.doorChantCue ? -1 : 1) * NAVE_DOOR.choiceOffsetX,
+        y: barY - 66,
       };
     }
     // Aurland fills the old lateral word lane. The clapper crosses toward
@@ -3565,11 +3567,12 @@ export class SunkenBellScene extends Phaser.Scene {
       }).setName("bell-nave-contact"), 0);
       if (this.wrenSprite?.scene) this.wrenSprite.setAlpha(1).setVisible(true);
     }
+    const barY = NAVE_DOOR.thresholdY + NAVE_DOOR.barOffsetY;
     if (!this.doorChantCue?.scene) {
-      this.doorChantCue = this.createDoorCue(NAVE_DOOR.centerX - NAVE_DOOR.width / 2, 658, "chant");
+      this.doorChantCue = this.createDoorCue(NAVE_DOOR.centerX - NAVE_DOOR.width / 2, barY, "chant");
     }
     if (!this.doorForceCue?.scene) {
-      this.doorForceCue = this.createDoorCue(NAVE_DOOR.centerX + NAVE_DOOR.width / 2, 658, "force");
+      this.doorForceCue = this.createDoorCue(NAVE_DOOR.centerX + NAVE_DOOR.width / 2, barY, "force");
     }
   }
 
@@ -4113,16 +4116,13 @@ export class SunkenBellScene extends Phaser.Scene {
       this.pendingChoice = null;
       const step = steps[idx];
       if (!step) return;
-      const pos = this.bellPassageWordPosition(this.doorChantCue, -62, {
-        side: "right",
-        long: step.word.length > 14,
-      });
+      const pos = this.bellPassageWordPosition(this.doorChantCue, 0, { inscriptionSize: 34 });
       const target = this.makeBellForkWord(this.doorChantCue, {
         scene: this,
         word: step.word,
         x: pos.x,
         y: pos.y,
-        fontSize: 34,
+        fontSize: 34, frame: "inscription", fixedToProp: true,
         onProgress: (c, n) => illuminate(c / n),
         onAdvance: (cursor, length) => { if (cursor === length) step.onFinalCharacter?.(); },
         onComplete: () => {
@@ -4137,7 +4137,7 @@ export class SunkenBellScene extends Phaser.Scene {
             advance();
           }
         },
-      }, -62);
+      }, 0);
       this.registerActiveTarget(target);
     };
 
@@ -4243,12 +4243,12 @@ export class SunkenBellScene extends Phaser.Scene {
   }
 
   /** Story actions keep ordinary typing and never inherit combat penalties. */
-  private setStoryObjective(text: string): void {
+  private setStoryObjective(text: string, touch?: string): void {
     this.beatPhase = "free";
     this.water?.quiet();
     this.beatLocked = false;
     this.retryHyphen = false;
-    this.band.setObjective(text);
+    this.band.setObjective(text, touch);
     this.tweens.killTweensOf(this.beatRing);
     this.tweens.killTweensOf(this.offbeatRing);
     this.tweens.killTweensOf(this.echoDim);

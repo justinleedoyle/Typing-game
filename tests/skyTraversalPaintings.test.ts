@@ -262,6 +262,12 @@ await suite("Sky traversal: each character advances Wren across the existing pat
     for (const [index, beat] of ["balance", "lantern", "stepping"].entries()) {
       const target = f.targets[index];
       assertEqual(target.word, beat, "the exact original traversal action remains native typing");
+      assertEqual([target.frame, target.fixedToProp], ["inscription", true], "the stone and lantern lettering stays planted");
+      const cue = f.scene.pathCue;
+      const contact = f.scene.pathCueSourceOffset();
+      assert(Math.abs(target.y - cue.y - contact.y) <= 70, "each baseline stays close to the object it controls");
+      const landing = f.scene.pathWrenPosition(beat);
+      assert(Math.abs(target.x - landing.x) >= 160, "the word clears Wren at the end of the walk");
       const before = f.captions.at(-1);
       target.onClaim({});
       assertEqual(f.captions.at(-1), before, "claiming the action cannot prematurely display its success");

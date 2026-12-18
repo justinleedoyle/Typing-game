@@ -2,6 +2,7 @@ import type Phaser from "phaser";
 import { getAudioContext, getMasterGain } from "./context";
 import { needsInterruptionPause } from "../game/sceneInterruption";
 import { SoundscapePlayer, type LoopSpec, type SoundscapeStatus } from "./soundscapePlayer";
+import { addRealmPart, realmScore } from "./realmMusic";
 import home from "../../art/audio/hearth-theme.mp3";
 import winter from "../../art/audio/winter-theme.mp3";
 import hearth from "../../art/audio/hearth.mp3";
@@ -70,18 +71,18 @@ const loop = (id: string, url: string, gain: number): LoopSpec => ({ id, url, ga
 const moods: Record<SoundscapeMood, readonly LoopSpec[]> = {
   home: [loop("home-theme", home, .65), loop("hearth", hearth, .6)],
   almanac: [loop("home-theme", home, .28), loop("hearth", hearth, .53)],
-  "winter-trail": [loop("winter-theme", winter, .55), loop("wind", wind, .48), loop("stream", stream, .43)],
-  "winter-glade": [loop("winter-theme", winter, .55), loop("wind", wind, .35)],
-  "winter-threat": [loop("winter-theme", winter, .28), loop("wind", wind, .58)],
+  "winter-trail": [loop("winter-theme", winter, .48), loop("wind", wind, .35), loop("stream", stream, .26)],
+  "winter-glade": [loop("winter-theme", winter, .48), loop("wind", wind, .30)],
+  "winter-threat": [loop("winter-theme", winter, .28), loop("wind", wind, .42)],
   "winter-rest": [loop("home-theme", home, .42), loop("wind", wind, .23)],
-  "winter-return": [loop("home-theme", home, .42), loop("wind", wind, .28), loop("stream", stream, .4)],
-  "bell-depths": [loop("bell-theme", bellTheme, .48), loop("bell-water", bellWater, .55), loop("bell-masonry", bellMasonry, .3)],
+  "winter-return": [loop("home-theme", home, .42), loop("wind", wind, .28), loop("stream", stream, .24)],
+  "bell-depths": [loop("bell-theme", bellTheme, .49), loop("bell-water", bellWater, .4), loop("bell-masonry", bellMasonry, .3)],
   // Existing tolls are the timing instruction. No competing musical pulse.
   "bell-rhythm": [loop("bell-water", bellWater, .35)],
   "bell-rest": [loop("bell-clear-theme", bellClearTheme, .4), loop("bell-water", bellWater, .35)],
   // Taking the clapper leaves the place hollow: no score or recurring toll.
   "bell-silence": [loop("bell-water", bellWater, .28)],
-  "forge-workshop": [loop("forge-theme", forgeTheme, .45), loop("forge-furnace", forgeFurnace, .48), loop("forge-mechanism", forgeMechanism, .32)],
+  "forge-workshop": [loop("forge-theme", forgeTheme, .51), loop("forge-furnace", forgeFurnace, .36), loop("forge-mechanism", forgeMechanism, .32)],
   "forge-workshop-slow": [loop("forge-theme", forgeTheme, .38), loop("forge-furnace", forgeFurnace, .24), loop("forge-mechanism", forgeMechanism, .13)],
   "forge-threat": [loop("forge-theme", forgeTheme, .22), loop("forge-furnace", forgeFurnace, .34), loop("forge-mechanism", forgeMechanism, .18)],
   "forge-threat-slow": [loop("forge-theme", forgeTheme, .2), loop("forge-furnace", forgeFurnace, .18), loop("forge-mechanism", forgeMechanism, .08)],
@@ -90,7 +91,7 @@ const moods: Record<SoundscapeMood, readonly LoopSpec[]> = {
   // The peaceful order stills the golems; the furnace can keep breathing.
   "forge-still": [loop("forge-clear-theme", forgeClearTheme, .35), loop("forge-furnace", forgeFurnace, .18)],
   "forge-still-slow": [loop("forge-clear-theme", forgeClearTheme, .32), loop("forge-furnace", forgeFurnace, .09)],
-  "sky-terrace": [loop("sky-theme", skyTheme, .42), loop("sky-wind", skyWind, .36), loop("sky-paper", skyPaper, .18)],
+  "sky-terrace": [loop("sky-theme", skyTheme, .48), loop("sky-wind", skyWind, .28), loop("sky-paper", skyPaper, .18)],
   "sky-library": [loop("sky-theme", skyTheme, .30), loop("sky-wind", skyWind, .20), loop("sky-paper", skyPaper, .16)],
   "sky-dim": [loop("sky-theme", skyTheme, .28), loop("sky-wind", skyWind, .32), loop("sky-paper", skyPaper, .08)],
   // Sparse score and air leave the scrolling trials and riddles clear.
@@ -100,7 +101,7 @@ const moods: Record<SoundscapeMood, readonly LoopSpec[]> = {
   "sky-kind": [loop("sky-clear-theme", skyClearTheme, .44), loop("sky-wind", skyWind, .18), loop("sky-paper", skyPaper, .18)],
   "sky-freed": [loop("sky-clear-theme", skyClearTheme, .36), loop("sky-wind", skyWind, .42)],
   "sky-freed-dim": [loop("sky-clear-theme", skyClearTheme, .26), loop("sky-wind", skyWind, .42)],
-  "wood-path": [loop("wood-theme", woodTheme, .40), loop("wood-air", woodAir, .36), loop("wood-leaves", woodLeaves, .20)],
+  "wood-path": [loop("wood-theme", woodTheme, .50), loop("wood-air", woodAir, .29), loop("wood-leaves", woodLeaves, .20)],
   "wood-hush": [loop("wood-theme", woodTheme, .25), loop("wood-air", woodAir, .24), loop("wood-leaves", woodLeaves, .10)],
   "wood-restless": [loop("wood-theme", woodTheme, .24), loop("wood-air", woodAir, .38), loop("wood-leaves", woodLeaves, .25)],
   "wood-ash": [loop("wood-theme", woodTheme, .18), loop("wood-air", woodAir, .32), loop("wood-leaves", woodLeaves, .09)],
@@ -128,7 +129,13 @@ function load(url: string): Promise<AudioBuffer> {
     pending = fetch(url).then(response => {
       if (!response.ok) throw new Error("Sound asset unavailable");
       return response.arrayBuffer();
-    }).then(bytes => getAudioContext().decodeAudioData(bytes)).catch(error => { decoded.delete(url); throw error; });
+    }).then(async bytes => {
+      // decodeAudioData takes ownership of the input bytes.
+      const score = realmScore(bytes);
+      const buffer = await getAudioContext().decodeAudioData(bytes);
+      if (score) await addRealmPart(score, buffer);
+      return buffer;
+    }).catch(error => { decoded.delete(url); throw error; });
     decoded.set(url, pending);
   }
   return pending;

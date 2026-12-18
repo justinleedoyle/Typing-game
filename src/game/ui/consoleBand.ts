@@ -210,6 +210,7 @@ export class ConsoleBand {
   private objectiveWidth = 0;
   private objectiveTextMaxWidth = 0;
   private objectiveValue = "";
+  private touchObjective?: string;
   private renderedReadoutKey = "";
   private readoutText = "";
   private noticeActive = false;
@@ -285,6 +286,12 @@ export class ConsoleBand {
     return activity !== "combat" && (activity === "story" || ChapterReading.activeIn(this.scene));
   }
 
+  /** The last painted frame still describes the action when the final
+   * letter has already removed its target from the scene's active list. */
+  get storyAction(): boolean {
+    return this.compact && !this.readingActive;
+  }
+
   private refreshPresentation(): void {
     const reading = ChapterReading.activeIn(this.scene);
     const compact = this.isCompactPresentation();
@@ -302,6 +309,7 @@ export class ConsoleBand {
     // never return during an animation or when a relic notice expires.
     if (this.readingActive && !reading && this.objectiveValue.includes("Press Enter or Space")) {
       this.objectiveValue = "";
+      this.touchObjective = undefined;
       if (!this.noticeActive) this.renderObjective("task", "");
     }
     if (reading) this.interlude = undefined;
@@ -354,16 +362,20 @@ export class ConsoleBand {
   currentTask(): string {
     // One-shot relics have their own row on the on-screen keyboard. The
     // painted notice can still explain them without replacing the task.
-    if (this.taskOnScreenKeys && this.noticeActive && this.optionalNotice && this.objectiveValue && !this.readingActive) {
-      return this.objectiveValue;
+    if (this.taskOnScreenKeys && !this.readingActive && this.objectiveValue &&
+        (!this.noticeActive || this.optionalNotice)) {
+      return this.touchObjective ?? this.objectiveValue;
     }
     return this.renderedReadoutKey && (!this.readingActive || this.noticeActive) ? this.readoutText : "";
   }
 
-  setObjective(text: string): void {
+  /** Touch may teach the gesture beside the changing word itself. Keep
+   * that direction consistent through the word's exit and device changes. */
+  setObjective(text: string, touch?: string): void {
     this.interlude = undefined;
     const trimmed = text.trim();
-    const changed = trimmed !== this.objectiveValue;
+    const changed = trimmed !== this.objectiveValue || touch !== this.touchObjective;
+    this.touchObjective = touch;
     this.objectiveValue = trimmed;
     if (this.noticeActive) {
       if (!changed) return;

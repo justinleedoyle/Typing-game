@@ -1077,7 +1077,8 @@ export class WinterMountainScene extends Phaser.Scene {
     ];
     this.showRiverCue(beat);
     this.trailTransitionPending = false;
-    this.band.setObjective(beat === "lift" ? "Backspace corrects a letter. Esc releases the word." : "");
+    // The touch version lives beside the keys only while lift is playable.
+    this.band.setObjective(beat === "lift" ? "Backspace corrects a letter. Esc releases the word." : "", "");
     this.setNarrator(narrations[idx]);
     const generation = this.trailGeneration;
     const wordPos = this.riverWordPosition(beat);
@@ -1087,7 +1088,7 @@ export class WinterMountainScene extends Phaser.Scene {
       word: beat,
       x: wordPos.x,
       y: wordPos.y,
-      fontSize: 42,
+      fontSize: 42, frame: "inscription", fixedToProp: true,
       onClaim: () => {
         if (generation !== this.trailGeneration) return;
         const destination = this.trailWrenPosition(beat);
@@ -1102,6 +1103,7 @@ export class WinterMountainScene extends Phaser.Scene {
       onProgress: cursor => {
         if (generation !== this.trailGeneration || !this.trailBackdrop?.scene) return;
         this.trailResponse?.progress(beat, cursor);
+        if (beat === "lift" && this.trailResponse) target.setAnchorY(wordPos.y + this.trailResponse.pineOffsetY);
         if (beat === "lift" && cursor <= 1) {
           lifting = cursor > 0;
           if (this.wrenContainer.x === this.trailWrenPosition(beat).x) {
@@ -1181,7 +1183,9 @@ export class WinterMountainScene extends Phaser.Scene {
 
   private riverWordPosition(beat: (typeof RIVER_BEATS)[number]): { x: number; y: number } {
     const cue = this.riverCuePosition(beat);
-    return { x: cue.x, y: beat === "duck" ? 450 : cue.y - 164 };
+    // The dark bark is 44px above the foot at this scale. Keep the other
+    // words just above the painted frost and falling snow.
+    return { x: cue.x, y: cue.y - { lift: 44, step: 88, duck: 115 }[beat] };
   }
 
   /** Claiming approaches the landmark; only completing its word crosses it. */
@@ -1305,8 +1309,9 @@ export class WinterMountainScene extends Phaser.Scene {
 
   private attachRiverCueWordAnchor(target: TextWordTarget): void {
     const cue = this.riverCue;
-    if (!cue?.scene) return;
     this.releaseRiverCueWordAnchor();
+    // The inscription already rides the trunk, even when the player edits.
+    if (!cue?.scene || this.riverCueBeat === "lift") return;
     this.riverCueWordAnchor = attachWordBodyAnchor(
       this,
       cue,
@@ -2136,7 +2141,7 @@ export class WinterMountainScene extends Phaser.Scene {
       if (this.bossBodySprite) {
         playActorAttention(this, this.bossBodySprite, { tint: 0xffdf91, lightFrom: "above", durationMs: 360 });
       }
-      this.band.setObjective("Match capitals and punctuation. Hold Shift for capitals.");
+      this.band.setObjective("Match capitals and punctuation. Hold Shift for capitals.", "Copy the capitals and punctuation.");
       playBodyImpact(this, boss.container, {
         kind: "snow",
         color: PALETTE_HEX.frost,
@@ -2291,7 +2296,7 @@ export class WinterMountainScene extends Phaser.Scene {
     }
     this.checkpoint("fox");
     this.narration.say("winter_fox_intro");
-    this.band.setObjective("Approach gently to reassure her, or move on.");
+    this.band.setObjective("Help her or move on.");
     this.showFoxCompanion({ x: 1250, y: WINTER_WREN_STAGE_Y, startX: 1390, height: 118, shadowWidth: 96 });
     const generation = this.foxCareGeneration;
     const choiceY = Math.max(520, this.narration.bottom() + 85);
@@ -3017,15 +3022,20 @@ export class WinterMountainScene extends Phaser.Scene {
     const [caption, task] = WINTER_ROUTE_PROMPTS[action];
     this.setNarrator(caption);
     this.band.setObjective(task);
-    const label = {
-      seat: { x: 1130, y: 550 }, brace: { x: 980, y: 550 }, cross: { x: 980, y: 550 },
-      step: { x: 1480, y: 616 }, duck: { x: 1565, y: 418 },
-    }[action];
-    const target = this.makeWinterForkWord(stage.subject(action), {
+    // On the return the pine fills the crossing. Its central strip of dark
+    // bark carries the word, leaving both stone wedges and the snow visible.
+    const body = stage.subject(action);
+    const label = action === "step" ? { x: 1480, y: 650 }
+      : action === "duck" ? { x: 1565, y: 418 } : { x: body.x, y: body.y - 104 };
+    const target = this.makeWinterForkWord(body, {
       scene: this, word: action, x: label.x, y: Math.max(label.y, this.narration.bottom() + 90),
-      frame: "inscription", fontSize: 42, burstColor: null,
+      frame: "inscription", fixedToProp: true, fontSize: 42, burstColor: null,
       onClaim: () => { if (live()) stage.approach(action); },
-      onProgress: (cursor, length) => { if (live()) stage.progress(action, cursor / length); },
+      onProgress: (cursor, length) => {
+        if (!live()) return;
+        stage.progress(action, cursor / length);
+        if (action === "seat") target.setAnchorX(body.x);
+      },
       onSettled: () => {
         if (!live()) return;
         this.returnTransitionPending = true;
@@ -3043,7 +3053,7 @@ export class WinterMountainScene extends Phaser.Scene {
         if (phase === "return") this.band.interlude = "Wren follows the trail home.";
         stage.perform(action, response);
       },
-    }, { kind: "snow", color: PALETTE_HEX.frost, sourceOffsetY: action === "duck" ? -288 : action === "step" ? -5 : -120 });
+    }, { kind: "snow", color: PALETTE_HEX.frost, sourceOffsetY: action === "duck" ? -288 : action === "step" ? -5 : -80 });
     this.registerActiveTarget(target);
   }
 

@@ -1019,7 +1019,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
 
   private gregorTutorialMove(): void {
     this.checkpoint("tutorial-move");
-    this.band.setObjective("Use lowercase to move the golem.");
+    this.band.setObjective("Type in lowercase.");
     this.setNarrator(
       "Watch its eye.",
       "Old Gregor",
@@ -1032,16 +1032,17 @@ export class ClockworkForgeScene extends Phaser.Scene {
       TUTORIAL_GOLEM_GROUND_Y,
     );
 
-    const wordPos = this.staticGolemWordPosition(tutorialGolem, "turn");
+    const wordPos = this.staticGolemWordPosition(tutorialGolem);
     const target = this.makeStaticGolemWord(tutorialGolem, {
       scene: this,
       word: "turn",
       x: wordPos.x,
       y: wordPos.y,
-      fontSize: 36,
+      fontSize: 36, frame: "inscription", fixedToProp: true,
       onProgress: c => tutorialGolem.keeper.read("turn", c),
       onSettled: () => this.settleStep("tutorial-move-answer"),
       onComplete: () => {
+        playInteraction("swivel");
         this.clearActiveTargets();
         this.showTutorialMoveAnswer(tutorialGolem);
       },
@@ -1053,7 +1054,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
     this.checkpoint("tutorial-move-answer");
     tutorialGolem.keeper.respond(1);
     this.setNarrator("The golem turns its head. It heard you.");
-    this.band.setObjective("Lowercase tested. Press Enter or Space to continue.");
+    this.band.setObjective("");
     this.readThen(() => this.gregorTutorialCommand(tutorialGolem));
   }
 
@@ -1061,19 +1062,16 @@ export class ClockworkForgeScene extends Phaser.Scene {
     this.checkpoint("tutorial-command");
     tutorialGolem.keeper.respond(1);
     this.clearActiveTargets();
-    this.band.setObjective("Command the golem in capitals.");
-    this.setNarrator(
-      "Now make the letters tall. A capital command tells the golem who’s in charge.",
-      "Old Gregor",
-    );
+    this.band.setObjective("Hold Shift for the whole word.", "");
+    this.setNarrator("Now give it an order.", "Old Gregor");
 
-    const wordPos = this.staticGolemWordPosition(tutorialGolem, "TURN");
+    const wordPos = this.staticGolemWordPosition(tutorialGolem);
     const target = this.makeStaticGolemWord(tutorialGolem, {
       scene: this,
       word: "TURN",
       x: wordPos.x,
       y: wordPos.y,
-      fontSize: 36,
+      fontSize: 36, frame: "inscription", fixedToProp: true,
       // Physical Caps Lock does not set Shift. Both ways to type capitals
       // must reach the same lesson and lore reward.
       caseSensitive: true,
@@ -1087,6 +1085,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
         this.settleStep("tutorial-command-answer");
       },
       onComplete: () => {
+        playInteraction("salute");
         this.clearActiveTargets();
         this.showTutorialCommandAnswer(tutorialGolem);
       },
@@ -1097,20 +1096,18 @@ export class ClockworkForgeScene extends Phaser.Scene {
   private showTutorialCommandAnswer(tutorialGolem: StaticGolem): void {
     this.checkpoint("tutorial-command-answer");
     tutorialGolem.keeper.respond(1, 1);
-    this.setNarrator("The golem stands at attention. The sprig on its chest shines. CAPITALS command.");
-    this.band.setObjective("Command tested. Press Enter or Space to continue.");
+    this.setNarrator("The golem stands at attention. The sprig on its chest shines.");
+    this.band.setObjective("");
     this.readThen(() => this.startTutorialGolemFight(tutorialGolem));
   }
 
-  private staticGolemWordPosition(golem: StaticGolem, word: string): { x: number; y: number } {
-    // The tutorial golem stands beside Wren on the catwalk. Keep its words on
-    // the outer side so neither native command crosses Wren's hood.
-    const side = golem.container.x < this.scale.width / 2 ? -1 : 1;
-    const lateral = word.length > 8 ? 220 : 190;
-    return {
-      x: Phaser.Math.Clamp(golem.container.x + side * lateral, 330, this.scale.width - 330),
-      y: Phaser.Math.Clamp(golem.container.y - 132, 300, this.scale.height - 390),
-    };
+  private staticGolemWordPosition(golem: StaticGolem): { x: number; y: number } {
+    // Keep both inscriptions on the same listening eye. A tall dialogue
+    // card can fill the space over the keeper. Use its outer shoulder then.
+    const { x, y } = golem.container;
+    const above = y - GOLEM_SPRITE_HEIGHT / 2 - 40;
+    if (this.narration.bottom() + 34 <= above) return { x, y: above };
+    return { x: x + (x < this.scale.width / 2 ? -143 : 143), y: y - 55 };
   }
 
   private startTutorialGolemFight(training?: StaticGolem): void {
@@ -1243,7 +1240,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
     if (!reducedMotion(this)) this.cameras.main.shake(220, 0.005);
     this.pulseForgeWave();
     this.narration.say("forge_wave2_intro");
-    this.band.setObjective("Use Shift for CAPITAL order fragments.");
+    this.band.setObjective("Hold Shift for the capital letters.", "");
 
     // §5.5.10 — a golem's CAPITALIZED command comes out as scratched-out caps.
     // Fires on Wave 2 (the wave that introduces the capitalized golem) so it
@@ -1788,7 +1785,8 @@ export class ClockworkForgeScene extends Phaser.Scene {
         : "Its true name is a command turned on itself, half spoken and half shouted.");
       this.band.setObjective(`Command ${index + 1} of 2 · Lowercase, space, then capitals.`);
     } else {
-      this.band.setObjective(phase === "boss1" ? "Light the crown." : "Use capitals to turn the gear.");
+      if (phase === "boss1") this.band.setObjective("Light the crown.");
+      else this.band.setObjective("Use capitals to turn the gear.", "Turn the gear.");
     }
 
     const target = this.makeCommandGolemWord({
@@ -1919,7 +1917,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
     this.setNarrator(
       "The last two guards wait. One command will open the lock and let them rest.",
     );
-    this.band.setObjective("Give the order in capitals.");
+    this.band.setObjective("Give the order in capitals.", "");
 
     let spell = false;
     const standDown = this.makeForgeChoiceWord(

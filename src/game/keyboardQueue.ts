@@ -18,7 +18,20 @@ export function installKeyboardQueueDrain(game: Phaser.Game): () => void {
   if (existing) return existing;
   let disposed = false;
   let keyboard: DrainedKeyboard | undefined;
-  const drain = (): void => { if (!disposed) keyboard?.postUpdate(); };
+  const drain = (event?: Event): void => {
+    if (disposed) return;
+    // WebKit can use Backspace for history navigation. Cancel that default
+    // *after* Phaser has read the edit. It ignores already-cancelled events.
+    if (event?.type === "keydown") {
+      const key = event as KeyboardEvent;
+      const target = key.target as HTMLElement | null;
+      if (key.key === "Backspace" && !key.ctrlKey && !key.altKey && !key.metaKey && !key.isComposing &&
+          !target?.isContentEditable && !target?.closest?.("input, textarea, select")) {
+        key.preventDefault();
+      }
+    }
+    keyboard?.postUpdate();
+  };
   const fallback = (): void => {
     // Another DOM consumer can stop native propagation before the tail
     // listener. A microtask is outside Phaser's synchronous scene dispatch;

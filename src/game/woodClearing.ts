@@ -109,10 +109,13 @@ function dapples(g: Ink, points: Point[], f: number, color: number, power = 1) {
     }
   }
 }
+// 1920 × 1080, like the traveller below. Keep the baseline on the
+// exposed shoulder of the root, below the chimes and above the lamp cap.
+// The middle of the root has to stay clear for Wren's climb.
 export const woodPrompts = [
-  { x: 601, y: 404 },
-  { x: 919, y: 393 },
-  { x: 1740, y: 476 },
+  { x: 325, y: 498 },
+  { x: 355, y: 374 },
+  { x: 1806, y: 504 },
 ];
 
 // Screen-space foot contacts at 1920 × 1080. The top of the root and

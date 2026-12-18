@@ -45,7 +45,7 @@ const globals: Record<string, unknown> = {
 };
 for (const name of ["playChime", "playWaveSting", "playWrenAction", "playWrenFocus", "playBodyImpact",
   "playBodyTypePulse", "playActorAttention", "playPortalArrivalWake", "addLocalGroundShadow", "addContainerWake",
-  "playDamageThud", "fadeOutStagedSprite", "playQuietLordIntrusion", "flashQuietLordFragment",
+  "playDamageThud", "playInteraction", "fadeOutStagedSprite", "playQuietLordIntrusion", "flashQuietLordFragment",
   "playRealmReturnDeparture", "playRealmClearResonance"]) globals[name] = noop;
 globals.lightLectern = () => noop;
 globals.attachWordBodyAnchor = () => ({ destroy() {} });

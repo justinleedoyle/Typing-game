@@ -892,6 +892,7 @@ export class HauntedWoodScene extends Phaser.Scene {
         x: wordPos.x,
         y: wordPos.y,
         fontSize: 40,
+        frame: "inscription", fixedToProp: true,
         onClaim: () => playWrenFocus(this.wrenSprite, { faceLeft: false }),
         onProgress: (cursor, length) => this.clearing?.place(i, cursor / length, this.wrenContainer),
         onSettled: () => this.checkpoint("path", { index: i, response: true }),

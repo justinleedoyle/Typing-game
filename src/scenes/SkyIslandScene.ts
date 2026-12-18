@@ -1146,11 +1146,13 @@ export class SkyIslandScene extends Phaser.Scene {
 
     switch (beat) {
       case "balance":
-        return { x: cue.x - 238, y: cue.y - 118 };
+        // Rest the words over the free end of each row of stones.
+        // Leave the centre clear for the last step of Wren's walk.
+        return { x: cue.x - 280, y: cue.y - 32 };
       case "lantern":
-        return { x: cue.x + 147, y: cue.y - 38 };
+        return { x: cue.x + 141, y: cue.y };
       case "stepping":
-        return { x: cue.x + 330, y: cue.y - 99 };
+        return { x: cue.x + 324, y: cue.y - 41 };
     }
   }
 
@@ -3937,6 +3939,7 @@ export class SkyIslandScene extends Phaser.Scene {
 
     const target = this.makeWord({
       ...opts,
+      frame: "inscription", fixedToProp: true,
       burstColor: null,
       onClaim: (mods) => {
         const sourceOffset = this.pathCueSourceOffset();

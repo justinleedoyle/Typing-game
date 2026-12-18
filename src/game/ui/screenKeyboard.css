@@ -313,6 +313,20 @@
 .inscription small { color: #a9dfed; margin-right: 6px; }
 .inscription .struck { color: #81d3cd; }
 .inscription .space-mark { color: #ffb34c; }
+.ink-spark {
+  position: fixed;
+  pointer-events: none;
+  z-index: 7;
+  width: 6px;
+  height: 6px;
+  margin: -3px;
+  border-radius: 50%;
+  background: #fff0b5;
+  box-shadow: 0 0 5px 2px #f5bd69b8, 0 0 14px 4px #ffb45763;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ink-spark { display: none; }
+}
 .typing-help:empty, .inline-help { display: none; }
 .typing-help {
   flex: none;

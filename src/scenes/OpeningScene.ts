@@ -43,8 +43,8 @@ const IDENTITY_CHOICE_TARGET = { x: 985, y: 528 };
 const IDENTITY_CARD_W = 203;
 const IDENTITY_CARD_H = 116;
 const IDENTITY_CARD_OFFSET_X = 122;
-// Both words are typed on the same sheet, above the flying scraps.
-const NAME_TARGET = { x: 502, y: 414 };
+// The first paper edge, before the roller moves and the camera drifts.
+const NAME_TARGET = { x: 494, y: 488 };
 const TYPEWRITER_SOURCE = { x: 552, y: 625 };
 const PORTAL_TARGET = { x: 1510, y: 610 };
 const TREE_RUNE = { x: 1441, y: 528 };
@@ -100,6 +100,7 @@ export class OpeningScene extends Phaser.Scene {
   playReadout(): PlayReadout {
     const display = chapterReadout(this.typingInput, this.narration, this.reading);
     if (this.awaitingSibling) display.presentation = "story";
+    display.storyAction = true;
     display.large = this.store.get().textScale === "large";
     if (display.words?.length) display.guide = this.guide?.cue;
     return display;
@@ -337,7 +338,7 @@ export class OpeningScene extends Phaser.Scene {
     if (this.wrenGender !== null) { this.beat3(); return; }
     this.checkpoint("identity");
     this.setNarrator(
-      "Who have I called downstairs? Type your answer, one letter at a time.",
+      "Who have I called downstairs? Type the word on one card.",
       "Runa",
     );
     this.drawIdentityChoiceCards();
@@ -771,7 +772,8 @@ export class OpeningScene extends Phaser.Scene {
   }
 
   private makeStudyTarget(opts: StudyTargetOptions): TextWordTarget {
-    return new TextWordTarget({
+    const onSheet = opts.word === "Wren" || opts.word === "Bjarn";
+    const target = new TextWordTarget({
       scene: this,
       word: opts.word,
       choice: opts.choice,
@@ -781,26 +783,21 @@ export class OpeningScene extends Phaser.Scene {
       outline: opts.frame !== "paper",
       paper: opts.frame === "paper",
       frame: opts.frame === "paper" ? undefined : opts.frame ?? "inscription",
+      fixedToProp: true,
       burstColor: null,
       onProgress: cursor => this.study?.progress(opts.word, cursor),
       onSettled: opts.onSettled,
-      onComplete: opts.onComplete,
+      onComplete: () => {
+        if (onSheet) this.study?.releasePaperWord();
+        opts.onComplete();
+      },
     });
+    if (onSheet) this.study?.bindPaperWord(target);
+    return target;
   }
 
   private stageStudyTarget(target: TextWordTarget): void {
-    const delayMs = 80;
-    const durationMs = 250;
-    target.playEntryWake({
-      delayMs,
-      durationMs,
-      offsetY: 12,
-    });
-    target.playIdleFloat({
-      delayMs: delayMs + durationMs + 120,
-      dy: -2,
-      durationMs: 1850,
-    });
+    target.playEntryWake({ delayMs: 80, durationMs: 250 });
   }
 
   private drawIdentityChoiceCards(): void {

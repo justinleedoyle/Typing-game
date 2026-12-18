@@ -36,10 +36,10 @@ function fixture(reduced = false) {
   let flashes = 0;
   let companions = 0;
   const save = { satchel: [] as string[], realms: {} as Record<string, { cleared: boolean; choices: Record<string, string> }> };
-  const Forge = new Function("addLocalGroundShadow", "applySceneActorLighting", "reducedFlashes", "reducedMotion", "PALETTE_HEX", "Phaser", "Keeper", compiled + "; return Forge;")(
+  const Forge = new Function("addLocalGroundShadow", "applySceneActorLighting", "reducedFlashes", "reducedMotion", "PALETTE_HEX", "Phaser", "Keeper", "playInteraction", compiled + "; return Forge;")(
     () => ({}), (_scene: unknown, image: any) => { image.lit = true; }, () => reduced, () => reduced, { brass: 0xbc9f5b },
     { Math: { Clamp: (value: number, min: number, max: number) => Math.min(max, Math.max(min, value)) } },
-    class { respond() {} },
+    class { respond() {} }, (name: string) => events.push(name),
   );
   const scene = new Forge();
   Object.assign(scene, {
@@ -140,6 +140,7 @@ await suite("Forge Gregor lesson: both native static commands stay outside Wren'
   const golem = { container: { x: 1340, y: 368 }, keeper: { respond() {} } };
   Object.assign(f.scene, {
     scale: { width: 1920, height: 1080 },
+    narration: { bottom: () => 194 },
     spawnStaticGolem(x: number, y: number, _boss: boolean, ground: number) {
       assertEqual([x, y + ground], [1340, 460], "the tutorial actor keeps its original catwalk ground");
       return golem;
@@ -150,7 +151,10 @@ await suite("Forge Gregor lesson: both native static commands stay outside Wren'
     },
   });
   f.scene.gregorTutorialMove();
-  f.scene.gregorTutorialCommand(golem);
+  assertEqual(f.events, [], "loading Gregor's lesson is quiet");
+  targets[0].onComplete();
+  f.continue();
+  assertEqual(f.events, ["swivel"], "the smaller turn sounds once, even as the command lesson restores the same pose");
   assertEqual(targets.map(target => target.word), ["turn", "TURN"], "both original native commands remain unchanged");
   assertEqual(targets.map(target => target.caseSensitive ?? false), [false, true], "the capital lesson still requires uppercase");
   const lore = { satchel: [], realms: {} as Record<string, any> };
@@ -162,16 +166,23 @@ await suite("Forge Gregor lesson: both native static commands stay outside Wren'
   // Physical Caps Lock yields capitals with shiftKey=false. It takes the
   // ordinary completion path, not a spell-specific one.
   targets[1].onSettled(); targets[1].onComplete();
+  assertEqual(f.events, ["swivel", "salute"], "the command has a distinct, firmer catch");
   assertEqual([answers, targets.length], [1, 2], "capitalized TURN always advances rather than replaying the same lesson");
   assertEqual(lore.realms["clockwork-forge"].choices["almanacLore-golem-keepers-code"], "learned", "both keyboards earn the same lore");
   const wrenX = f.scene.catwalkWrenX(2);
   for (const target of targets) {
-    assertEqual([target.x, target.y], [1530, 300], "both static words use the existing outer lane at their original height");
+    assertEqual([target.x, target.y, target.frame, target.fixedToProp], [golem.container.x, 242, "inscription", true],
+      "the same eye owns both commands, without drifting toward the adjacent pipe");
     const conservativeHalfWidth = target.word.length * target.fontSize * 0.45;
     assert(target.x - conservativeHalfWidth > wrenX + 100, "the complete target clears Wren's hood envelope");
-    assert(target.x - conservativeHalfWidth > golem.container.x + 92, "the target also clears the golem's body envelope");
+    assert(target.y + 32 < golem.container.y - 86, "the inscription clears the rotating head");
+    assert(target.y - 32 > f.scene.narration.bottom(), "the inscription clears Gregor's dialogue");
     assert(target.x + conservativeHalfWidth < 1920 - 120, "the word remains comfortably within the viewport");
   }
+  f.scene.narration.bottom = () => 248;
+  const side = f.scene.staticGolemWordPosition(golem);
+  assert(side.x - 66 > golem.container.x + 75 && side.y - 32 > f.scene.narration.bottom(),
+    "a tall caption leaves both the visible lettering and the lamp unobstructed");
 });
 
 const workstationMethods = ["forgeWorkstationTexture", "drawForgeWorkstation", "drawApprenticeCue", "drawStandDownCue", "showFork1ChoiceCues", "showFork2ChoiceCues", "dismissForgeChoiceCue", "dismissBellowsWorkstation", "startFornBranch", "startCabalBranch", "afterFork1"];

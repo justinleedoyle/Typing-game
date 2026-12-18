@@ -119,7 +119,7 @@ const OPENING_LINES: readonly RunaLine[] = [
     id: "opening_beat4_type_name",
     scene: "opening",
     trigger: "OpeningScene.beat4() — type Wren's name",
-    text: "A hundred years since the kingdom had a Portalwright. Let’s see if that changes tonight. Type your name, Wren.",
+    text: "A hundred years since the kingdom had a Portalwright. Let’s see if that changes tonight. Type Wren to sign the page.",
     tone: "intimate",
   },
   {

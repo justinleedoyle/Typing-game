@@ -129,7 +129,8 @@ function fixture(initial: SaveState = routeState(), reopened?: SaveStore, persis
     narration: { clear: () => captions.push(""), bottom: () => 300, say: (line: string) => captions.push(line) },
     setNarrator: (line: string) => captions.push(line), band: { setObjective: (line: string) => tasks.push(line) },
     makeWord: (options: any) => ({ ...options, getAnchorX: () => options.x, getAnchorY: () => options.y }),
-    makeWinterForkWord: (subject: any, options: any) => ({ ...options, subject, getAnchorX: () => options.x, getAnchorY: () => options.y }),
+    makeWinterForkWord: (subject: any, options: any) => ({ ...options, subject,
+      getAnchorX() { return this.x; }, getAnchorY() { return this.y; }, setAnchorX(x: number) { this.x = x; } }),
     registerActiveTarget(...values: any[]) { scene.activeTargets.push(...values); targets.push(...values); },
     clearActiveTargets() { scene.activeTargets = []; },
     winterPassageOwnerBinding: () => null,
@@ -214,6 +215,8 @@ await suite("Winter return crossing: each final action commits before staging an
   assertEqual([seated.stages[0].performances, seated.active()], [[], []], "the saved seating response has no repeated action or live word");
   seated.continue();
   const brace = seated.target("brace"); brace.onSettled();
+  assertEqual([brace.fixedToProp, brace.x, brace.y], [true, brace.subject.x, brace.subject.y - 104],
+    "a restored crossing places brace on the bark, away from both stones");
   assertEqual([seated.captions.at(-1), seated.tasks.at(-1)], ["The trunk wobbles under your hand.", "Wedge both ends against the stones."],
     "Continue on a saved crossing introduces the second action once");
   assertEqual([seated.store.get().realms["winter-mountain"].choices.returnPrepared, seated.store.get().checkpoint!.data.index], ["1", 1], "the brace's final character commits actual preparation before its visual exit");
@@ -537,6 +540,19 @@ function attachReturnRendering(f: ReturnType<typeof fixture>, reduced = false) {
   };
 }
 
+await suite("Winter crossing: an inscription travels with the actual sliding pine, including undo and release", () => {
+  const f = fixture(routeState("return-prep", "huntress", "crossing"));
+  const r = attachReturnRendering(f);
+  f.scene.resumeWinter();
+  const seat = f.target("seat");
+  assertEqual([seat.fixedToProp, seat.x, seat.y], [true, 1260, 706], "seat begins on the loose trunk");
+  for (const cursor of [1, 2, 3, 2, 0]) {
+    seat.onProgress(cursor, 4);
+    assertEqual(seat.x, r.stage.pine.x, "edits do not dislodge the inscription");
+  }
+  assertEqual(seat.x, 1260, "release restores the whole object");
+});
+
 await suite("Winter joined fox: both actual return routes keep her on supported banks and follow the same ridge in normal or reduced motion", async () => {
   for (const route of ["crossing", "bank"] as const) for (const reduced of [false, true]) {
     const f = fixture(joinedReturnState(route)), r = attachReturnRendering(f, reduced);
@@ -550,7 +566,9 @@ await suite("Winter joined fox: both actual return routes keep her on supported 
     assert(r.tweens.filter(entry => entry.targets === fox && entry.duration === 720).every(entry => entry.cancelled), "the gate's old entrance tween cannot drag the trail fox back to its glade");
     const actions = winterRouteActions(route, "return");
     for (const [index, action] of actions.entries()) {
-      const target = f.target(action); target.onSettled(); target.onComplete();
+      const target = f.target(action);
+      if (action === "step") assert(target.y + 33 < fox.y - 108, "the whole bank word clears the waiting fox");
+      target.onSettled(); target.onComplete();
       if (!reduced) {
         const start = { x: fox.x, y: fox.y };
         assertEqual(f.scheduled.map(timer => timer.delay), [110], "the fox starts a small beat behind Wren without delaying the original response");

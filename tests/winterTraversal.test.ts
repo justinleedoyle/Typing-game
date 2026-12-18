@@ -125,7 +125,7 @@ function fixture(reduced = false) {
     setNarrator(text: string) { caption = text; },
     checkpoint(step: string, data: any = {}) { checkpoints.push({ step, data }); },
     readThen(next: () => void) { assert(!gate, "a held story gate is not overwritten"); gate = next; },
-    makeWord: (options: any) => options,
+    makeWord: (options: any) => ({ ...options, setAnchorY(y: number) { this.y = y; } }),
     registerActiveTarget(target: any) { targets.push(target); },
     clearActiveTargets: noop, clearReturnStage: noop,
     fadeInHeldur() { entered.push("heldur"); },
@@ -196,6 +196,10 @@ await suite("Winter trail actions: only completed native lift/step/duck clears a
     for (const [index, word] of ["lift", "step", "duck"].entries()) {
       const target = f.targets.at(-1);
       assertEqual(target.word, word, "the original three native targets and order remain unchanged");
+      assertEqual([target.frame, target.fixedToProp, target.x], ["inscription", true, f.scene.riverLandmarks[word].x],
+        "every action stays attached to its own painted landmark");
+      const restingY = target.y;
+      if (word === "lift") assertEqual(restingY, log.y - 44, "the small pine's dark bark carries its own inscription");
       const prompt = f.scene.playReadout();
       assert(prompt.caption, "each uncompleted obstacle retains its story");
       if (index === 0) {
@@ -221,10 +225,12 @@ await suite("Winter trail actions: only completed native lift/step/duck clears a
       if (word === "lift") assertEqual(f.sprite.pose, reduced ? "duck" : "walk", "approach on foot before kneeling at the pine");
       target.onProgress(2, word.length);
       assert(value() > first && first > baseline, "the object changes with each new letter");
+      if (word === "lift") assertEqual(target.y - restingY, response.pine.y, "the lettering rises with the wood");
       target.onProgress(1, word.length);
       assertEqual(value(), first, "undo returns to the same physical prefix");
       target.onProgress(0, word.length);
       assertEqual(value(), baseline, "release clears only the current impression");
+      assertEqual(target.y, restingY, "the lettering also returns to the same surface");
       assertEqual(f.checkpoints.length, saved, "partial edits never commit or cross the river");
       if (word === "duck") {
         assertEqual(response.ice.alpha, reduced ? 0.36 : 1, "the frost is still bright when the next word opens, or already settled with reduced motion");

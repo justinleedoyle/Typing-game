@@ -43,14 +43,11 @@ export function touchInstructions(text: string, reading = false, browsing = fals
       "When the keys return, start a word on blue. Finish its letters at your own pace.")
     .replace(/ Press Enter or Space to continue\.$/, reading ? "" : " Tap Enter to continue.")
     .replace(/Press Enter or Space to continue\b/g, reading ? "Tap Continue" : "Tap Enter to continue")
-    .replace("Match capitals and punctuation. Hold Shift for capitals.", "Match capitals and punctuation. ⇧ changes one letter. ⇪ locks capitals.")
     .replace("Hold Shift for capitals.", "Start in lowercase. Finish in capitals.")
     .replace(/hold Shift on the first letter/gi, m => (m.startsWith("H") ? "Tap" : "tap") + " ⇧ before the first letter")
     .replace("hold Shift for CAPITALS; release it for lowercase", "tap ⇪ for CAPITALS, then tap it again for lowercase")
-    .replace("Hold Shift for the whole word.", "Use capitals.")
     .replace("Hold Shift through each all-caps command.", "Type each command in capitals.")
     .replace("hold Shift through the capitals", "tap ⇪ when the capitals begin")
-    .replace("Use Shift for CAPITAL order fragments.", "Start in lowercase. Finish in capitals.")
     .replace(/then hold Shift for "([A-Z]+)"/g, 'then "$1" in capitals')
     .replace(/hold Shift/gi, m => m.startsWith("H") ? "Tap ⇪" : "tap ⇪");
 }
@@ -78,8 +75,7 @@ export class TypewriterKeys {
    * Shift reverses Caps for one letter, so check the actual key legends. */
   private caseStep(words: readonly KeyWord[]): { key?: string; text: string } {
     const actions = words.filter(w => !w.relic);
-    if (!actions.some(w => w.matchCase)) return { text: "" };
-    if (actions.some(w => !w.matchCase || !/^[A-Za-z]/.test(w.remaining))) return { text: "Match case" };
+    if (!actions.length || actions.some(w => !w.matchCase || !/^[A-Za-z]/.test(w.remaining))) return { text: "" };
     if (this.numbers) return { key: "ABC", text: "Tap ABC for letters" };
     const upper = this.caps !== this.shift;
     if (upper && actions.every(w => /^[a-z]/.test(w.remaining))) {
@@ -90,13 +86,19 @@ export class TypewriterKeys {
       return actions.every(w => /^[A-Z]{2}/.test(w.remaining))
         ? { key: "Caps", text: "Tap ⇪ for capitals" } : { key: "Shift", text: "Tap ⇧ for one capital" };
     }
-    return { text: "Match case" };
+    return { text: "" };
   }
 
   caseCue(words: readonly KeyWord[]): string { return this.caseStep(words).text; }
 
   /** Illuminate the actual next press, including the switch back to letters. */
   guidedKeys(expected: readonly string[], words: readonly KeyWord[]): readonly string[] {
+    // Even before a player asks for a hint, point to the exact modifier
+    // named by the caption. Never give away the actual letter of a word.
+    if (!expected.length) {
+      const change = this.caseStep(words).key;
+      return change ? [change] : expected;
+    }
     if (!expected.some(k => /^[a-z]$/.test(k))) return expected;
     const change = this.numbers ? "ABC" : this.caseStep(words).key;
     return change ? [change] : expected;

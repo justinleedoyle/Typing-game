@@ -92,6 +92,8 @@ export interface TextWordTargetOptions {
   /** Choice banners retain a filled plate. Inscription labels use a quiet
    *  ruled baseline for commands attached to painted objects or architecture. */
   frame?: "banner" | "inscription";
+  /** Inscribed on a prop. Only the prop may move it, even during the exit. */
+  fixedToProp?: boolean;
   /** Ink on the study's light paper cards needs contrast even when dimmed. */
   paper?: boolean;
   /** Optional low-emphasis resting alpha. The word brightens while claimed or
@@ -364,7 +366,10 @@ export class TextWordTarget implements WordTarget {
     }
     this.opts.scene.tweens.add({
       targets: this.container,
-      x: { from: this.container.x - 6, to: this.container.x },
+      // A slide back to an old x would detach a moving log on fast edits.
+      ...(this.opts.fixedToProp
+        ? { scaleX: { from: .94, to: 1 } }
+        : { x: { from: this.container.x - 6, to: this.container.x } }),
       duration: 80,
       ease: "Sine.easeOut",
     });
@@ -432,6 +437,11 @@ export class TextWordTarget implements WordTarget {
 
   onComplete(): void {
     this.opts.onSettled?.();
+    // The touch readout can follow a physical response back into the
+    // artwork. Send only the position, never a hidden answer or a key.
+    if (this.opts.onProgress && !this.opts.relic && !this.opts.direction && !this.hidden) {
+      this.opts.scene.events?.emit?.("almanac-word-landed", this.container.x, this.container.y);
+    }
     const spell = this.spellClaimed;
     const alt = this.altClaimed;
 
@@ -451,7 +461,7 @@ export class TextWordTarget implements WordTarget {
     this.opts.scene.tweens.add({
       targets: this.container,
       alpha: { from: 1, to: 0 },
-      y: { from: this.container.y, to: this.container.y - 30 },
+      ...(!this.opts.fixedToProp && { y: { from: this.container.y, to: this.container.y - 30 } }),
       duration: 320,
       ease: "Sine.easeOut",
       onComplete: () => {
@@ -509,7 +519,7 @@ export class TextWordTarget implements WordTarget {
   } = {}): void {
     const delayMs = opts.delayMs ?? 0;
     const durationMs = opts.durationMs ?? 220;
-    const offsetY = opts.offsetY ?? 12;
+    const offsetY = this.opts.fixedToProp ? 0 : opts.offsetY ?? 12;
     const baseY = this.container.y;
     // Playable prompts (no staged delay) are visible to both the canvas
     // and the touch readout on their very first frame. Preserve hidden
@@ -523,7 +533,7 @@ export class TextWordTarget implements WordTarget {
       this.opts.scene.tweens.add({
         targets: this.container,
         alpha: this.hidden ? 0 : this.restingAlpha(),
-        y: baseY,
+        ...(!this.opts.fixedToProp && { y: baseY }),
         scaleX: 1,
         scaleY: 1,
         duration: durationMs,
@@ -540,6 +550,7 @@ export class TextWordTarget implements WordTarget {
     dy?: number;
     durationMs?: number;
   } = {}): void {
+    if (this.opts.fixedToProp) return;
     const delayMs = opts.delayMs ?? 0;
     const dy = opts.dy ?? -3;
     const durationMs = opts.durationMs ?? 1800;

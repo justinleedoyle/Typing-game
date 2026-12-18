@@ -19,6 +19,8 @@ export interface PlayReadout {
   task?: string;
   words?: VisibleWord[];
   guide?: TypingCue;
+  /** Only a quiet scene may draw the eye away from the next key. */
+  storyAction?: boolean;
   /** The first inscription is the destination. Put its verb beside it once. */
   travel?: "enter" | "resume" | "defend";
   /** Unlocked destinations stay typeable while the next arch leads. */
@@ -77,6 +79,7 @@ export function chapterReadout(
     caption: narration.currentText(),
     speaker: narration.speaker(),
     task: band?.currentTask(),
+    storyAction: band?.storyAction,
     words,
     reading: held,
     presentation: band?.returningToLibrary ? "story" : undefined,

@@ -2,12 +2,24 @@ import type Phaser from "phaser";
 import { EventEmitter } from "node:events";
 import { assert, assertEqual, suite } from "./_assert";
 import { Ink } from "./_paintInk";
-import { WoodClearing, woodStepPoint, memoryWisp, wisps } from "../src/game/woodClearing";
+import { WoodClearing, woodPrompts, woodStepPoint, memoryWisp, wisps } from "../src/game/woodClearing";
 import { WoodKing, rememberedMarks } from "../src/game/woodKing";
 import { WoodCat, throneCat } from "../src/game/woodCat";
 import { paintWoodWard, wardProgress } from "../src/game/woodWard";
 import { woodWardWord } from "../src/game/wordBank";
 import { PRESENTATION_CHANGED } from "../src/game/presentation";
+
+await suite("Wood path: the active lettering rests against painted landmarks clear of Wren", () => {
+  const artwork = [[210, 300], [202, 182], [1024, 307]]; // Root, chimes and lantern at 1088 × 612.
+  for (const [i, { x, y }] of woodPrompts.entries()) {
+    const [u, v] = artwork[i];
+    assert(Math.hypot(x * 1088 / 1920 - u, y * 612 / 1080 - v) < 36, "the inscription meets its landmark");
+    for (let part = 0; part <= 10; part++) {
+      const feet = woodStepPoint(i, part / 10);
+      assert(Math.abs(x - feet.x) > 130 || Math.abs(y - feet.y) > 285, "the full stride clears the letters");
+    }
+  }
+});
 
 // Record the real drawing instructions with physical motion switched off.
 // The same state has to paint the same scene after a correction or resume.

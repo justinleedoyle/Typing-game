@@ -2,8 +2,34 @@ import { EventEmitter } from "node:events";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
 import { SoundscapePlayer } from "../src/audio/soundscapePlayer";
+import { addRealmPart, realmScore } from "../src/audio/realmMusic";
 import { acknowledgeGameInterruption, installGameInterruptionTracker, needsInterruptionPause } from "../src/game/sceneInterruption";
 import { assert, assertEqual, suite } from "./_assert";
+
+await suite("Music: each realm has its own response and keeps the original loop seam", async () => {
+  // Modest sample rate for fast, deterministic signal measurements.
+  const rate = 12000, signatures = new Set<number>();
+  for (const realm of ["winter", "bell", "forge", "sky", "wood"] as const) {
+    for (const clear of realm === "winter" ? [false] : [false, true]) {
+      const channels = [new Float32Array(96 * rate), new Float32Array(96 * rate)];
+      const buffer = { numberOfChannels: 2, sampleRate: rate, duration: 96,
+        getChannelData: (c: number) => channels[c] } as AudioBuffer;
+      await addRealmPart([realm, clear], buffer);
+      for (const channel of channels) {
+        let energy = 0, peak = 0;
+        for (const sample of channel) { energy += sample * sample; peak = Math.max(peak, Math.abs(sample)); }
+        const rms = Math.sqrt(energy / channel.length);
+        assert(rms > .004 && rms < .014 && peak < .12, realm + " adds a restrained, finite instrumental response");
+        assert(!channel.subarray(0, rate).some(Boolean) && !channel.subarray(-rate / 10).some(Boolean),
+          realm + " leaves both edges of the existing track untouched");
+      }
+      signatures.add(channels[0].reduce((sum, sample) => sum + sample * sample, 0));
+    }
+  }
+  assertEqual(signatures.size, 9, "the five realms and four warmer aftermaths have different parts");
+  assertEqual(realmScore(new ArrayBuffer(1537388)), undefined,
+    "an unrelated recording of the same size is played without any accompaniment");
+});
 
 class BrowserEvents extends EventEmitter {
   hidden = false;
@@ -45,7 +71,7 @@ async function withWorld(work: (world: any) => Promise<void>) {
     if (!defer) { request.settled = true; resolve({ ok: !fail, arrayBuffer: async () => new ArrayBuffer(1) }); }
   });
   const facade = compile("soundscapes.ts", {
-    SoundscapePlayer, getAudioContext: () => context, getMasterGain: () => master, needsInterruptionPause,
+    SoundscapePlayer, addRealmPart, realmScore, getAudioContext: () => context, getMasterGain: () => master, needsInterruptionPause,
     document, window, fetch, home: "/home.mp3", winter: "/winter.mp3", hearth: "/hearth.mp3",
     wind: "/wind.mp3", stream: "/stream.mp3", snow: "/snow.mp3", wood: "/wood.mp3",
     stone: "/stone.mp3", bough: "/bough.mp3", flame: "/flame.mp3",

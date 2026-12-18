@@ -1,3 +1,12 @@
+# Replacing the music
+
+The five realms have short instrumental responses in `src/audio/realmMusic.ts`.
+The game mixes these into the nine matching original recordings once at
+decode time. A different MP3 at the same path plays on its own, even if its
+length matches. Keep the existing filenames, listen across the loop boundary,
+and record the new music credits here. The keys and environmental effects
+have their own sounds and continue to work independently of the score.
+
 # Opening and Winter sound palette
 
 These ten recordings are original project audio, authored as deterministic

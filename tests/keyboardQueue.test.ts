@@ -101,6 +101,24 @@ await suite("Keyboard queue: all active scenes retain current-event order, modif
   assertEqual(f.traces[1].at(-1)?.key, "x", "scene-local cancellation still resets for the next scene");
 });
 
+await suite("Keyboard queue: Backspace edits the game exactly once without navigating away in WebKit", () => {
+  const f = fixture(true);
+  const seen: boolean[] = [];
+  f.handlers[0] = event => { seen.push(event.defaultPrevented); };
+  for (const shiftKey of [false, true]) {
+    const edit = f.dispatch("Backspace", "keydown", { keyCode: 8, shiftKey });
+    assert(edit.defaultPrevented, "the browser cannot leave the journey after an edit");
+  }
+  assertEqual(seen, [false, false], "Phaser processes both edits before the browser default is cancelled");
+  assert(!f.dispatch("Backspace", "keyup").defaultPrevented, "key release remains untouched");
+  for (const extra of [{ ctrlKey: true }, { metaKey: true }, { altKey: true }, { isComposing: true },
+    { target: { isContentEditable: true } }, { target: { closest: () => ({}) } }]) {
+    assert(!f.dispatch("Backspace", "keydown", extra).defaultPrevented, "leave shortcuts and native text editing alone");
+  }
+  f.cleanup();
+  assert(!f.dispatch("Backspace").defaultPrevented, "no interference after the game closes");
+});
+
 await suite("Keyboard queue: stopped DOM propagation uses a post-dispatch fallback and destroy releases listeners", async () => {
   const f = fixture(false);
   f.target.addEventListener("keydown", ((event: any) => event.stopNativePropagation()) as any, false);

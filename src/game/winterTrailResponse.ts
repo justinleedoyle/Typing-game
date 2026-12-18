@@ -75,6 +75,9 @@ export class WinterTrailResponse {
     if (crossed) this.finish("step", true);
   }
 
+  /** Follow the painted log's actual rise, including undoing a partial lift. */
+  get pineOffsetY(): number { return this.pine.y; }
+
   progress(beat: Beat, count: number): void {
     if (!this.surface.scene) return;
     const fraction = count / 4;

@@ -91,6 +91,8 @@ await suite("Wood audio integration: checkpoints pass actual completion data wit
 await suite("Wood audio integration: the root step sounds once while quiet words and restored path responses stay silent", () => {
   for (let index = 0; index < 3; index++) {
     const f = fixture(); f.scene.startPathExploration(index);
+    assertEqual([f.active()[0].frame, f.active()[0].fixedToProp], ["inscription", true],
+      "the path actions stay attached while the clearing responds");
     assertEqual(f.cues, [], "showing a path action does not complete it");
     f.active()[0].onClaim(); assertEqual(f.cues, [], "claiming/moving is not physical contact completion");
     f.complete(); assertEqual(f.cues, index === 0 ? ["wood-root"] : [], "only stepping over roots adds material sound; hush/wait do not invent speech or movement");

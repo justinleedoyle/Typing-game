@@ -3,6 +3,7 @@ import { OPENING_STEPS, type OpeningStep } from "./chapterFlow";
 import { addSoftLocalLight } from "./livingScene";
 import { SERIF } from "./palette";
 import { reducedFlashes, reducedMotion } from "./presentation";
+import type { TextWordTarget } from "./wordTarget";
 
 export type StudyWord = "boy" | "girl" | "Wren" | "Bjarn" | "wake";
 
@@ -28,8 +29,9 @@ export class StudyResponse {
   private readonly spill: Ink;
   private readonly seals: Partial<Record<"boy" | "girl", Ink>> = {};
   private letters = 0;
+  private paperWord?: TextWordTarget;
 
-  constructor(private readonly scene: Phaser.Scene, painting: Container) {
+  constructor(private readonly scene: Phaser.Scene, private readonly painting: Container) {
     this.paper = scene.add.graphics();
     this.names = [0, 1].map(() => scene.add.text(0, 0, "", {
       fontFamily: SERIF, fontStyle: "bold", fontSize: "16px", color: "#4b2616",
@@ -59,6 +61,34 @@ export class StudyResponse {
     const ink = this.scene.add.graphics();
     this.seals[word] = ink;
     card.add(ink);
+  }
+
+  /** Follow the top edge of the sheet through the roller's line feed and
+   * the painting's slow drift. The text keeps its normal screen size. */
+  bindPaperWord(word: TextWordTarget): void {
+    this.paperWord = word;
+    this.alignPaperWord();
+    this.scene.events.on("postupdate", this.alignPaperWord, this);
+    this.scene.events.once("shutdown", this.releasePaperWord, this);
+  }
+
+  releasePaperWord(): void {
+    this.paperWord = undefined;
+    this.scene.events.off("postupdate", this.alignPaperWord, this);
+    this.scene.events.off("shutdown", this.releasePaperWord, this);
+  }
+
+  private alignPaperWord(): void {
+    if (!this.paperWord) return;
+    const { x, y } = this.paperEdge();
+    const p = this.painting;
+    this.paperWord.setAnchorX(p.x + (x + 33) * p.scaleX);
+    this.paperWord.setAnchorY(p.y + y * p.scaleY - 41);
+  }
+
+  private paperEdge() {
+    const y = 461 - Math.min(4, this.letters) * 2 - (this.letters > 4 ? 14 + (this.letters - 4) * 2 : 0);
+    return { x: 397 - (461 - y) * .33, y };
   }
 
   /** Rebuild settled ink only. A resumed page must never fire another strike. */
@@ -98,8 +128,9 @@ export class StudyResponse {
     const second = "Bjarn".slice(0, Math.max(0, count - 4));
     // The roller feeds the sheet from a fixed lip. A second line carries
     // the first up the page instead of replacing the player's name.
-    const y = 461 - Math.min(4, count) * 2 - (second ? 14 + second.length * 2 : 0);
-    const x = 397 - (461 - y) * 0.33;
+    const { x, y } = this.paperEdge();
+    // Update before the last letter emits the touch landing point.
+    this.alignPaperWord();
     this.names[0].setText(first).setPosition(x + 38, y + 13);
     this.names[1].setText(second).setPosition(x + 45, y + 33);
     if (!count) return;

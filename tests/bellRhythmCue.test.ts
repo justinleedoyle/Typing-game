@@ -24,9 +24,10 @@ const code = ts.transpileModule(`${constants}\nclass Harness { static nave = NAV
   compilerOptions: { target: ts.ScriptTarget.ES2022 },
 }).outputText;
 const noop = () => {};
+const interactions: string[] = [];
 const Harness = new Function("NaveLight", "attachWrenHeldProp", "bellIndex", "reducedFlashes", "reducedMotion", "PALETTE_HEX", "Phaser",
   "applySceneActorLighting", "playWrenFocus", "playWrenAction", "playBodyImpact", "playDamageThud", "BELL_BURST_COLOR",
-  "setWrenPose", "isPuristToggleKey", "playClack", "satchelIconFor", "playBellToll", "addLocalGroundShadow",
+  "setWrenPose", "isPuristToggleKey", "playClack", "satchelIconFor", "playBellToll", "addLocalGroundShadow", "playInteraction",
   `${code}; return Harness;`)(
   NaveLight, attachWrenHeldPropFixture, bellIndex, (scene: { reducedFlashes: boolean }) => scene.reducedFlashes,
   (scene: { reducedMotion: boolean }) => scene.reducedMotion,
@@ -35,7 +36,7 @@ const Harness = new Function("NaveLight", "attachWrenHeldProp", "bellIndex", "re
   (_scene: unknown, actor: { lit: boolean }) => { actor.lit = true; }, noop, noop, noop, noop, 0x4ab8d6,
   (actor: { pose: string }, pose: string) => { actor.pose = pose; }, () => false, noop,
   (id: string) => ({ key: `almanac-icon-${id}` }),
-  noop, () => new DoorPart(),
+  noop, () => new DoorPart(), (name: string) => interactions.push(name),
 );
 
 function encounter(tempo: number, phase: "on" | "off" | "free", reducedFlashes = true) {
@@ -292,7 +293,7 @@ await suite("Bell doorway: one static painted room and one clipped leaf pair ser
   assertEqual(f.images.filter(image => image.key === "bell-nave-doorway").length, 1, "there is one room painting, not two freestanding arches");
   assertEqual([f.bell.doorChantCue.children.length, f.bell.doorForceCue.children.length], [0, 0], "choice owners are empty jamb anchors only");
   assertEqual(f.targets.map(target => target.word), ["open slowly", "force them open"], "both existing native choices remain exact");
-  assertEqual(f.targets.map(target => [target.x, target.y]), [[520, 500], [1510, 500]], "distinct choice lanes stay outside the single opening");
+  assertEqual(f.targets.map(target => [target.x, target.y]), [[726, 500], [1510, 500]], "the two choices flank the opening at equal distances");
   assertEqual([assembly.x, assembly.y], [1118, 802], "the actual painted recess owns the leaf center and threshold");
   assertEqual([f.wren.x, f.wren.y], [600, 842], "Wren stands on the painting's left foreground approach");
   assertEqual(f.animations.length, 0, "physical masonry, leaves and floor have no entrance rise or idle bob");
@@ -353,6 +354,13 @@ await suite("Bell doorway: clipping removes the actual generated aura outside th
   }
 });
 
+function checkBarInscription(target: any, door: DoorPart) {
+  assertEqual([target.x, target.frame, target.fixedToProp], [door.x, "inscription", true],
+    "a single answer is etched at the center of the actual door");
+  assertEqual(target.y + Math.round(target.fontSize * .65), door.y - 249,
+    "all script sizes share the crossbar's top edge and keep the strained hardware visible");
+}
+
 await suite("Bell quiet door: final native phrase opens the shared leaves before its existing open-door card", () => {
   for (const reduced of [false, true]) {
     const f = doorFixture(reduced); f.bell.showDoorCues();
@@ -366,6 +374,7 @@ await suite("Bell quiet door: final native phrase opens the shared leaves before
     for (let index = 0; index < words.length; index += 1) {
       const target = f.targets[index];
       assertEqual(target.word, words[index], "the exact quiet phrase and punctuation are preserved");
+      checkBarInscription(target, assembly);
       target.onAdvance(target.word.length - 1, target.word.length);
       assert(!stage.getData("door-open"), "unfinished and earlier words keep the shared doors closed");
       target.onAdvance(target.word.length, target.word.length);
@@ -411,18 +420,23 @@ await suite("Bell force door: original OPEN and four breaking words open that sa
     const left = assembly.getByName("door-left")!, right = assembly.getByName("door-right")!, bar = assembly.getByName("door-crossbar")!;
     const tasks: string[] = [];
     f.bell.setStoryObjective = (text: string) => tasks.push(text);
+    interactions.length = 0;
     f.bell.startFork1Force();
     assertEqual(f.state.satchel, ["lock-bar"], "the force choice keeps its existing immediate relic award");
     assertEqual(f.bell.doorwayStage, stage, "the unchosen chant anchor cannot remove the physical doorway");
     f.continue();
     assertEqual([f.targets[0].word, f.targets[0].caseSensitive], ["OPEN", true], "the original capitalized order is unchanged");
+    checkBarInscription(f.targets[0], assembly);
     assertEqual([f.captions.at(-1), tasks.at(-1)], ["The seal is listening.", "Hold Shift for the whole word. No rhythm needed."],
       "only the inscription spells out the command while the objective teaches its two rules");
+    assertEqual(interactions, [], "reading the word leaves the bar quiet");
     f.targets[0].onComplete();
-    assertEqual(f.timers[0].delay, 400, "the original breaking-word start delay remains exactly400ms");
+    assertEqual(interactions, ["crossbar"], "a successful order strains the bar");
+    assertEqual(f.timers[0].delay, 400, "the original breaking-word start delay remains exactly 400ms");
     f.timers[0].next();
     for (const [index, word] of ["crash", "crack", "clear", "we pass"].entries()) {
       const target = f.targets[index + 1]; assertEqual(target.word, word, "the breaking word remains exact");
+      checkBarInscription(target, assembly);
       target.onAdvance(word.length - 1, word.length);
       assert(!stage.getData("door-open"), "the unfinished chain keeps its bar and leaves closed");
       target.onAdvance(word.length, word.length);

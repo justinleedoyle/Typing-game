@@ -194,12 +194,14 @@ await suite("console story mode: actual held cards quiet chrome, retain resource
     assertEqual(band.satchelAnchor.y, 976, "realm meters retain their exact row");
     assertEqual(band.oneShotSlots[0].y, 970, "charge cards retain their exact baseline");
     assert(!band.fullChrome.visible && band.storySurface.visible, "actual story activity selects the compact body");
+    assert(band.storyAction, "quiet words may send the player's eye back to the painting");
     assertEqual(band.storySurface.rectangles[0][1] + band.bandTopY, 928, "compact chrome returns68px of painting");
     assert([...band.satchelIconTiles.values()].every((tile: Display) => tile.visible), "all keepsake icons remain available");
     assert(band.satchelFrames.every((frame: Display) => !frame.visible), "story mode removes tile furniture only");
     band.setObjective("Type each word, including punctuation. No spaces between prompts.");
     assert(band.objectiveContainer.visible, "punctuation and spacing guidance remains visible on a playable story beat");
     reader.show(() => {}, () => {});
+    assert(!band.storyAction, "a reading stop cannot fire a word reaction");
     events.emit("almanac-story-view", true);
     assert(!band.container.visible, "the touch reader can leave the whole painting clear");
     events.emit("almanac-story-view", false);
@@ -213,6 +215,7 @@ await suite("console story mode: actual held cards quiet chrome, retain resource
     reader.clear();
     assert(band.objectiveContainer.visible && band.objectiveText.text.includes("punctuation"), "the complete stored guidance returns when reading ends");
     setActivity("combat");
+    assert(!band.storyAction, "no distracting overlay during combat");
     assert(band.fullChrome.visible && !band.storySurface.visible, "actual combat restores the original surface and portrait");
     assert(band.satchelFrames.every((frame: Display) => frame.visible), "combat restores the original icon furniture");
     assertEqual(JSON.stringify([band.bandTopY, band.metersAnchor, band.satchelAnchor, band.oneShotSlots]), anchors,
@@ -222,6 +225,26 @@ await suite("console story mode: actual held cards quiet chrome, retain resource
     assert(!events.listeners.some(value => value.event === "preupdate" || value.event === "almanac-story-view" || value.event === ChapterReading.STATE_CHANGED), "shutdown removes mode listeners");
     reader.destroy();
   }
+});
+
+await suite("Hardware and touch can explain the same action without the Shift prompt returning on the last letter", () => {
+  const { band, events, timers } = liveBand("standard");
+  const hardware = "Hold Shift for the whole word.";
+  band.setObjective(hardware, "");
+  assertEqual(band.currentTask(), hardware, "the keyboard shortcut is still on the painting");
+  events.emit("almanac-screen-keys", true);
+  assertEqual(band.currentTask(), "", "no duplicate instruction, even when the last letter has hidden TURN");
+  band.showNotice("A lamp shines.");
+  assertEqual(band.currentTask(), "A lamp shines.", "new information still arrives");
+  timers.at(-1)!();
+  assertEqual(band.currentTask(), "", "no stale instruction on notice expiry");
+  band.setObjective(hardware + " No rhythm needed.", "No rhythm needed.");
+  assertEqual(band.currentTask(), "No rhythm needed.", "a free word retains the timing rule");
+  events.emit("almanac-screen-keys", false);
+  assertEqual(band.currentTask(), hardware + " No rhythm needed.", "hardware regains the correct shortcut");
+  events.emit("almanac-screen-keys", true);
+  band.setObjective("Turn the gear.");
+  assertEqual(band.currentTask(), "Turn the gear.", "the next objective owns both surfaces");
 });
 
 await suite("console readout: screen keys own gestures, hardware hints return and keepsakes still answer", () => {

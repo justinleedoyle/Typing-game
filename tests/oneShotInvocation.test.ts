@@ -12,6 +12,7 @@
 import { assert, assertEqual, suite } from "./_assert";
 
 import {
+  scrollRelicCue,
   OFFENSIVE_ONE_SHOTS,
   INVOCATIONS,
   isOffensiveOneShot,
@@ -52,7 +53,7 @@ await suite("every offensive one-shot has a well-formed invocation", () => {
       `${effect} word is lowercase (no Shift required)`,
     );
     assert(inv.title.length > 0, `${effect} has a title`);
-    assert(inv.readyCue.length > 0, `${effect} has a ready cue`);
+    assert(inv.readyCue.startsWith("Optional") && inv.readyCue.includes(inv.word), `${effect} has a ready cue`);
     assert(inv.spentCue.length > 0, `${effect} has a spent cue`);
   }
   // No stray invocations beyond the offensive set.
@@ -154,3 +155,13 @@ await suite("canFireOneShot: the four-way gate", () => {
 // Echo a final line so the harness output reads cleanly alongside the others.
 const _offensive: OffensiveOneShot[] = [...OFFENSIVE_ONE_SHOTS];
 assert(_offensive.length === 3, "three offensive one-shots");
+
+await suite("Sky relics explain saving versus holding a scroll", () => {
+  const both = ["toll-strike", "jam-foe"] as const;
+  for (const effect of both) {
+    assertEqual(scrollRelicCue(effect, "ready", both), "Optional relics · toll saves a scroll. jam holds it still.", "either notice explains both options");
+  }
+  assertEqual(scrollRelicCue("jam-foe", "ready", ["jam-foe"]), "Optional · jam holds a scroll still.", "a spent toll stays out of the hint");
+  assertEqual(scrollRelicCue("jam-foe", "spent", []), "Scroll held. Keep typing.", "freezing still needs a copy");
+  assertEqual(scrollRelicCue("toll-strike", "spent", []), "Toll saved a scroll.", "toll resolves the task");
+});

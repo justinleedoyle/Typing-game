@@ -8,8 +8,9 @@
 // typing state, this module owns the moving visuals and the timeout.
 
 import Phaser from "phaser";
-import { playBodyImpact, playBodyTypePulse, playClaimLine } from "./livingScene";
+import { playBodyImpact, playClaimLine } from "./livingScene";
 import { PALETTE, PALETTE_HEX, SERIF } from "./palette";
+import { illuminateMargin } from "./skyManuscript";
 import { blurAlphaFor, bannerDangerAt, shouldEatSuffix } from "./skyBlur";
 import { playWordCompleteBurst } from "./vfx";
 import { TextWordTarget } from "./wordTarget";
@@ -28,6 +29,10 @@ export interface ScrollingPhraseOptions {
   durationMs: number;
   /** Optional delay before the banner appears. */
   delayMs?: number;
+  /** Called when the painted parchment can take its first keystroke. */
+  onReady?: () => void;
+  /** Last letter accepted, before the ink and parchment finish dissolving. */
+  onSettled?: () => void;
   /** Called when the phrase is fully typed before the banner exits. */
   onComplete?: () => void;
   /** Called when the banner exits the far side without being typed. */
@@ -47,9 +52,11 @@ const BANNER_FONT_SIZE = 30;
 const BANNER_ENTRY_MS = 420;
 const BANNER_WORD_ATTACH_DELAY_MS = 140;
 const BANNER_ENTRY_MARGIN_X = 70;
+const BANNER_READ_IN_MS = 900;
 
 export class ScrollingPhrase {
   private readonly container: Phaser.GameObjects.Container;
+  private readonly illumination: Phaser.GameObjects.Graphics;
   private readonly bannerGfx: Phaser.GameObjects.Graphics;
   private target: TextWordTarget | null = null;
   private entryTween: Phaser.Tweens.Tween | null = null;
@@ -77,6 +84,7 @@ export class ScrollingPhrase {
     const measure = opts.scene.add.text(0, 0, opts.phrase, {
       fontFamily: SERIF,
       fontSize: `${BANNER_FONT_SIZE}px`,
+      fontStyle: "bold",
     });
     const phraseW = measure.width;
     const phraseH = measure.height;
@@ -143,7 +151,8 @@ export class ScrollingPhrase {
       bannerH,
       10,
     );
-    this.container.add(this.bannerGfx);
+    this.illumination = opts.scene.add.graphics();
+    this.container.add([this.bannerGfx, this.illumination]);
 
     // Body-first arrival: the parchment slides into view, lands, and only then
     // becomes a registered typing target. This keeps the word from floating in
@@ -189,16 +198,21 @@ export class ScrollingPhrase {
       word: this.opts.phrase,
       x: this.container.x,
       y: this.container.y,
+      // The opaque parchment sits at20 and later actors reach50. Its answer
+      // is an independent container, so it must be layered above both.
+      depth: 70,
       fontSize: BANNER_FONT_SIZE,
-      burstColor: PALETTE_HEX.brass,
-      // UI-cohesion: the same legibility outline every other word target carries,
-      // so the scrolling banners read consistently with the rest of the realm.
-      outline: true,
+      burstColor: null,
+      paper: true,
       onClaim: () => this.playClaimLine(),
-      onAdvance: () => this.playTypedBodyPulse(),
+      onProgress: (cursor, length) => illuminateMargin(
+        this.illumination, this.bannerW, this.bannerH / 2 - 11, cursor / length,
+      ),
+      onSettled: this.opts.onSettled,
       onComplete: () => this.handleComplete(),
     });
     this.opts.typingInput.register(this.target);
+    this.opts.onReady?.();
     this.target.playEntryWake({
       durationMs: 180,
       offsetY: 0,
@@ -215,7 +229,7 @@ export class ScrollingPhrase {
       onUpdate: (tween) => {
         this.progress = tween.progress;
         this.syncTargetToBanner();
-        // Triage urgency cue — the banner's text tints cream → ember as it
+        // Triage urgency cue — the banner's ink turns russet as it
         // nears the exit edge, so the player can prioritise among several.
         this.target?.setDanger(bannerDangerAt(tween.progress));
       },
@@ -245,16 +259,6 @@ export class ScrollingPhrase {
       this.opts.y,
       { color: this.opts.claimLineColor ?? PALETTE_HEX.brass },
     );
-  }
-
-  private playTypedBodyPulse(): void {
-    playBodyTypePulse(this.opts.scene, this.container, {
-      kind: "mote",
-      color: PALETTE_HEX.brass,
-      offsetY: 0,
-      depth: 22,
-      ringRadius: Math.min(38, this.bannerW / 6),
-    });
   }
 
   private playArrivalPulse(): void {
@@ -302,6 +306,12 @@ export class ScrollingPhrase {
 
   private handleMiss(): void {
     if (this.resolved) return;
+    // The last matched character beats the exit edge, even if the word's
+    // completion animation has not yet delivered its scene callback.
+    if (this.target?.isComplete()) {
+      this.handleComplete();
+      return;
+    }
     this.resolved = true;
     this.clearWordAttachTimer();
     this.entryTween?.stop();
@@ -368,7 +378,7 @@ export class ScrollingPhrase {
 
   /** True once the parchment has arrived and the phrase is actually typeable. */
   isReady(): boolean {
-    return this.target !== null && !this.resolved;
+    return !this.resolved && this.target !== null && !this.target.isComplete();
   }
 
   private dropTarget(): void {
@@ -383,7 +393,7 @@ export class ScrollingPhrase {
    *  tear down the still-live typing target, burst + dissolve, and fire onComplete.
    *  No-op once resolved. */
   strike(): void {
-    if (this.resolved || !this.target) return;
+    if (!this.isReady()) return;
     this.resolved = true;
     this.clearWordAttachTimer();
     this.entryTween?.stop();
@@ -424,7 +434,7 @@ export class ScrollingPhrase {
    *  overlay reads the seized state. Stays held until typed or torn down. No-op
    *  once resolved or already frozen. */
   freeze(): void {
-    if (this.resolved || this.frozen || !this.target) return;
+    if (this.frozen || !this.isReady()) return;
     this.frozen = true;
     this.scrollTween?.stop();
     this.scrollTween = null;
@@ -456,7 +466,10 @@ export class ScrollingPhrase {
    *  No-op once resolved so the completion / miss fade is not undone. */
   setBlur(amount: number): void {
     if (this.resolved || !this.target) return;
-    const clamped = Math.max(0, Math.min(1, amount));
+    // A wide banner can enter inside a beam. Give the player a look at the
+    // letters before masking them, without extending the scroll's deadline.
+    const elapsed = this.progress * this.opts.durationMs;
+    const clamped = elapsed < BANNER_READ_IN_MS ? 0 : Math.max(0, Math.min(1, amount));
     this.target.setSuffixMasked(shouldEatSuffix(clamped));
     const alpha = blurAlphaFor(clamped);
     this.container.setAlpha(alpha);

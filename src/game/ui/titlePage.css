@@ -1,0 +1,301 @@
+.title-page {
+  position: fixed;
+  inset: 0;
+  z-index: 4;
+  color: #fff1cc;
+  font-family: "Source Serif 4", Georgia, serif;
+  text-align: center;
+  text-shadow: 0 2px 5px #100b0b, 0 5px 28px #100b0b;
+  background:
+    radial-gradient(ellipse 44% 32% at 43% 24%, #100d13a6, transparent),
+    linear-gradient(180deg, #0908137d 0, transparent 45%, transparent 54%, #08070ec4 100%);
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: opacity 360ms ease;
+}
+.title-page.depart { opacity: 0; pointer-events: none; }
+.book-heading, .book-actions { position: absolute; left: 45%; transform: translate(-50%, -50%); width: 82%; }
+.book-heading { top: 24%; }
+.book-rule { display: flex; justify-content: center; align-items: center; gap: .85em; margin-bottom: min(1.9dvh, 22px); color: #f8cf83; }
+.book-rule span { width: min(9vw, 128px); height: 1px; background: linear-gradient(to right, transparent, currentColor); }
+.book-rule span:last-child { transform: scaleX(-1); }
+.book-rule i {
+  display: grid; place-content: center; width: min(2.4dvh, 21px); aspect-ratio: 1;
+  border: 1px solid currentColor; transform: rotate(45deg);
+}
+.book-rule i::before { content: ""; width: min(1.15dvh, 9px); aspect-ratio: 1; background: currentColor; box-shadow: 0 0 20px 3px #ffca77a8; }
+.book-name { line-height: 1; font-weight: 400; margin: 0; font-size: min(6.5vw, 11dvh, 142px); }
+.book-name span { display: block; }
+.book-top { font-size: .63em; letter-spacing: -.04em; }
+.book-main { color: #ffd88a; font-style: italic; font-size: 1.26em; letter-spacing: -.055em; }
+.book-kind { font-size: clamp(14px, min(1.5vw, 2.45dvh), 27px); font-variant: small-caps; letter-spacing: .19em; margin: 1.35dvh 0 0; }
+.book-actions { top: 79%; display: grid; justify-items: center; gap: clamp(7px, 1.3dvh, 16px); }
+.book-status { font-size: clamp(15px, 2.15dvh, 24px); margin: 0; min-height: 1.35em; }
+.title-page button, .field-guide button {
+  position: relative;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-shadow: inherit;
+  background: transparent;
+  touch-action: manipulation;
+  cursor: pointer;
+  min-height: 44px;
+  padding: 8px 14px;
+  border-radius: 6px;
+}
+.title-page button:focus-visible, .field-guide button:focus-visible, .keyboard-switch:focus-visible {
+  outline: 2px solid #ffecc1; outline-offset: 4px;
+}
+.title-page kbd {
+  display: inline-block; border: 1px solid #cfa96899;
+  margin-left: 10px; border-radius: 4px; padding: 2px 5px 1px;
+  font: 400 .71em "Source Serif 4", Georgia, serif;
+  line-height: 1;
+  vertical-align: .08em;
+}
+.title-page .start-book {
+  color: #271a11;
+  text-shadow: 0 1px 0 #fff8de;
+  background: linear-gradient(174deg, #ffecb9 0%, #f5d28d 58%, #e0ad5b);
+  padding: 12px 32px 14px;
+  font-size: clamp(22px, min(2vw,3.55dvh), 34px);
+  font-weight: 700;
+  min-width: clamp(230px, 20vw, 380px);
+  border: 1px solid #fff0c4;
+  border-radius: 5px;
+  box-shadow: inset 0 0 0 3px #f8da9a, inset 0 0 0 4px #977048, 0 4px 0 #7a4c27, 0 7px 25px #070508d1;
+}
+.start-book kbd { border-color: #74512580; font-size: .57em; }
+.start-book::before, .start-book::after {
+  position: absolute; top: 50%; left: 14px; width: 6px; height: 6px;
+  transform: translateY(-50%) rotate(45deg); background: #987046; content: "";
+}
+.start-book::after { right: 14px; left: auto; }
+.book-secondary, .book-tools {
+  display: flex; align-items: center; justify-content: center;
+  color: #fff1d0;
+  background: #100f16bf;
+  box-shadow: 0 2px 20px #0e0c17a8;
+  border-radius: 6px;
+}
+.book-secondary { font-size: clamp(15px, 1.3vw, 21px); margin-top: 6px; }
+.book-secondary button + button::before, .book-tools button + button::before {
+  content: ""; position: absolute; left: 0; top: 25%; height: 50%; border-left: 1px solid #c2975066;
+}
+.book-tools {
+  position: absolute;
+  right: max(16px, env(safe-area-inset-right));
+  top: max(16px, env(safe-area-inset-top));
+  font-size: clamp(14px, 1.12vw, 19px);
+  color: #ecd9b3;
+}
+.key-switch::before {
+  display: inline-block; width: .48em; height: .48em; border: 1px solid #e1c99e; border-radius: 50%; content: ""; margin-right: .54em;
+}
+.key-switch[aria-pressed=true]::before { background: #f9d377; box-shadow: 0 0 9px #ffc15687; }
+.title-page button:active, .field-guide button:active { transform: translateY(2px); }
+@media (hover: hover) {
+  .title-page button:hover, .field-guide button:hover { background-color: #59473578; color: #fffbdc; }
+  .title-page .start-book:hover { filter: brightness(1.1); color: #1d1008; }
+}
+@media (max-aspect-ratio: 6/5) {
+  .title-page {
+    background: linear-gradient(to bottom, #100e17 2%, #100e17cf 22%, transparent 39%, transparent 61%, #100e17e0 77%, #100e17 98%),
+      url("../../../art/references/opening-typewriter-study-clean.png") 15% 52% / auto 66% no-repeat, #100e17;
+  }
+  .book-tools { top: max(env(safe-area-inset-top), 8px); right: 50%; transform: translateX(50%); white-space: nowrap; background: transparent; }
+  .book-actions, .book-heading { width: 97%; left: 50%; }
+  .book-heading { top: max(23%, 132px); }
+  .book-actions { top: 81%; }
+  .book-name { font-size: min(12.4vw, 8dvh); }
+  .book-kind { font-size: clamp(15px, 2.1dvh, 23px); }
+  .book-status { font-size: clamp(14px, 3.8vw, 22px); }
+  .book-secondary { background: transparent; flex-wrap: wrap; }
+  .book-secondary button { padding-inline: 11px; }
+  .book-tools kbd, .book-secondary kbd, .start-book kbd { display: none; }
+}
+@media (max-width: 430px) {
+  .book-tools button { padding-inline: 8px; }
+  .book-tools { font-size: clamp(13px, 3.6vw, 15px); }
+}
+@media (max-height: 620px) {
+  .book-tools { top: max(4px, env(safe-area-inset-top)); }
+  .book-rule { display: none; }
+  .book-actions { gap: 4px; }
+  .book-heading { top: 25%; }
+  .book-kind { margin-top: 5px; }
+  .title-page .start-book { font-size: 22px; padding: 6px 24px 7px; }
+  .title-page button { min-height: 40px; }
+  .book-secondary { margin-top: 3px; }
+  .book-status:empty { display: none; }
+}
+@media (max-height: 530px) and (min-aspect-ratio: 6/5) {
+  .book-heading { top: 32%; left: 37%; width: 67%; }
+  .book-name { font-size: min(7vw, 11.6dvh); }
+  .book-actions { top: 76%; left: 37%; width: 70%; }
+  .book-tools { top: 7px; right: max(10px, env(safe-area-inset-right)); flex-direction: column; font-size: 13px; }
+  .book-tools button + button::before { display: none; }
+  .book-tools button { min-height: 36px; padding: 6px 9px; }
+  .book-secondary kbd, .start-book kbd { display: none; }
+}
+.field-guide { margin: 0 auto 22px; font-size: clamp(16px, 2.3dvh, 21px); line-height: 1.38; }
+.field-guide .guide-line { margin: .62em 0; text-align: left; }
+.field-guide strong, .try-hint { color: #f4cd86; }
+.guide-more { flex: none; color: #e8c681; font-size: 14px; line-height: 1.4; }
+.guide-more:not([hidden]) + .journey-buttons { padding-top: 4px; }
+.try-hint { margin: .45em 0; }
+.sample-keys { display: flex; justify-content: center; gap: 4px; margin: 12px auto 18px; }
+.sample-keys button {
+  border: 1px solid #a18554; background: #30272a;
+  min-width: min(44px, 13vw); min-height: 44px;
+  font: 23px/1.2 system-ui, sans-serif; padding: 4px;
+}
+.practice { display: flex; justify-content: center; align-items: center; gap: 23px; font-size: 2em; }
+.sample-word b { color: #9adecf; }
+.lamp { width: 22px; height: 28px; display: block; border-radius: 7px 7px 3px 3px; border: 2px solid #c2a061; border-block-width: 4px; position: relative; }
+.lamp::before { content: ""; position: absolute; width: 12px; border: 2px solid #c2a061; height: 8px; border-bottom: 0; top: -13px; left: 3px; border-radius: 8px 8px 0 0; }
+.lamp::after { content: ""; position: absolute; inset: 8px 6px 3px; background: #5c4530; border-radius: 70% 22% 60% 45%; }
+.kindled .lamp { background: #ffc463; box-shadow: 0 0 30px #f8b046a8, inset 0 0 14px #ff7b25; }
+.kindled .lamp::after { background: #fff7cb; }
+@media (prefers-reduced-motion: reduce) { .title-page { transition: none; } }
+/* The two recovery cards may scroll. Choosing one never hides confirmation. */
+.save-choice {
+  width: min(94vw, 840px);
+  max-height: 92dvh;
+  box-sizing: border-box;
+  padding: clamp(14px, 3vmin, 32px);
+  background: #191611;
+  color: #f8e9c9;
+  border: 2px solid #bd9951;
+  border-radius: 14px;
+  font: clamp(16px, 2.1dvh, 22px)/1.32 "Source Serif 4", Georgia, serif;
+  text-align: center;
+}
+.save-choice[open] { display: flex; flex-direction: column; gap: .7em; }
+.save-choice::backdrop { background: #080b12ed; }
+.save-choice h1 { font-size: 1.4em; font-weight: normal; margin: 0; outline: none; text-wrap: balance; }
+.save-choice p { margin: 0; }
+.save-choice div {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(248px, 100%), 1fr));
+  gap: 10px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  min-height: 64px;
+  padding: 3px;
+  scrollbar-color: #cda764 #2b231b;
+  scrollbar-width: thin;
+}
+.save-choice button {
+  flex: none;
+  min-height: 44px;
+  background: #241e1b;
+  color: inherit;
+  font: inherit;
+  border: 2px solid #785e37;
+  border-radius: 8px;
+  padding: .6em;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.save-choice button > * { display: block; }
+.save-choice strong { color: #f6d699; }
+.save-choice time { color: #dcc9aa; font-size: .9em; }
+.save-choice button:focus-visible { outline: 2px solid #a4deea; }
+.save-choice button[aria-pressed=true], .save-choice > button:enabled { background: #50391f; border-color: #ebc37b; }
+.save-choice button:disabled { opacity: .6; cursor: default; }
+@media (max-height: 680px) {
+  .save-choice { line-height: 1.18; padding: 10px; max-height: 96dvh; }
+  .save-choice h1 { font-size: 1.25em; }
+  .save-choice[open] { gap: 6px; }
+  .save-choice button { padding: 5px; }
+  .save-choice p, .save-choice time { font-size: 14px; }
+}
+@media (max-height: 500px) and (min-width: 480px) {
+  .save-choice {
+    width: min(96vw, 840px, 100vw - env(safe-area-inset-left) - env(safe-area-inset-right) - 14px);
+    max-height: min(96dvh, 100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 10px);
+  }
+  .save-choice div { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+/* Let long instructions and file details scroll independently of the
+   buttons, including after a rotation or a failed artwork download. */
+[data-journey-dialog] {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden !important;
+  padding: clamp(14px, 3vmin, 32px) !important;
+}
+.journey-copy {
+  min-height: 0;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #cda764 #2b231b;
+}
+.journey-copy > h1 {
+  font-size: clamp(22px, 3.3vmin, 34px) !important;
+  margin-bottom: 12px !important;
+  text-wrap: balance;
+}
+.journey-copy > p { font-size: clamp(16px, 2.3vmin, 21px) !important; line-height: 1.35 !important; margin-bottom: 12px !important; }
+.journey-copy > a { font-size: clamp(17px, 2.4vmin, 22px) !important; margin-bottom: 6px !important; }
+.journey-comparison {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(232px, 100%), 1fr));
+  text-align: left;
+  gap: 10px;
+}
+.journey-comparison section {
+  min-width: 0;
+  border-radius: 7px;
+  border: 1px solid #836c3b;
+  background: #241e15;
+  padding: clamp(10px, 2vmin, 20px);
+  font-size: clamp(16px, 2.4vmin, 21px);
+  line-height: 1.26;
+}
+.journey-comparison h2 { color: #f7d58d; margin: 0 0 5px; font-size: 1.07em; font-weight: 600; }
+.journey-comparison p { white-space: pre-line; margin: 0; }
+.journey-comparison time { display: block; color: #d0bea3; font-size: .86em; margin-top: 6px; }
+.journey-buttons {
+  flex: none;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 12px 6px 6px;
+  gap: 12px !important;
+}
+.journey-buttons button {
+  min-height: 44px;
+  touch-action: manipulation;
+  font-size: clamp(16px, 2.45vmin, 22px) !important;
+  padding: 9px 12px !important;
+}
+.journey-buttons button:active { background: #4a3720 !important; }
+@media (max-height: 685px) {
+  .journey-copy > h1 { font-size: 20px !important; margin-bottom: 7px !important; }
+  .journey-copy > p { margin-bottom: 7px !important; line-height: 1.25 !important; }
+  .journey-comparison section { padding: 7px 10px; line-height: 1.17; }
+  .journey-comparison h2, .journey-comparison time { margin: 0; }
+  .journey-comparison { gap: 7px; }
+}
+@media (max-height: 520px) and (min-width: 480px) {
+  .journey-buttons { flex-direction: row !important; max-width: none !important; }
+  .journey-buttons button { flex: 1 1 0; padding: 6px !important; }
+  .journey-comparison { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-height: 390px) and (min-width: 480px) {
+  [data-recovery-dialog]:has(> [data-journey-dialog]) {
+    padding: max(6px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right))
+      max(6px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left)) !important;
+  }
+  [data-journey-dialog] { padding: 8px !important; }
+}
+@media (max-height: 180px), (max-height: 275px) and (max-width: 479px) {
+  [data-journey-dialog] { overflow-y: auto !important; }
+  .journey-copy { flex: none; overflow: visible; }
+}

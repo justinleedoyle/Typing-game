@@ -9,6 +9,8 @@
 // the feedback reads as coming from the console surface as well as the actor.
 
 import Phaser from "phaser";
+import { showInstruments } from "./presentation";
+import { ChapterReading } from "./ui/chapterReading";
 import { PALETTE, PALETTE_HEX, SERIF } from "./palette";
 import { cornerTicks, UI_HEX } from "./ui/uiTheme";
 
@@ -32,6 +34,7 @@ const PIP_OUTLINE = 0x0b0a0f;
 interface HudOptions {
   getHeart: () => number;
   getSoul: () => number;
+  showWhen?: () => boolean;
   /** Set false in realms where Soul has no spendable keyboard action. Heart can
    *  still carry the accuracy/low-heart feedback without advertising a false
    *  resource row. Defaults true. */
@@ -102,6 +105,8 @@ export class HeartSoulHud {
       .setScrollFactor(0)
       .setDepth(2000)
       .setAlpha(0);
+
+    showInstruments(scene, opts.showWhen, this.container);
 
     // Ink-tinted plate so the HUD reads against warm backdrops (Forge, Sky-Island).
     // Plate spans from the left edge of the labels to slightly past the right edge
@@ -339,8 +344,12 @@ export class HeartSoulHud {
 
   private tickLowHeartWatcher(heartTarget: number): void {
     if (!this.opts.onSustainedLowHeart) return;
-    const now = performance.now();
-    if (heartTarget >= LOW_HEART_THRESHOLD) {
+    // This clock advances only on the owner's active scene updates. A pause
+    // must not count toward either sustained strain or its feedback cooldown.
+    const now = this.pulseMs;
+    // Reading slowly is never a sign of struggling to type. Give the
+    // player a fresh stretch of play after Continue before offering help.
+    if (heartTarget >= LOW_HEART_THRESHOLD || ChapterReading.activeIn(this.scene)) {
       this.lowHeartSinceMs = null;
       return;
     }

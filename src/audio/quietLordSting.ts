@@ -63,7 +63,7 @@ export function playQuietLordIntrusionSting(): void {
   }
 
   // Octave-up presence layer (A2, 110 Hz). Laptop speakers roll off
-  // dramatically below ~80 Hz; without this layer Aiden on a MacBook
+  // dramatically below ~80 Hz; without this layer the player on a MacBook
   // wouldn't hear the rumble at all. Quieter than the fundamental so it
   // doesn't overpower the sub-bass on headphones.
   const octave = audio.createOscillator();

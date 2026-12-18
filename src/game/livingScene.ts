@@ -1,4 +1,6 @@
+import { decorativeTween, reducedMotion, reducedFlashes } from "./presentation";
 import Phaser from "phaser";
+import { applySceneActorLighting, catchActorLight, type LightSide, type LitActor } from "./actorLighting";
 
 export type AmbientKind = "ash" | "bubble" | "ember" | "mist" | "mote" | "snow";
 
@@ -160,13 +162,13 @@ type ScalePulseTarget = Phaser.GameObjects.GameObject & {
   setScale(x: number, y?: number): ScalePulseTarget;
 };
 
-type ActorAttentionTarget = Phaser.GameObjects.GameObject & {
+type ActorAttentionTarget = Phaser.GameObjects.GameObject & LitActor & {
   active: boolean;
   scaleX: number;
   scaleY: number;
-  setScale(x: number, y?: number): ActorAttentionTarget;
-  setTintFill?: (color: number) => ActorAttentionTarget;
-  clearTint?: () => ActorAttentionTarget;
+  rotation?: number;
+  originY?: number;
+  x: number;
 };
 
 export interface ContainerWakeOptions {
@@ -250,6 +252,9 @@ export interface UiObjectPulseOptions {
 }
 
 export interface ActorAttentionOptions {
+  lightFrom?: LightSide;
+  towardX?: number;
+  bow?: boolean;
   scale?: number;
   durationMs?: number;
   tint?: number;
@@ -321,6 +326,30 @@ export type DismissStagedCueOptions = DismissTrueNameSealOptions;
 
 const typedBodyPulseTimes = new WeakMap<object, number>();
 
+/** Nested low-opacity strokes feather into the painted floor, with no hard
+ * ellipse edge. The center retains the requested opacity. */
+function paintSoftEllipse(
+  g: Phaser.GameObjects.Graphics, x: number, y: number,
+  width: number, height: number, color: number, alpha: number,
+): void {
+  const layers = 12;
+  const opacity = 1 - Math.pow(1 - Math.min(0.95, Math.max(0, alpha)), 1 / layers);
+  for (let i = 0; i < layers; i++) {
+    const scale = 1 - (i / layers) * 0.76;
+    g.fillStyle(color, opacity);
+    g.fillEllipse(x, y, width * scale, height * scale);
+  }
+}
+
+/** Local feathered illumination for a moving body; no ring or hard disc. */
+export function addSoftLocalLight(
+  scene: Phaser.Scene, width: number, height: number, color: number, alpha: number,
+): Phaser.GameObjects.Graphics {
+  const light = scene.add.graphics().setBlendMode(Phaser.BlendModes.ADD);
+  paintSoftEllipse(light, 0, 0, width, height, color, alpha);
+  return light;
+}
+
 /** Local ellipse shadow for feet-anchored sprites inside a container. */
 export function addLocalGroundShadow(
   scene: Phaser.Scene,
@@ -329,8 +358,8 @@ export function addLocalGroundShadow(
   opts: ShadowOptions = {},
 ): Phaser.GameObjects.Graphics {
   const g = scene.add.graphics();
-  g.fillStyle(opts.color ?? 0x000000, opts.alpha ?? 0.28);
-  g.fillEllipse(opts.x ?? 0, opts.y ?? 4, width, height);
+  paintSoftEllipse(g, opts.x ?? 0, opts.y ?? 4, width, height,
+    opts.color ?? 0x100d0d, opts.alpha ?? 0.28);
   if (opts.depth !== undefined) g.setDepth(opts.depth);
   return g;
 }
@@ -345,28 +374,46 @@ export function addGroundShadow(
   opts: ShadowOptions = {},
 ): Phaser.GameObjects.Graphics {
   const g = scene.add.graphics();
-  g.fillStyle(opts.color ?? 0x000000, opts.alpha ?? 0.28);
-  g.fillEllipse(x, y, width, height);
+  paintSoftEllipse(g, x, y, width, height, opts.color ?? 0x100d0d, opts.alpha ?? 0.28);
   if (opts.depth !== undefined) g.setDepth(opts.depth);
   return g;
 }
 
-/** A subtle idle lift/drop for figures so static cutouts breathe in the scene. */
+const restingHeight = new WeakMap<object, number>();
+
+/** Figures breathe from the foot anchor. Only hanging or floating objects
+ * change elevation. Keep the baseline even when travel cancels the tween. */
 export function addIdleBreath(
   scene: Phaser.Scene,
   target: TweenableObject,
   opts: IdleBreathOptions = {},
 ): Phaser.Tweens.Tween {
-  const baseY = target.y;
-  return scene.tweens.add({
+  const dy = opts.dy ?? -5;
+  const pose = target as TweenableObject & { scaleY: number; displayHeight: number };
+  const motion: { displayHeight?: number; scaleY?: number; y?: number } = {};
+  if (target.getData("livingSceneShadow")) {
+    // The same actor can change paintings mid-breath. Etta's empty-handed
+    // frame has more than twice the pixels of the one holding the book.
+    motion.displayHeight = pose.displayHeight * (1 - dy * .0018);
+  } else if (target.getData("planted")) {
+    const height = restingHeight.get(target) ?? pose.scaleY;
+    if (Math.abs(height - pose.scaleY) < Math.abs(height * .012)) pose.scaleY = height;
+    restingHeight.set(target, pose.scaleY);
+    motion.scaleY = pose.scaleY * (1 - dy * .0018);
+  } else {
+    motion.y = target.y + dy;
+  }
+  const tween = scene.tweens.add({
     targets: target,
-    y: baseY + (opts.dy ?? -5),
+    ...motion,
     duration: opts.durationMs ?? 1800,
     delay: opts.delayMs ?? 0,
     yoyo: true,
     repeat: -1,
     ease: "Sine.easeInOut",
   });
+  decorativeTween(scene, tween);
+  return tween;
 }
 
 /** Subtle breathing motion for a full-screen painted backdrop. The target is
@@ -374,7 +421,7 @@ export function addIdleBreath(
  *  stable while the painting stops feeling like a static wallpaper layer. */
 export function addBackdropDrift(
   scene: Phaser.Scene,
-  backdrop: Phaser.GameObjects.Image,
+  backdrop: Phaser.GameObjects.Image | Phaser.GameObjects.Container,
   opts: BackdropDriftOptions = {},
 ): Phaser.Tweens.Tween {
   const baseX = backdrop.x;
@@ -384,7 +431,7 @@ export function addBackdropDrift(
   const scale = opts.scale ?? 1.012;
   const extraX = (backdrop.displayWidth * (scale - 1)) / 2;
   const extraY = (backdrop.displayHeight * (scale - 1)) / 2;
-  return scene.tweens.add({
+  const tween = scene.tweens.add({
     targets: backdrop,
     x: baseX - extraX + (opts.driftX ?? -4),
     y: baseY - extraY + (opts.driftY ?? -3),
@@ -396,6 +443,8 @@ export function addBackdropDrift(
     repeat: -1,
     ease: "Sine.easeInOut",
   });
+  decorativeTween(scene, tween);
+  return tween;
 }
 
 /** Subtle additive light for painted sources such as portals, candles, aurora,
@@ -412,13 +461,10 @@ export function addLivingLight(
     .setDepth(opts.depth ?? -6)
     .setAlpha(alpha)
     .setBlendMode(Phaser.BlendModes.ADD);
-  g.fillStyle(opts.color, 0.22);
-  g.fillEllipse(0, 0, opts.width, opts.height);
-  g.fillStyle(opts.color, 0.12);
-  g.fillEllipse(0, 0, opts.width * 1.42, opts.height * 1.36);
+  paintSoftEllipse(g, 0, 0, opts.width * 1.42, opts.height * 1.36, opts.color, 0.32);
 
   const scale = opts.scale ?? 1.08;
-  scene.tweens.add({
+  const tween = scene.tweens.add({
     targets: g,
     alpha: alpha * 0.56,
     scaleX: scale,
@@ -429,6 +475,8 @@ export function addLivingLight(
     repeat: -1,
     ease: "Sine.easeInOut",
   });
+  decorativeTween(scene, tween);
+  if (reducedFlashes(scene)) g.setAlpha(alpha * 0.5);
   return g;
 }
 
@@ -440,6 +488,7 @@ export function stageAnchoredSprite(
   sprite: Phaser.GameObjects.Image,
   opts: StagedSpriteOptions,
 ): Phaser.GameObjects.Graphics {
+  applySceneActorLighting(scene, sprite);
   const restY = sprite.y;
   const shadow = addGroundShadow(
     scene,
@@ -452,6 +501,9 @@ export function stageAnchoredSprite(
       depth: opts.shadowDepth ?? sprite.depth - 0.1,
     },
   ).setAlpha(0);
+  if (scene.sys.settings.key === "SkyIslandScene") {
+    paintSoftEllipse(shadow, sprite.x + 54, restY + 4, opts.shadowWidth * 1.85, opts.shadowHeight, 0x3e2631, .25);
+  }
   sprite.setData("livingSceneShadow", shadow);
   sprite.once(Phaser.GameObjects.Events.DESTROY, () => {
     if (shadow.scene) shadow.destroy();
@@ -536,6 +588,7 @@ export function stageCompanionCameo(
 
   const sprite = scene.add.image(0, 0, opts.textureKey).setOrigin(0.5, 1);
   sprite.setScale(opts.height / Math.max(1, sprite.height));
+  applySceneActorLighting(scene, sprite);
   if (opts.flipX) sprite.setFlipX(true);
   c.add(sprite);
 
@@ -1025,13 +1078,16 @@ export function playBodyImpact(
   const duration = opts.durationMs ?? 460;
   const radius = opts.ringRadius ?? 46;
 
-  const ring = scene.add
-    .graphics()
-    .setPosition(x, y)
-    .setDepth(depth)
-    .setAlpha(0.7);
-  ring.lineStyle(3, color, 0.68);
-  ring.strokeEllipse(0, 0, radius * 1.55, radius * 0.74);
+  // A stroke across a speaker's chest resembles a new target. For a
+  // painted figure, let some of the local light fall on the cloth instead.
+  const painted = target.type === "Image" || target.getData("planted");
+  const ring = (painted ? addSoftLocalLight(scene, radius * 2.5, radius * 1.76, color, .22)
+    : scene.add.graphics().lineStyle(3, color, .68).strokeEllipse(0, 0, radius * 1.55, radius * .74))
+    .setPosition(x, y).setDepth(depth).setAlpha(reducedFlashes(scene) ? .2 : .7);
+  if (reducedMotion(scene)) {
+    scene.time.delayedCall(150, () => ring.destroy());
+    return;
+  }
   scene.tweens.add({
     targets: ring,
     alpha: 0,
@@ -1153,13 +1209,11 @@ export function playBodyTypePulse(
   const duration = opts.durationMs ?? 210;
   const radius = opts.ringRadius ?? 24;
 
-  const ring = scene.add
-    .graphics()
-    .setPosition(x, y)
-    .setDepth(depth)
-    .setAlpha(0.55);
-  ring.lineStyle(2, color, 0.54);
-  ring.strokeEllipse(0, 0, radius * 1.45, radius * 0.72);
+  if (reducedMotion(scene) || reducedFlashes(scene)) return;
+  const painted = target.type === "Image" || target.getData("planted");
+  const ring = (painted ? addSoftLocalLight(scene, radius * 2, radius * 1.8, color, .17)
+    : scene.add.graphics().lineStyle(2, color, .54).strokeEllipse(0, 0, radius * 1.45, radius * .72))
+    .setPosition(x, y).setDepth(depth).setAlpha(.55);
   scene.tweens.add({
     targets: ring,
     alpha: 0,
@@ -1312,30 +1366,55 @@ export function pulseUiObject(
   });
 }
 
-/** Small response for staged side characters when Wren types a line involving
- *  them. It avoids killing y-tweens, so idle breath continues underneath. */
+const attention = new WeakMap<object, () => void>();
+
+/** Grounded actors nod towards their listener. A separate tween owns just
+ * this gesture, so rapid lines cannot stack, cancel travel or reset a prop. */
 export function playActorAttention(
   scene: Phaser.Scene,
   target: ActorAttentionTarget | null | undefined,
   opts: ActorAttentionOptions = {},
 ): void {
   if (!target?.active) return;
-  const baseScaleX = target.scaleX;
-  const baseScaleY = target.scaleY;
-  const scale = opts.scale ?? 1.025;
-  target.setScale(baseScaleX * scale, baseScaleY * scale);
-  if (opts.tint !== undefined) {
-    target.setTintFill?.(opts.tint);
-    scene.time.delayedCall(Math.min(140, opts.durationMs ?? 180), () =>
-      target.clearTint?.(),
-    );
-  }
+  attention.get(target)?.();
+  const anchored = target.originY === 1 || target.getData("planted");
+  const directional = opts.towardX !== undefined;
+  const left = (opts.towardX ?? scene.scale.width / 2) < (target.getWorldTransformMatrix?.().tx ?? target.x);
+  const direction = left ? -1 : 1;
+  const strength = Math.min(.045, (opts.scale ?? 1.025) - 1);
+  const turn = (anchored || directional) && !reducedMotion(scene)
+    ? direction * (opts.bow ? .105 : strength * .82) : 0;
+  const pulse = !anchored && !directional && !reducedMotion(scene) ? strength : 0;
+  const { rotation = 0, scaleX, scaleY } = target;
+  const light = opts.tint === undefined || !target.setTint ? undefined :
+    catchActorLight(target, opts.tint, opts.lightFrom ?? (left ? "left" : "right"), reducedFlashes(scene) ? .12 : .57);
+  if (!turn && !pulse && !light) return;
+  const phase = { value: 0 };
+  const reset = (): void => {
+    if (attention.get(target) !== reset) return;
+    attention.delete(target);
+    if (!target.scene) return;
+    if (turn) target.rotation = rotation;
+    if (pulse) { target.scaleX = scaleX; target.scaleY = scaleY; }
+    light?.();
+  };
+  attention.set(target, reset);
   scene.tweens.add({
-    targets: target,
-    scaleX: baseScaleX,
-    scaleY: baseScaleY,
-    duration: opts.durationMs ?? 180,
-    ease: "Sine.easeOut",
+    targets: phase,
+    value: 1,
+    duration: Math.max(opts.bow ? 690 : 280, opts.durationMs ?? 360),
+    onUpdate: () => {
+      if (attention.get(target) !== reset || !target.scene) return;
+      const arc = Math.sin(Math.PI * phase.value) ** 2;
+      if (turn) target.rotation = rotation + turn * arc;
+      if (pulse) {
+        target.scaleX = scaleX * (1 + pulse * arc);
+        target.scaleY = scaleY * (1 + pulse * arc);
+      }
+      light?.(1 - phase.value * phase.value);
+    },
+    onComplete: reset,
+    onStop: reset,
   });
 }
 
@@ -1443,17 +1522,22 @@ export function addAmbientDrift(
   };
   const container = scene.add.container(0, 0).setDepth(opts.depth ?? -10);
   let alive = true;
+  const applyMotion = () => container.setVisible(!reducedMotion(scene));
+  applyMotion();
+  scene.events.on("chapter-presentation-changed", applyMotion);
 
   const defaultColor = colorFor(opts.kind);
   for (let i = 0; i < opts.count; i++) {
     const particle = scene.add.graphics();
-    drawParticle(
-      particle,
-      opts.kind,
-      opts.color ?? defaultColor,
-      Phaser.Math.FloatBetween(opts.minSize ?? 2, opts.maxSize ?? 7),
-      opts.alpha ?? alphaFor(opts.kind),
-    );
+    const size = Phaser.Math.FloatBetween(opts.minSize ?? 2, opts.maxSize ?? 7);
+    const alpha = opts.alpha ?? alphaFor(opts.kind);
+    if (opts.kind === "mist") {
+      // Broad drifting vapour has no hard outline. The small, fast combat
+      // particles keep their distinct silhouettes and original drawing cost.
+      paintSoftEllipse(particle, 0, 0, size * 12, size * 3.7, opts.color ?? defaultColor, alpha);
+    } else {
+      drawParticle(particle, opts.kind, opts.color ?? defaultColor, size, alpha);
+    }
     container.add(particle);
     launchParticle(scene, particle, opts, area, true, () => alive);
   }
@@ -1461,6 +1545,7 @@ export function addAmbientDrift(
   const stop = (): void => {
     if (!alive) return;
     alive = false;
+    scene.events.off("chapter-presentation-changed", applyMotion);
     container.destroy();
   };
   scene.events.once(Phaser.Scenes.Events.SHUTDOWN, stop);

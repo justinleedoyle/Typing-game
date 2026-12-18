@@ -1,51 +1,91 @@
+import { playClack } from "../audio/interactions";
 import Phaser from "phaser";
-import { playClack } from "../audio/clack";
 import { setAudioLevel } from "../audio/context";
 import { applyDevUnlock, parseDevTarget } from "../game/devUnlock";
-import { SERIF } from "../game/palette";
+import { SceneRunGuard } from "../game/sceneRunGuard";
+import { beginAssetLoad, assetLoadBlocked } from "../game/assetLoadRecovery";
+import { downloadSaveRecovery, saveRecoveryPresentation } from "../game/saveRecovery";
+import { showRecoveryDialog, type RecoveryDialog } from "../game/ui/recoveryDialog";
+import { defaultSaveBackend, DesktopSaveBackend } from "../game/desktopBackend";
+import { showJourneyTransfer } from "../game/journeyTransferUI";
+import { titleCheckpoint, titleHomecoming } from "../game/titleResume";
+import { saveChoicePresentation } from "../game/saveChoice";
+import { showSaveChoicePanel } from "../game/ui/saveChoicePanel";
+import { returningFromGoogle } from "../game/supabaseClient";
+import { canUseJourney, watchSaveOwner } from "../game/saveOwner";
+import { showCloudSaves } from "../game/ui/cloudSaves";
+import { showTitlePage } from "../game/ui/titlePage";
 import {
   addAmbientDrift,
   addBackdropDrift,
   addContainerWake,
   addLivingLight,
 } from "../game/livingScene";
-import { cornerTicks, UI_CSS, UI_HEX } from "../game/ui/uiTheme";
+import { UI_HEX } from "../game/ui/uiTheme";
 import {
   emptySave,
   SaveStore,
   SyncedBackend,
+  InvalidSaveError,
+  UnsupportedSaveVersionError,
+  CloudSaveError,
   type SaveBackend,
+  type SaveConflict,
+  type SaveSource,
   type SaveState,
+  type SaveRecoverySnapshot,
 } from "../game/saveState";
 import openingBackdrop from "../../art/references/opening-typewriter-study-clean.png";
 
-const TITLE_TYPEWRITER = { x: 790, y: 740 } as const;
-const TITLE_PROMPT = { x: 760, y: 744 } as const;
-const TITLE_PLATE = { x: 760, y: 528, width: 790, height: 214 } as const;
-const TITLE_PORTAL = { x: 1510, y: 610 } as const;
+const TITLE_TYPEWRITER = { x: 546, y: 612 } as const;
+const TITLE_PORTAL = { x: 1440, y: 551 } as const;
 const TITLE_PORTAL_BLUE = 0x9fd7ff;
 
 export class TitleScene extends Phaser.Scene {
-  private prompt!: Phaser.GameObjects.Text;
-  private promptPlate?: Phaser.GameObjects.Graphics;
-  private promptPlateCorners?: Phaser.GameObjects.Graphics;
-  private promptPlateW = 0;
-  private promptPlateH = 0;
-  private promptTween?: Phaser.Tweens.Tween;
+  private cover?: ReturnType<typeof showTitlePage>;
   private store?: SaveStore;
   private storePromise?: Promise<SaveStore>;
-  private hasTyped = false;
-  private transitioning = false;
+  private backend?: SaveBackend;
+  private saveChoicePanel?: ReturnType<typeof showSaveChoicePanel>;
+  private resolvingSave = false;
+  private recoveryDialog?: RecoveryDialog;
+  private recoveringSave = false;
+  private transfer?: { destroy(): void };
+  private transferring = false;
+  private readonly run = new SceneRunGuard();
 
   constructor() {
     super("TitleScene");
   }
 
+  init(): void {
+    this.resetTitleRun();
+  }
+
+  private resetTitleRun(): void {
+    this.transfer?.destroy(); this.transfer = undefined; this.transferring = false;
+    this.recoveryDialog?.destroy();
+    this.recoveryDialog = undefined;
+    this.recoveringSave = false;
+    this.run.begin();
+    this.store = undefined;
+    this.storePromise = undefined;
+    this.backend = undefined;
+    this.saveChoicePanel?.destroy(); this.saveChoicePanel = undefined;
+    this.resolvingSave = false;
+    this.cover?.destroy(); this.cover = undefined;
+  }
+
   preload(): void {
+    beginAssetLoad(this);
     this.load.image("title-backdrop", openingBackdrop);
   }
 
   create(): void {
+    if (assetLoadBlocked(this)) return;
+    const opening = document.getElementById("arrival");
+    if (opening) opening.hidden = true;
+    this.resetTitleRun();
     const { width, height } = this.scale;
 
     const backdrop = this.add
@@ -56,7 +96,7 @@ export class TitleScene extends Phaser.Scene {
     addBackdropDrift(this, backdrop, { durationMs: 16500, driftX: -5, driftY: -4 });
 
     const shade = this.add.graphics().setDepth(-10);
-    shade.fillStyle(0x0b0a0f, 0.48);
+    shade.fillStyle(0x0b0a0f, 0.06);
     shade.fillRect(0, 0, width, height);
 
     addAmbientDrift(this, {
@@ -73,8 +113,7 @@ export class TitleScene extends Phaser.Scene {
       maxDurationMs: 15000,
     });
     addLivingLight(this, {
-      x: 790,
-      y: 740,
+      ...TITLE_TYPEWRITER,
       width: 240,
       height: 150,
       color: 0xf0ad58,
@@ -82,8 +121,7 @@ export class TitleScene extends Phaser.Scene {
       durationMs: 2200,
     });
     addLivingLight(this, {
-      x: 1510,
-      y: 610,
+      ...TITLE_PORTAL,
       width: 260,
       height: 360,
       color: 0x9fd7ff,
@@ -107,47 +145,76 @@ export class TitleScene extends Phaser.Scene {
     });
     this.startTitleSourceWakes();
 
-    const titleObjects = this.drawTitlePlate(TITLE_PLATE.x, TITLE_PLATE.y);
-    titleObjects.forEach((object, index) => {
-      this.stageTitleObject(object, 90 + index * 45, {
-        offsetY: index === 0 ? 8 : 12,
-      });
+    const dev = parseDevTarget(location.search);
+    this.cover = showTitlePage({
+      play: () => this.play(),
+      cloud: dev.unlock ? undefined : () => { void this.openTransfer("cloud"); },
+      transfer: dev.unlock ? undefined : () => { void this.openTransfer(); },
     });
-
-    this.prompt = this.add
-      .text(TITLE_PROMPT.x, TITLE_PROMPT.y, "press any key", {
-        fontFamily: SERIF,
-        fontSize: "22px",
-        color: UI_CSS.inkSoft,
-        fontStyle: "italic",
-      })
-      .setOrigin(0.5)
-      .setDepth(4);
-    this.promptPlate = this.drawPromptPlate(this.prompt);
-    this.promptPlateCorners = this.drawPromptPlateCorners(this.prompt);
-    this.stageTitleObject(this.promptPlate, 300, { offsetY: 6 });
-    this.stageTitleObject(this.promptPlateCorners, 315, { offsetY: 6 });
-    this.stageTitleObject(this.prompt, 335, { offsetY: 10, skipIfTyped: true });
-
-    this.time.delayedCall(650, () => {
-      this.startPromptIdleTween();
+    const token = this.run.token();
+    const loading = this.loadStore();
+    // Claim the return before Play can start during an account lookup.
+    if (!dev.unlock && returningFromGoogle()) void this.openTransfer("cloud", true);
+    const stopWatching = this.backend?.matchesSaveOwner
+      ? watchSaveOwner(() => {
+          if (this.store) return this.store;
+          // Account events can arrive during the initial lookup. Only act
+          // on an established journey or an unresolved recovery choice.
+          if (this.saveChoicePanel || (this.recoveryDialog && !this.transferring)) return this.backend;
+        }, () => this.reloadForOwner(token))
+      : undefined;
+    void loading.then(store => {
+      if (!this.run.isCurrent(token) || this.run.has("transition")) return;
+      this.store = store;
+      this.cover?.ready(store.get());
+    }, () => {
+      if (this.run.isCurrent(token)) this.cover?.message("Open your journey to review the saved copies.");
     });
-
-    // Kick off save loading immediately so the chamber transition doesn't
-    // wait on disk I/O. registry stores the backend so tests / future
-    // SupabaseBackend swap can override it from outside.
-    const backend =
-      (this.registry.get("saveBackend") as SaveBackend | undefined) ??
-      new SyncedBackend();
-    this.storePromise = SaveStore.load(backend);
-    // Apply the saved audio level the moment the store resolves, so even the
-    // first title-screen clack respects "off" / "quiet".
-    void this.storePromise.then((s) => setAudioLevel(s.get().audioLevel));
-
     this.input.keyboard?.on("keydown", this.onKeyDown, this);
-    this.events.on(Phaser.Scenes.Events.SHUTDOWN, () => {
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      stopWatching?.();
+      this.run.end();
+      this.cover?.destroy(); this.cover = undefined;
+      this.saveChoicePanel?.destroy(); this.saveChoicePanel = undefined;
+      this.recoveryDialog?.destroy();
+      this.recoveryDialog = undefined;
+      this.recoveringSave = false;
+      this.transfer?.destroy(); this.transfer = undefined; this.transferring = false;
       this.input.keyboard?.off("keydown", this.onKeyDown, this);
+      this.store = undefined;
+      this.storePromise = undefined;
     });
+  }
+
+  private reloadForOwner(token: number): void {
+    if (!this.run.isCurrent(token)) return;
+    this.run.end();
+    this.scene.restart();
+  }
+
+  private loadStore(): Promise<SaveStore> {
+    const dev = parseDevTarget(typeof location !== "undefined" ? location.search : "");
+    if (dev.unlock) {
+      // Every review shortcut is a fresh, temporary journey. Never even open
+      // the player's durable backend for a URL that can unlock progression.
+      const satchel = dev.loadout === "bare" ? [] : dev.satchelOverride;
+      const store = this.createTemporaryDevStore(undefined, satchel);
+      this.storePromise = Promise.resolve(store);
+      return this.storePromise;
+    }
+    const backend = this.backend ??
+      (this.registry.get("saveBackend") as SaveBackend | undefined) ??
+      defaultSaveBackend();
+    this.backend = backend;
+    const token = this.run.token();
+    const pending = SaveStore.load(backend);
+    this.storePromise = pending;
+    // Loading can reject without destroying the original save. beginTransition
+    // presents a retry; this separate audio listener must also handle rejection.
+    void pending.then((store) => {
+      if (this.run.isCurrent(token)) setAudioLevel(store.get().audioLevel);
+    }, () => {});
+    return pending;
   }
 
   private startTitleSourceWakes(): void {
@@ -182,276 +249,95 @@ export class TitleScene extends Phaser.Scene {
     });
   }
 
-  private drawTitlePlate(x: number, y: number): Phaser.GameObjects.GameObject[] {
-    const w = TITLE_PLATE.width;
-    const h = TITLE_PLATE.height;
-    const shadow = this.add.graphics().setDepth(1);
-    shadow.fillStyle(0x000000, 0.2);
-    shadow.fillEllipse(x, y + h * 0.47, w * 0.86, h * 0.26);
-
-    const plate = this.add.graphics().setDepth(2);
-    plate.fillStyle(UI_HEX.parchment, 0.93);
-    plate.fillRoundedRect(x - w / 2, y - h / 2, w, h, 12);
-    plate.lineStyle(3, UI_HEX.frame, 0.92);
-    plate.strokeRoundedRect(x - w / 2, y - h / 2, w, h, 12);
-    plate.lineStyle(1, UI_HEX.brass, 0.3);
-    plate.lineBetween(x - w / 2 + 34, y + 48, x + w / 2 - 34, y + 48);
-    plate.lineStyle(1, UI_HEX.frame, 0.12);
-    plate.lineBetween(x - w / 2 + 44, y - 66, x + w / 2 - 44, y - 66);
-    const corners = cornerTicks(this, w, h, { inset: 10, size: 18, width: 3 })
-      .setPosition(x, y)
-      .setDepth(3);
-
-    const titleTop = this.add
-      .text(x, y - 50, "The Portalwright's", {
-        fontFamily: SERIF,
-        fontSize: "56px",
-        color: UI_CSS.ink,
-        align: "center",
-      })
-      .setOrigin(0.5)
-      .setDepth(4);
-
-    const titleBottom = this.add
-      .text(x, y + 16, "Almanac", {
-        fontFamily: SERIF,
-        fontSize: "68px",
-        color: UI_CSS.ink,
-        align: "center",
-      })
-      .setOrigin(0.5)
-      .setDepth(4);
-
-    const subtitle = this.add
-      .text(x, y + 78, "a typing adventure", {
-        fontFamily: SERIF,
-        fontSize: "30px",
-        fontStyle: "italic",
-        color: UI_CSS.inkSoft,
-      })
-      .setOrigin(0.5)
-      .setDepth(4);
-
-    return [shadow, plate, corners, titleTop, titleBottom, subtitle];
-  }
-
-  private drawPromptPlate(prompt: Phaser.GameObjects.Text): Phaser.GameObjects.Graphics {
-    const w = this.promptPlateWidth(prompt);
-    const h = Math.max(42, prompt.height + 18);
-    this.promptPlateW = w;
-    this.promptPlateH = h;
-    const plate = this.add.graphics().setDepth(3);
-    plate.fillStyle(0x0d0b08, 0.26);
-    plate.fillEllipse(prompt.x, prompt.y + h * 0.34, w * 0.88, h * 0.44);
-    plate.fillStyle(UI_HEX.parchment, 0.88);
-    plate.fillRoundedRect(prompt.x - w / 2, prompt.y - h / 2, w, h, 6);
-    plate.lineStyle(2, UI_HEX.brass, 0.66);
-    plate.strokeRoundedRect(prompt.x - w / 2, prompt.y - h / 2, w, h, 6);
-    plate.lineStyle(1, UI_HEX.frame, 0.18);
-    plate.lineBetween(prompt.x - w / 2 + 18, prompt.y + h * 0.18, prompt.x + w / 2 - 18, prompt.y + h * 0.18);
-    return plate;
-  }
-
-  private drawPromptPlateCorners(
-    prompt: Phaser.GameObjects.Text,
-  ): Phaser.GameObjects.Graphics {
-    return cornerTicks(this, this.promptPlateW, this.promptPlateH, {
-      inset: 6,
-      size: 7,
-      width: 2,
-    })
-      .setPosition(prompt.x, prompt.y)
-      .setDepth(4);
-  }
-
-  private promptPlateWidth(prompt: Phaser.GameObjects.Text): number {
-    return Math.min(500, Math.max(300, prompt.width + 72));
-  }
-
-  private redrawPromptPlate(): void {
-    this.promptPlate?.destroy();
-    this.promptPlateCorners?.destroy();
-    this.promptPlate = this.drawPromptPlate(this.prompt);
-    this.promptPlateCorners = this.drawPromptPlateCorners(this.prompt);
-    this.playPromptCardWake();
-  }
-
-  private playPromptCardWake(): void {
-    if (this.promptPlateW <= 0 || this.promptPlateH <= 0) return;
-    const pulse = this.add
-      .graphics()
-      .setPosition(this.prompt.x, this.prompt.y)
-      .setDepth(5)
-      .setAlpha(0.72);
-    pulse.lineStyle(2, UI_HEX.brass, 0.5);
-    pulse.strokeRoundedRect(
-      -this.promptPlateW / 2 - 5,
-      -this.promptPlateH / 2 - 5,
-      this.promptPlateW + 10,
-      this.promptPlateH + 10,
-      9,
-    );
-    pulse.fillStyle(UI_HEX.brass, 0.12);
-    pulse.fillRect(-this.promptPlateW / 2, -this.promptPlateH / 2, this.promptPlateW, 3);
-    this.tweens.add({
-      targets: pulse,
-      alpha: 0,
-      scaleX: 1.06,
-      scaleY: 1.22,
-      duration: 430,
-      ease: "Sine.easeOut",
-      onComplete: () => pulse.destroy(),
-    });
-  }
-
-  private startPromptIdleTween(): void {
-    if (
-      this.hasTyped ||
-      this.transitioning ||
-      this.promptTween ||
-      !this.prompt.scene
-    ) {
-      return;
-    }
-    this.promptTween = this.tweens.add({
-      targets: this.prompt,
-      alpha: { from: 1, to: 0.35 },
-      duration: 1400,
-      yoyo: true,
-      repeat: -1,
-      ease: "Sine.easeInOut",
-    });
-  }
-
-  private stageTitleObject(
-    object: Phaser.GameObjects.GameObject,
-    delayMs: number,
-    opts: { offsetY?: number; skipIfTyped?: boolean } = {},
-  ): void {
-    const item = object as Phaser.GameObjects.GameObject & {
-      alpha: number;
-      y: number;
-      setAlpha: (value: number) => unknown;
-      setY: (value: number) => unknown;
-    };
-    if (typeof item.y !== "number" || !item.setAlpha || !item.setY) return;
-
-    const baseY = item.y;
-    const finalAlpha = item.alpha;
-    item.setAlpha(0);
-    item.setY(baseY + (opts.offsetY ?? 10));
-    this.time.delayedCall(delayMs, () => {
-      if (opts.skipIfTyped && this.hasTyped) return;
-      if (!object.scene) return;
-      this.tweens.add({
-        targets: item,
-        alpha: finalAlpha,
-        y: baseY,
-        duration: 260,
-        ease: "Sine.easeOut",
-      });
-    });
-  }
-
-  private playTitleStartPulse(): void {
-    const titleX = TITLE_PLATE.x;
-    const titleY = TITLE_PLATE.y;
-
-    const titlePulse = this.add
-      .graphics()
-      .setPosition(titleX, titleY)
-      .setDepth(5)
-      .setAlpha(0.72);
-    titlePulse.lineStyle(4, UI_HEX.brass, 0.7);
-    titlePulse.strokeRoundedRect(
-      -TITLE_PLATE.width / 2 - 14,
-      -TITLE_PLATE.height / 2 - 12,
-      TITLE_PLATE.width + 28,
-      TITLE_PLATE.height + 24,
-      16,
-    );
-
-    this.tweens.add({
-      targets: titlePulse,
-      alpha: 0,
-      scaleX: 1.045,
-      scaleY: 1.16,
-      duration: 620,
-      ease: "Sine.easeOut",
-      onComplete: () => titlePulse.destroy(),
-    });
-
-    const promptW = this.promptPlateWidth(this.prompt);
-    const promptH = Math.max(42, this.prompt.height + 18);
-    const promptPulse = this.add
-      .graphics()
-      .setPosition(this.prompt.x, this.prompt.y)
-      .setDepth(5)
-      .setAlpha(0.82);
-    promptPulse.lineStyle(3, UI_HEX.ember, 0.65);
-    promptPulse.strokeRoundedRect(-promptW / 2, -promptH / 2, promptW, promptH, 10);
-
-    this.tweens.add({
-      targets: promptPulse,
-      alpha: 0,
-      scaleX: 1.08,
-      scaleY: 1.28,
-      duration: 430,
-      ease: "Sine.easeOut",
-      onComplete: () => promptPulse.destroy(),
-    });
-  }
-
-  private onKeyDown(event: KeyboardEvent): void {
-    if (event.key.length !== 1 && event.key !== "Enter" && event.key !== " ") {
-      return;
-    }
+  private play(): void {
+    if (this.run.has("transition") || this.transferring || this.recoveryDialog || this.saveChoicePanel) return;
     playClack();
-    if (!this.hasTyped) {
-      this.hasTyped = true;
-      this.promptTween?.stop();
-      this.tweens.killTweensOf(this.prompt);
-      this.prompt.setAlpha(1);
-      this.prompt.setPosition(TITLE_PROMPT.x, TITLE_PROMPT.y);
-      this.prompt.setText("the cartographer is waking up...");
-      this.redrawPromptPlate();
-      this.playTitleStartPulse();
-    }
+    this.cover?.pending();
     void this.beginTransition();
   }
 
+  private onKeyDown(event: KeyboardEvent): void {
+    if (event.ctrlKey || event.metaKey || event.altKey || event.repeat ||
+        this.transferring || this.recoveryDialog || this.saveChoicePanel || this.run.has("transition")) return;
+    if (event.key.toLowerCase() === "t" && !parseDevTarget(location.search).unlock) {
+      event.preventDefault();
+      void this.openTransfer();
+    } else if (event.key.toLowerCase() === "h") {
+      event.preventDefault();
+      this.cover?.displayHelp();
+    } else if ((event.key === "Enter" || event.key === " ") && !(event.target instanceof HTMLButtonElement)) {
+      event.preventDefault();
+      this.play();
+    }
+  }
+
+  private async openTransfer(kind: "file" | "cloud" = "file", returning = false): Promise<void> {
+    if (this.transferring || this.run.has("transition") || this.recoveringSave || this.saveChoicePanel) return;
+    this.transferring = true;
+    const token = this.run.token();
+    this.recoveryDialog = showRecoveryDialog({ title: kind === "cloud" ? "Cloud saves" : "Opening journey transfer", message: "Reading the saved journey…", actions: [] });
+    this.recoveryDialog.setBusy(true);
+    try {
+      const loaded = await (this.storePromise ?? this.loadStore());
+      if (!this.run.isCurrent(token)) return;
+      this.store = loaded;
+      if (this.backend?.matchesSaveOwner && !await canUseJourney(loaded)) return this.reloadForOwner(token);
+      if (!this.run.isCurrent(token)) return;
+      this.recoveryDialog.destroy(); this.recoveryDialog = undefined;
+      if (!this.backend) { this.transferring = false; return; }
+      if (kind === "cloud" && this.backend instanceof SyncedBackend) {
+        this.transfer = showCloudSaves({
+          store: this.store, backend: this.backend, returning,
+          close: reload => {
+            if (!this.run.isCurrent(token)) return;
+            this.transfer = undefined; this.transferring = false;
+            if (reload) this.reloadForOwner(token);
+          },
+        });
+        return;
+      }
+      this.transfer = showJourneyTransfer({ backend: this.backend,
+        native: this.backend instanceof DesktopSaveBackend ? this.backend : undefined,
+        onClose: () => { if (this.run.isCurrent(token)) this.scene.restart(); },
+        onImported: () => { if (this.run.isCurrent(token)) this.scene.restart(); },
+      });
+    } catch (error) {
+      if (!this.run.isCurrent(token)) return;
+      this.recoveryDialog?.destroy(); this.recoveryDialog = undefined;
+      this.transferring = false; this.storePromise = undefined;
+      await this.presentSaveLoadFailure(error, token);
+    }
+  }
+
   private async beginTransition(): Promise<void> {
-    if (this.transitioning) return;
-    this.transitioning = true;
+    if (!this.run.once("transition")) return;
+    const token = this.run.token();
     const dev = parseDevTarget(
       typeof location !== "undefined" ? location.search : "",
     );
-    // Dev unlock (opt-in via ?dev) — unlock every realm + fill the satchel, and
-    // with ?dev=<target> jump straight into a realm or the finale. For art +
-    // feel-tuning; a no-op in normal play. The standard unlock persists to the
-    // cloud save; temporary loadouts (`loadout=bare` or `satchel=id,id`) use an
-    // in-memory store so they cannot wipe the player's real saved satchel.
-    const temporarySatchel = dev.loadout === "bare" ? [] : dev.satchelOverride;
-    const immediateTemporaryDevJump =
-      dev.unlock && temporarySatchel !== undefined && !!dev.realmSceneKey;
-    if (immediateTemporaryDevJump) {
-      this.store = this.createTemporaryDevStore(undefined, temporarySatchel);
-    } else {
-      this.store = await this.storePromise;
-    }
-    if (dev.unlock && this.store && !immediateTemporaryDevJump) {
-      if (temporarySatchel !== undefined) {
-        this.store = this.createTemporaryDevStore(this.store, temporarySatchel);
-      } else {
-        this.store.update(applyDevUnlock);
-      }
+    // loadStore isolates every ?dev variant, including bare/unknown values.
+    // Normal play continues through the actual durable save and conflict UI.
+    try {
+      const loaded = await (this.storePromise ?? this.loadStore());
+      if (!this.run.isCurrent(token)) return;
+      this.store = loaded;
+      if (this.backend?.matchesSaveOwner && !await canUseJourney(loaded)) return this.reloadForOwner(token);
+      if (!this.run.isCurrent(token)) return;
+    } catch (error) {
+      if (!this.run.isCurrent(token)) return;
+      this.storePromise = undefined;
+      this.run.release("transition");
+      await this.presentSaveLoadFailure(error, token);
+      return;
     }
     this.playTitleDepartureWake();
     this.time.delayedCall(240, () => {
+      if (!this.run.isCurrent(token)) return;
       this.cameras.main.fadeOut(640, 11, 10, 15);
       this.cameras.main.once(
         Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE,
         () => {
+          if (!this.run.isCurrent(token)) return;
           if (dev.realmSceneKey) {
             this.scene.start(dev.realmSceneKey, {
               store: this.store,
@@ -461,32 +347,179 @@ export class TitleScene extends Phaser.Scene {
             });
             return;
           }
+          const state = this.store?.get();
+          if (state && titleHomecoming(state)) {
+            this.scene.start("HomecomingScene", { store: this.store });
+            return;
+          }
+          const checkpoint = state ? titleCheckpoint(state) : null;
+          if (checkpoint) {
+            this.scene.start(checkpoint.scene, { store: this.store, checkpoint });
+            return;
+          }
           this.scene.start("PortalChamberScene", { store: this.store });
         },
       );
     });
   }
 
+  private async presentSaveLoadFailure(error: unknown, token: number, message?: string): Promise<void> {
+    let snapshot: SaveRecoverySnapshot | null | undefined;
+    let storageUnavailable = false;
+    let recoveryFailed = false;
+    try { snapshot = await this.backend?.getRecovery?.(); }
+    catch (recoveryError) {
+      recoveryFailed = true;
+      storageUnavailable = !(recoveryError instanceof CloudSaveError);
+    }
+    if (!this.run.isCurrent(token)) return;
+    // Damaged current bytes can coexist with a valid pending device choice.
+    // That choice cannot safely resolve until the unreadable bytes are handled.
+    if (!snapshot && !recoveryFailed && !(error instanceof InvalidSaveError) && !(error instanceof UnsupportedSaveVersionError)) {
+      const conflict = this.backend?.getConflict?.();
+      if (conflict && this.backend?.resolveConflict) { this.showSaveChoice(conflict); return; }
+    }
+    this.showSaveRecovery(error, snapshot, storageUnavailable, message);
+  }
+
+  private showSaveRecovery(error: unknown, snapshot?: SaveRecoverySnapshot | null, storageUnavailable = false, message?: string): void {
+    this.recoveryDialog?.destroy();
+    this.recoveringSave = false;
+    const token = this.run.token();
+    const copy = saveRecoveryPresentation(error, snapshot, storageUnavailable);
+    const actions = [{ label: "Try loading again · R", shortcut: "r", onSelect: () => {
+      if (!this.run.isCurrent(token)) return;
+      this.recoveryDialog?.destroy(); this.recoveryDialog = undefined;
+      this.storePromise = undefined;
+      this.run.release("transition");
+      this.cover?.message("Loading your saved journey…");
+      void this.beginTransition();
+    } }];
+    if (snapshot) actions.push({ label: "Download a recovery copy · D", shortcut: "d", onSelect: () => {
+      if (this.run.isCurrent(token)) void this.downloadRecovery(snapshot);
+    } });
+    if (snapshot?.canStartFresh && this.backend?.startFreshAfterRecovery) actions.push({ label: "Start a new journey… · N", shortcut: "n", onSelect: () => {
+      if (this.run.isCurrent(token)) this.confirmRecoveryJourney(snapshot);
+    } });
+    this.recoveryDialog = showRecoveryDialog({ title: copy.title, message: message ?? copy.message, detail: copy.detail, actions });
+  }
+
+  private confirmRecoveryJourney(snapshot: SaveRecoverySnapshot): void {
+    const token = this.run.token();
+    this.recoveryDialog?.destroy();
+    this.recoveryDialog = showRecoveryDialog({
+      title: "Start a new journey?",
+      message: "You will begin again at the opening. The unreadable saved data will first be kept in a separate recovery copy on this device.",
+      detail: "This does not repair the old journey. Keep a downloaded recovery copy if you want one outside this device.",
+      actions: [
+        { label: "Go back · Esc", shortcut: "Escape", onSelect: () => {
+          if (this.run.isCurrent(token)) this.showSaveRecovery(new InvalidSaveError(), snapshot);
+        } },
+        { label: "Keep the old data and start a new journey", onSelect: () => {
+          if (this.run.isCurrent(token)) void this.startRecoveryJourney(snapshot);
+        } },
+      ],
+    });
+  }
+
+  private async downloadRecovery(snapshot: SaveRecoverySnapshot): Promise<void> {
+    if (this.recoveringSave || !this.backend?.getRecovery) return;
+    const token = this.run.token();
+    this.recoveringSave = true; this.recoveryDialog?.setBusy(true);
+    try {
+      // Recheck identity/current bytes before exposing an account-scoped file.
+      const current = await this.backend.getRecovery();
+      if (!this.run.isCurrent(token)) return;
+      if (!current || current.token !== snapshot.token) {
+        this.showSaveRecovery(new InvalidSaveError(), current, false, "The saved data changed. Review the current recovery choices before downloading a copy.");
+        return;
+      }
+      downloadSaveRecovery(current);
+      this.recoveryDialog?.setMessage("Your browser will save a recovery file. Keep it somewhere safe. The saved journey on this device has not changed.");
+    } catch {
+      if (this.run.isCurrent(token)) this.recoveryDialog?.setMessage("The recovery copy could not be downloaded. Your saved data has been kept. Try loading again to review its current recovery options.");
+    } finally {
+      if (this.run.isCurrent(token)) { this.recoveringSave = false; this.recoveryDialog?.setBusy(false); }
+    }
+  }
+
+  private async startRecoveryJourney(snapshot: SaveRecoverySnapshot): Promise<void> {
+    if (this.recoveringSave || !this.backend?.startFreshAfterRecovery) return;
+    const token = this.run.token();
+    if (!this.run.isCurrent(token)) return;
+    this.recoveringSave = true; this.recoveryDialog?.setBusy(true);
+    this.recoveryDialog?.setMessage("Keeping the old data before opening a new journey…");
+    try {
+      const state = await this.backend.startFreshAfterRecovery(snapshot);
+      if (!this.run.isCurrent(token)) return;
+      this.store = new SaveStore(this.backend, state);
+      this.storePromise = Promise.resolve(this.store);
+      setAudioLevel(state.audioLevel);
+      this.recoveryDialog?.destroy(); this.recoveryDialog = undefined;
+      this.recoveringSave = false;
+      this.run.release("transition");
+      void this.beginTransition();
+    } catch (error) {
+      if (!this.run.isCurrent(token)) return;
+      this.recoveringSave = false;
+      await this.presentSaveLoadFailure(error, token, "A new journey could not open safely. Your saved data has been kept. Review the current choices, or try loading again.");
+    }
+  }
+
+  private showSaveChoice(conflict: SaveConflict, message?: string): void {
+    this.saveChoicePanel?.destroy();
+    this.resolvingSave = false;
+    this.saveChoicePanel = showSaveChoicePanel(conflict, source => { void this.resolveSaveChoice(source); }, message);
+  }
+
+  private async resolveSaveChoice(source: SaveSource): Promise<void> {
+    if (this.resolvingSave || !this.backend?.resolveConflict) return;
+    this.resolvingSave = true;
+    const token = this.run.token();
+    this.saveChoicePanel?.message("Keeping both versions and opening your chosen journey…", true);
+    try {
+      const state = await this.backend.resolveConflict(source);
+      if (!this.run.isCurrent(token)) return;
+      this.store = new SaveStore(this.backend, state);
+      this.storePromise = Promise.resolve(this.store);
+      setAudioLevel(state.audioLevel);
+      this.saveChoicePanel?.destroy();
+      this.saveChoicePanel = undefined;
+      this.resolvingSave = false;
+      this.run.release("transition");
+      void this.beginTransition();
+    } catch {
+      if (!this.run.isCurrent(token)) return;
+      const refreshed = this.backend.getConflict?.();
+      if (refreshed) {
+        this.showSaveChoice(refreshed, saveChoicePresentation(refreshed).retry);
+      } else {
+        this.resolvingSave = false;
+        this.saveChoicePanel?.message("Both versions are preserved. Select a save to retry.", false);
+      }
+    }
+  }
+
   private createTemporaryDevStore(
     source: SaveStore | undefined,
-    satchel: readonly string[],
+    satchel?: readonly string[],
   ): SaveStore {
     const state = source
       ? (JSON.parse(JSON.stringify(source.get())) as SaveState)
       : emptySave();
-    applyDevUnlock(state, { satchel });
+    applyDevUnlock(state, satchel === undefined ? {} : { satchel });
     const backend: SaveBackend = {
       load: async () => state,
       save: async () => {
-        // Intentionally transient: this route is for visual/feel-tuning passes
-        // where the full satchel would obscure UI or auto-clear waves before
-        // inspection.
+        // Review actions, rewards and resets never reach the player's save.
       },
     };
     return new SaveStore(backend, state);
   }
 
   private playTitleDepartureWake(): void {
+    this.cover?.leave();
+    if (this.store?.get().reducedMotion || this.store?.get().reducedFlashes) return;
     const wash = this.add.graphics().setDepth(5).setAlpha(0);
     wash.fillStyle(0x0b0a0f, 0.2);
     wash.fillRect(0, 0, this.scale.width, this.scale.height);
@@ -527,7 +560,6 @@ export class TitleScene extends Phaser.Scene {
     }
 
     this.playTitleDepartureFlecks(TITLE_TYPEWRITER.x, TITLE_TYPEWRITER.y, portalX, portalY, 7, 0);
-    this.playTitleDepartureFlecks(this.prompt.x, this.prompt.y - 18, portalX, portalY, 6, 70);
   }
 
   private playTitleDepartureFlecks(

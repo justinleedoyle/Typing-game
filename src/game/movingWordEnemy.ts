@@ -74,9 +74,8 @@ export interface MovingWordEnemyConfig {
   entranceDelayMs?: number;
   /** Body alpha at rest. Default 1 (the Bell/Wood ghosts rest semi-transparent). */
   restAlpha?: number;
-  /** When true the entrance does NOT attach a word — the body advances mute until
-   *  the realm calls attachWord() (the Winter boss's ward, released when the pack
-   *  falls). A knock-back still re-attaches, matching the inline behaviour. */
+  /** Wait at the entrance until the realm makes the word available.
+   *  The Old One cannot take a candle while his name is still hidden. */
   manualAttach?: boolean;
   /** Knock-back retreat duration. Default 600 (Wood uses 700). */
   knockbackMs?: number;
@@ -93,6 +92,12 @@ export interface MovingWordEnemyConfig {
   idleBobMs?: number;
   /** The word floats this far above the body's y. Default −90 (Forge −100, Wood −80). */
   anchorOffsetY?: number;
+  /** Optional stable horizontal word lane. Bodies still advance normally; the
+   * tether connects them to this readable answer instead of converging labels. */
+  wordAnchorX?: number;
+  /** Optional stable vertical answer lane for diagonal approaches. Omit to
+   * retain the body's original vertical tracking and circling behavior. */
+  wordAnchorY?: number;
   /** Body fade-up distance and duration on defeat. Defaults −50 / 480. */
   defeatRiseY?: number;
   defeatMs?: number;
@@ -122,6 +127,7 @@ export interface MovingWordEnemyConfig {
   burstColor?: number | null;
   caseSensitive?: boolean;
   maskMarks?: boolean;
+  direction?: string;
   /** UI-cohesion: a dark legibility stroke around the enemy's word. */
   outline?: boolean;
   /** Optional origin for the claim-line flourish that visually connects Wren
@@ -140,6 +146,11 @@ export interface MovingWordEnemyConfig {
   isWaveActive?: () => boolean;
 
   // ── hooks ──────────────────────────────────────────────────────────────────
+  /** A scene may render the exact prefix on the moving body instead of a
+   * per-letter pulse. It also receives corrections and abandoned claims. */
+  onProgress?: (cursor: number, length: number) => void;
+  /** Save a solved wave on the last key, before the body and word fade. */
+  onSettled?: () => void;
   /** Fired when the word is claimed (Shift/Alt captured). Realms use it for a
    *  character reaction (Wren leaning in). */
   onClaim?: (mods: ClaimMods) => void;
@@ -237,6 +248,8 @@ export class MovingWordEnemy {
     config.scene.tweens.add({
       targets: config.container,
       x: config.restX,
+      // North/south arrivals must land before their live distance is measured.
+      y: config.restY,
       alpha: this.restAlpha,
       duration: this.entranceMs,
       delay: this.entranceDelayMs,
@@ -289,12 +302,17 @@ export class MovingWordEnemy {
     return Math.min(1, Math.max(0, 1 - remaining / total));
   }
 
-  /** Attach the word to a `manualAttach` enemy (the Winter boss's ward release).
-   *  No-op if already attached or defeated, so it composes with the knock-back
-   *  re-attach that can beat the ward. */
-  attachWord(): void {
+  /** Start the approach from the actual reveal. A slow snow transition
+   * must neither consume typing time nor miss a separate start timer. */
+  attachWord(leadInMs = 0): void {
     if (this.defeated || this.wordTarget) return;
     this.attachTarget();
+    if (!this.cfg.manualAttach) return;
+    this.clearArrivalTimer();
+    this.arrivalTimer = this.cfg.scene.time.delayedCall(leadInMs, () => {
+      this.arrivalTimer = null;
+      this.startAdvance();
+    });
   }
 
   /** Shove the body back to its rest point and re-advance after a pause, KEEPING
@@ -313,12 +331,12 @@ export class MovingWordEnemy {
       duration: retreatMs,
       ease: "Sine.easeOut",
       onUpdate: () => {
-        this.wordTarget?.setAnchorX(c.x);
-        this.wordTarget?.setAnchorY(c.y + this.anchorOffsetY);
+        this.wordTarget?.setAnchorX(this.cfg.wordAnchorX ?? c.x);
+        this.wordTarget?.setAnchorY(this.cfg.wordAnchorY ?? c.y + this.anchorOffsetY);
       },
       onComplete: () => {
-        this.wordTarget?.setAnchorX(c.x);
-        this.wordTarget?.setAnchorY(c.y + this.anchorOffsetY);
+        this.wordTarget?.setAnchorX(this.cfg.wordAnchorX ?? c.x);
+        this.wordTarget?.setAnchorY(this.cfg.wordAnchorY ?? c.y + this.anchorOffsetY);
         this.cfg.scene.time.delayedCall(pauseMs, () => {
           if (this.defeated || !this.waveActive()) return;
           this.idleBob();
@@ -431,19 +449,27 @@ export class MovingWordEnemy {
     const target = new TextWordTarget({
       scene: this.cfg.scene,
       word: this.cfg.word,
-      x: this.cfg.container.x,
-      y: this.cfg.restY + this.anchorOffsetY,
+      x: this.cfg.wordAnchorX ?? this.cfg.container.x,
+      y: this.cfg.wordAnchorY ?? this.cfg.restY + this.anchorOffsetY,
+      // Directional spirits keep their compass order. Otherwise the words
+      // by the keyboard follow the same lanes, even after a knockback.
+      laneX: this.cfg.direction ? undefined : this.cfg.wordAnchorX ?? this.cfg.restX,
+      // Keep the word clear of the approaching body. It sits above
+      // world actors/tethers, while the console and pause UI retain their layers.
+      depth: 70,
       fontSize: this.cfg.fontSize ?? 32,
       burstColor: this.cfg.burstColor ?? PALETTE_HEX.brass,
       caseSensitive: this.cfg.caseSensitive,
-      maskMarks: this.cfg.maskMarks,
+      maskMarks: this.cfg.maskMarks, direction: this.cfg.direction,
       outline: this.cfg.outline,
       onClaim: (mods) => {
         this.cfg.onClaim?.(mods);
         this.playClaimLine();
       },
       onRelease: () => this.cfg.onRelease?.(),
-      onAdvance: () => this.playTypedBodyPulse(),
+      onProgress: this.cfg.onProgress,
+      onSettled: this.cfg.onSettled,
+      onAdvance: this.cfg.onProgress ? undefined : () => this.playTypedBodyPulse(),
       // All three variants route to one handler so the realm's onComplete always
       // learns whether Shift/Alt were held. Identical to omitting the variants
       // when the realm ignores mods (TextWordTarget falls back to onComplete),
@@ -487,8 +513,8 @@ export class MovingWordEnemy {
       this.cfg.scene,
       from.x,
       from.y,
-      this.cfg.container.x,
-      this.cfg.container.y + this.anchorOffsetY,
+      this.cfg.wordAnchorX ?? this.cfg.container.x,
+      this.cfg.wordAnchorY ?? this.cfg.container.y + this.anchorOffsetY,
       { color: this.cfg.claimLineColor },
     );
   }
@@ -546,7 +572,6 @@ export class MovingWordEnemy {
 
   private beginLiveAdvance(): void {
     if (this.defeated || this.frozen || !this.waveActive()) return;
-    // A ward-gated enemy (the Winter boss) advances mute until attachWord().
     if (!this.cfg.manualAttach) this.attachTarget();
     this.idleBob();
     this.startAdvance();
@@ -602,6 +627,7 @@ export class MovingWordEnemy {
     // Frozen enemies hold position — every re-advance path (entrance/knock-back/
     // reach-Wren resume, and thaw) funnels through here, so one guard covers them.
     if (this.defeated || this.frozen || !this.waveActive()) return;
+    if (this.cfg.manualAttach && !this.wordTarget) return;
     const { container, wrenX } = this.cfg;
     const wrenY = this.cfg.wrenY;
     // A diagonal close (Wood) scales duration by Euclidean distance; a straight or
@@ -633,13 +659,12 @@ export class MovingWordEnemy {
         if (this.cfg.verticalOffset) {
           container.y = this.cfg.verticalOffset(this.cfg.restY, tween.progress);
         }
-        this.wordTarget.setAnchorX(container.x);
-        // Track the body's y ONLY when the advance itself drives it — a weave
-        // (Winter circler) or a diagonal close (Wood). For a straight horizontal
-        // advance the word holds its attach-time y, so it doesn't ride the idle
-        // bob's jitter. This matches what every realm did inline (setAnchorX only).
-        if (this.cfg.verticalOffset || this.cfg.wrenY !== undefined) {
-          this.wordTarget.setAnchorY(container.y + this.anchorOffsetY);
+        this.wordTarget.setAnchorX(this.cfg.wordAnchorX ?? container.x);
+        // Stable lanes opt out of diagonal label convergence. Without an
+        // override, retain the original weave/diagonal tracking; horizontal
+        // labels still hold their attach-time y instead of riding idle bob.
+        if (this.cfg.wordAnchorY !== undefined || this.cfg.verticalOffset || this.cfg.wrenY !== undefined) {
+          this.wordTarget.setAnchorY(this.cfg.wordAnchorY ?? container.y + this.anchorOffsetY);
         }
         this.wordTarget.setDanger(dangerRamp(tween.progress, this.rampStart));
       },
@@ -727,6 +752,10 @@ export class MovingWordEnemy {
   }
 
   private reachWren(): void {
+    // A fully typed word is already safe while its exit animation finishes.
+    // Its completion callback will defeat this body; contact during that
+    // short animation must not charge a hit or replace its completed target.
+    if (this.wordTarget?.isComplete()) return;
     // The hit feel runs FIRST — it may end the wave (a Winter candle loss tears
     // every enemy down via dismiss()). If it did, stop here: the scene owns
     // teardown and there's nothing to knock back. Otherwise drop the timed-out

@@ -15,6 +15,31 @@ const MIN_SAMPLES = 5;
 /** How many bottom-accuracy letters to treat as "struggle letters". */
 const STRUGGLE_LETTER_COUNT = 3;
 
+/** A complete label takes effect on its last key. A shared beginning is
+ * fine ("snow", "snare"), but "snow" would intercept "snowfall". */
+export function conflictingLabels(first: string, second: string): boolean {
+  const a = first.toLowerCase();
+  const b = second.toLowerCase();
+  return a.startsWith(b) || b.startsWith(a);
+}
+
+function waveWords(ranked: readonly string[], count: number): string[] {
+  if (count <= 0) return [];
+  const chosen: string[] = [];
+  for (const word of ranked) {
+    if (!chosen.some(other => conflictingLabels(word, other))) chosen.push(word);
+    if (chosen.length === count) return chosen;
+  }
+  // A tiny bank might require passing over a high-ranked short word
+  // ("ice") to fit two longer ones ("iceberg", "icecap").
+  const leaves = ranked.filter((word, i) => !ranked.some((other, j) =>
+    (other.length > word.length || (j < i && other.length === word.length)) && conflictingLabels(word, other)));
+  if (leaves.length >= count) return leaves.slice(0, count);
+  // Only an undersized custom bank can exhaust independent labels. Keep
+  // the expected spawn count and the shortest command remains usable first.
+  return [...leaves, ...ranked.filter(word => !leaves.includes(word))].slice(0, count);
+}
+
 /**
  * Pick `count` distinct words from `bank`, preferring ones that contain any of
  * the player's struggle letters and (for a fast typist) ones that meet a target
@@ -38,7 +63,7 @@ export function pickAdaptiveWords(
 
   // Fast path: no adaptivity requested at all.
   if (struggleLetters.size === 0 && minLength <= 0) {
-    return shuffled.slice(0, count);
+    return waveWords(shuffled, count);
   }
 
   // Score each word, then take the top `count`. A struggle letter is worth more
@@ -52,7 +77,7 @@ export function pickAdaptiveWords(
     return { word, score };
   });
   scored.sort((a, b) => b.score - a.score);
-  return scored.slice(0, count).map((entry) => entry.word);
+  return waveWords(scored.map((entry) => entry.word), count);
 }
 
 function findStruggleLetters(

@@ -26,6 +26,21 @@ export const OFFENSIVE_ONE_SHOTS = [
 
 export type OffensiveOneShot = (typeof OFFENSIVE_ONE_SHOTS)[number];
 
+/** Sky is a scroll-copying trial. Stopping the wind still leaves the text to type. */
+export function scrollRelicCue(
+  effect: OffensiveOneShot,
+  phase: "ready" | "spent",
+  remaining: readonly OffensiveOneShot[],
+): string {
+  if (phase === "spent") {
+    return effect === "jam-foe" ? "Scroll held. Keep typing." : "Toll saved a scroll.";
+  }
+  if (remaining.includes("toll-strike") && remaining.includes("jam-foe")) {
+    return "Optional relics · toll saves a scroll. jam holds it still.";
+  }
+  return effect === "jam-foe" ? "Optional · jam holds a scroll still." : "Optional · toll saves one scroll.";
+}
+
 /** Narrow a CombatEffectId to the offensive-one-shot subset (so a scene can
  *  filter `loadout.oneShots` down to the ones this module fires). */
 export function isOffensiveOneShot(
@@ -62,21 +77,21 @@ export const INVOCATIONS: Record<OffensiveOneShot, InvocationSpec> = {
     effect: "toll-strike",
     word: "toll",
     title: "the bell's tongue",
-    readyCue: "the bell's tongue rings — type toll to strike the strongest foe.",
+    readyCue: "Optional · toll strikes the strongest foe.",
     spentCue: "the bell's tongue falls silent.",
   },
   "jam-foe": {
     effect: "jam-foe",
     word: "jam",
     title: "the sabotage wrench",
-    readyCue: "the wrench is ready — type jam to seize the strongest foe.",
+    readyCue: "Optional · jam stops the strongest foe.",
     spentCue: "the wrench is spent.",
   },
   "bind-beat": {
     effect: "bind-beat",
     word: "bind",
     title: "the tether cord",
-    readyCue: "the tether thrums — type bind to hold them all for a breath.",
+    readyCue: "Optional · bind holds every foe for a breath.",
     spentCue: "the tether cord goes slack.",
   },
 };

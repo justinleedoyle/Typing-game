@@ -11,13 +11,16 @@
 
 import Phaser from "phaser";
 import { SERIF } from "../palette";
+import { reducedMotion, tuckAwayForStory } from "../presentation";
 import { RELICS } from "../relics";
 import { satchelIconFor } from "./satchelIcons";
 import { UI_HEX } from "./uiTheme";
+import { ChapterReading } from "./chapterReading";
 
 /** Band height in design px (game is 1080 tall) — the bottom ~20%. */
 export const BAND_H = 220;
 const DEPTH = 1400;
+const STORY_H = 152;
 
 // ── layout (band-local: x = 0..width, y = 0..BAND_H) ──────────────────────────
 const MID_Y = BAND_H / 2;
@@ -60,9 +63,9 @@ const OBJECTIVE_Y = BAND_H - 38;
 const OBJECTIVE_H = 38;
 const OBJECTIVE_LABEL_X = 16;
 const OBJECTIVE_TEXT_X = 124;
-const OBJECTIVE_FONT_SIZE = 17;
-const OBJECTIVE_MIN_FONT_SIZE = 13;
-const OBJECTIVE_MAX_TEXT_H = 24;
+const OBJECTIVE_FONT_SIZE = 22;
+const OBJECTIVE_MIN_FONT_SIZE = 17;
+const OBJECTIVE_MAX_TEXT_H = 30;
 
 export interface ConsoleBandNoticeOptions {
   /** Small label at the left of the strip, e.g. "satchel" or "relic". */
@@ -74,6 +77,17 @@ export interface ConsoleBandNoticeOptions {
 }
 
 export interface ConsoleBandOptions {
+  /** Explicit scene activity. Combat retains the original full console; story
+   *  choices and traversal use quieter chrome. Omit to compact held cards only. */
+  activity?: () => "combat" | "story";
+  /** Fit quiet backplates around existing resources instead of spanning the
+   * screen. Combat keeps the original full console and every anchor. */
+  quietPanels?: boolean;
+  /** Match the visible Heart-only or Heart/Soul resource rows. Default two. */
+  quietMeterRows?: 1 | 2;
+  /** Additional quiet backplates for a scene's own resource widgets. Bounds
+   * are band-local; omit empty/revisit-only shelves rather than reserving them. */
+  quietResourcePanels?: readonly { x: number; y: number; width: number; height: number }[];
   /** Texture key for the speaker portrait shown in the nook (optional). */
   portraitKey?: string;
   /** Name shown under the portrait. */
@@ -162,6 +176,11 @@ function satchelShelfWidthFor(displayedCount: number, labelText: string): number
 }
 
 export class ConsoleBand {
+  /** A realm stamp and the walk back out of a memory have no more
+   * typing. Each new visit creates its own band. */
+  returningToLibrary = false;
+  /** A scripted beat with no answer yet. Replaced by the next task or line. */
+  interlude?: string;
   /** World Y of the band's top edge — scenes keep the action above this. */
   readonly bandTopY: number;
   /** Absolute screen anchor for the HeartSoulHud (right-aligned, plate off). */
@@ -173,16 +192,31 @@ export class ConsoleBand {
   readonly satchelAnchor: { x: number; y: number };
   private readonly scene: Phaser.Scene;
   private readonly container: Phaser.GameObjects.Container;
+  private readonly fullChrome: Phaser.GameObjects.Container;
+  private readonly storySurface: Phaser.GameObjects.Graphics;
+  private readonly activity?: ConsoleBandOptions["activity"];
+  private readonly quietPanels: boolean;
+  private compact = false;
+  private readingActive = false;
+  private taskOnScreenKeys = false;
+  private satchelHeading?: Phaser.GameObjects.Text;
+  private customSatchelHeading = false;
+  private readonly satchelFrames: Phaser.GameObjects.Graphics[] = [];
   private objectiveContainer!: Phaser.GameObjects.Container;
   private objectiveLabel!: Phaser.GameObjects.Text;
   private objectiveText!: Phaser.GameObjects.Text;
+  private objectiveBg!: Phaser.GameObjects.Graphics;
   private bandWidth = 0;
   private objectiveWidth = 0;
   private objectiveTextMaxWidth = 0;
   private objectiveValue = "";
+  private touchObjective?: string;
   private renderedReadoutKey = "";
+  private readoutText = "";
   private noticeActive = false;
+  private optionalNotice = false;
   private noticeTimer: Phaser.Time.TimerEvent | null = null;
+  private noticeGeneration = 0;
   private portraitImage?: Phaser.GameObjects.Image;
   private portraitFallback?: Phaser.GameObjects.Text;
   private portraitLabel?: Phaser.GameObjects.Text;
@@ -206,14 +240,23 @@ export class ConsoleBand {
       .container(0, top)
       .setScrollFactor(0)
       .setDepth(DEPTH);
+    tuckAwayForStory(scene, this.container);
+    this.activity = opts.activity;
+    this.quietPanels = opts.quietPanels === true;
+    this.fullChrome = scene.add.container(0, 0);
+    this.container.add(this.fullChrome);
+    this.storySurface = scene.add.graphics().setVisible(false);
+    this.container.add(this.storySurface);
 
     const maxOneShots = Math.max(0, opts.maxOneShots ?? 3);
     const passiveIconIds = opts.passiveIconIds ?? [];
     const satchelLabel = opts.satchelLabel ?? "satchel";
+    const displayedCount = displayedSatchelTileCount(scene, passiveIconIds);
     this.satchelShelfWidth = satchelShelfWidthFor(
-      displayedSatchelTileCount(scene, passiveIconIds),
+      displayedCount,
       satchelLabel,
     );
+    this.drawStorySurface(W, opts, displayedCount);
 
     this.drawSurface(scene, W, opts.showMeterShelf ?? true, this.satchelShelfWidth);
     this.drawPortraitFrame(scene);
@@ -229,17 +272,121 @@ export class ConsoleBand {
       this.oneShotSlots.push({ x: ONESHOT_X0 + i * ONESHOT_DX, y: top + ONESHOT_Y });
     }
 
+    this.refreshPresentation();
+    scene.events.on(ChapterReading.STATE_CHANGED, this.refreshPresentation, this);
+    scene.events.on("almanac-screen-keys", this.moveTask, this);
+    scene.events.on(Phaser.Scenes.Events.PRE_UPDATE, this.refreshPresentation, this);
+
     scene.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.destroy());
     scene.events.once(Phaser.Scenes.Events.DESTROY, () => this.destroy());
+  }
+
+  private isCompactPresentation(): boolean {
+    const activity = this.activity?.();
+    return activity !== "combat" && (activity === "story" || ChapterReading.activeIn(this.scene));
+  }
+
+  /** The last painted frame still describes the action when the final
+   * letter has already removed its target from the scene's active list. */
+  get storyAction(): boolean {
+    return this.compact && !this.readingActive;
+  }
+
+  private refreshPresentation(): void {
+    const reading = ChapterReading.activeIn(this.scene);
+    const compact = this.isCompactPresentation();
+    if (compact !== this.compact) {
+      this.compact = compact;
+      this.fullChrome.setVisible(!compact);
+      this.storySurface.setVisible(compact);
+      for (const frame of this.satchelFrames) frame.setVisible(!compact);
+      if (this.satchelHeading) {
+        this.satchelHeading.setVisible(!compact || this.customSatchelHeading);
+        this.satchelHeading.setY(compact ? 78 : SATCHEL_LABEL_Y);
+      }
+    }
+    // Reading owns Continue. Once dismissed, its old instruction must
+    // never return during an animation or when a relic notice expires.
+    if (this.readingActive && !reading && this.objectiveValue.includes("Press Enter or Space")) {
+      this.objectiveValue = "";
+      this.touchObjective = undefined;
+      if (!this.noticeActive) this.renderObjective("task", "");
+    }
+    if (reading) this.interlude = undefined;
+    this.readingActive = reading;
+    this.updateReadoutVisibility();
+  }
+
+  private drawStorySurface(W: number, opts: ConsoleBandOptions, displayedCount: number): void {
+    const surface = this.storySurface;
+    if (!this.quietPanels) {
+      surface.fillStyle(0x17120e, 0.96);
+      surface.fillRect(0, BAND_H - STORY_H, W, STORY_H);
+      surface.lineStyle(1, UI_HEX.brass, 0.3);
+      surface.lineBetween(0, BAND_H - STORY_H, W, BAND_H - STORY_H);
+      return;
+    }
+    const panels = [...(opts.quietResourcePanels ?? [])];
+    if (opts.showMeterShelf !== false) {
+      // Heart/Soul and the combo stay on their existing absolute baselines.
+      panels.push({ x: 232, y: opts.quietMeterRows === 1 ? 90 : 78,
+        width: 258, height: opts.quietMeterRows === 1 ? 40 : 82 });
+    }
+    if (displayedCount > 0) {
+      panels.push({ x: SATCHEL_X - 12, y: TILE_Y - TILE / 2 - 12,
+        width: displayedCount * TILE + Math.max(0, displayedCount - 1) * TILE_GAP + 24,
+        height: TILE + 24 });
+    }
+    surface.fillStyle(0x17120e, 0.86);
+    surface.lineStyle(1, UI_HEX.brass, 0.26);
+    for (const panel of panels) {
+      surface.fillRoundedRect(panel.x, panel.y, panel.width, panel.height, 8);
+      surface.strokeRoundedRect(panel.x, panel.y, panel.width, panel.height, 8);
+    }
+  }
+
+  private moveTask(onScreen: boolean): void {
+    this.taskOnScreenKeys = onScreen;
+    this.updateReadoutVisibility();
+  }
+
+  private updateReadoutVisibility(): void {
+    // The touch panel supplies its own gestures, such as tapping Caps instead
+    // of holding Shift. Keep relic notices even during a dedicated rhythm cue.
+    this.objectiveContainer.setVisible((!this.taskOnScreenKeys || this.noticeActive) && !!this.currentTask());
   }
 
   /** Small persistent "what now" line inside the console band. It keeps wave,
    *  fork, and boss instructions in UI chrome instead of relying entirely on
    *  fast narration cards. */
-  setObjective(text: string): void {
+  currentTask(): string {
+    // One-shot relics have their own row on the on-screen keyboard. The
+    // painted notice can still explain them without replacing the task.
+    if (this.taskOnScreenKeys && !this.readingActive && this.objectiveValue &&
+        (!this.noticeActive || this.optionalNotice)) {
+      return this.touchObjective ?? this.objectiveValue;
+    }
+    return this.renderedReadoutKey && (!this.readingActive || this.noticeActive) ? this.readoutText : "";
+  }
+
+  /** Touch may teach the gesture beside the changing word itself. Keep
+   * that direction consistent through the word's exit and device changes. */
+  setObjective(text: string, touch?: string): void {
+    this.interlude = undefined;
     const trimmed = text.trim();
+    const changed = trimmed !== this.objectiveValue || touch !== this.touchObjective;
+    this.touchObjective = touch;
     this.objectiveValue = trimmed;
-    if (this.noticeActive) return;
+    if (this.noticeActive) {
+      if (!changed) return;
+      // A new playable beat owns the task strip immediately. Its predecessor's
+      // relic notice must not hide the next instruction or return after a stale timer.
+      this.noticeGeneration += 1;
+      this.noticeTimer?.remove(false);
+      this.noticeTimer = null;
+      this.noticeActive = false;
+      this.clearAnsweringKeepsake();
+    }
     this.renderObjective("task", trimmed);
   }
 
@@ -253,10 +400,13 @@ export class ConsoleBand {
     const label = opts.label ?? "satchel";
     const colors = noticeColorsFor(label);
     this.noticeTimer?.remove(false);
+    const generation = ++this.noticeGeneration;
     this.noticeActive = true;
+    this.optionalNotice = label === "one-shot";
     this.renderObjective(label, trimmed, colors);
     this.playNoticeSatchelWake(label, opts.itemId);
     this.noticeTimer = this.scene.time.delayedCall(opts.durationMs ?? 1900, () => {
+      if (generation !== this.noticeGeneration) return;
       this.noticeActive = false;
       this.noticeTimer = null;
       this.clearAnsweringKeepsake();
@@ -282,11 +432,13 @@ export class ConsoleBand {
       colors.textColor ?? "",
     ].join("\n");
     const changed = readoutKey !== this.renderedReadoutKey;
-    if (!changed && this.objectiveContainer.visible) return;
+    if (!changed) return;
     this.objectiveLabel.setText(label);
     this.objectiveLabel.setColor(colors.labelColor ?? "#a59b89");
     this.objectiveText.setColor(colors.textColor ?? "#f3ead2");
+    this.readoutText = trimmed;
     this.fitObjectiveText(trimmed);
+    this.redrawObjectivePlate();
     this.objectiveContainer.setVisible(true);
     this.scene.tweens.killTweensOf(this.objectiveContainer);
     this.objectiveContainer.setAlpha(0.78);
@@ -298,6 +450,7 @@ export class ConsoleBand {
     });
     if (changed) this.playReadoutWake(label);
     this.renderedReadoutKey = readoutKey;
+    this.updateReadoutVisibility();
   }
 
   private fitObjectiveText(text: string): void {
@@ -330,7 +483,29 @@ export class ConsoleBand {
     );
   }
 
+  private redrawObjectivePlate(): void {
+    this.objectiveWidth = Math.min(
+      this.objectiveTextMaxWidth + OBJECTIVE_TEXT_X + 18,
+      Math.max(260, OBJECTIVE_TEXT_X + this.objectiveText.width + 18),
+    );
+    this.objectiveBg.clear().fillStyle(0x0f0c08, 0.52);
+    this.objectiveBg.fillRoundedRect(0, -OBJECTIVE_H / 2, this.objectiveWidth, OBJECTIVE_H, 7);
+    this.objectiveBg.lineStyle(1, UI_HEX.frame, 0.72);
+    this.objectiveBg.strokeRoundedRect(0, -OBJECTIVE_H / 2, this.objectiveWidth, OBJECTIVE_H, 7);
+  }
+
+  /** Retire the whole band once the last word has landed. Alpha stays
+   * independent of the touch reader toggling instrument visibility. */
+  fadeForEnding(): void {
+    if (reducedMotion(this.scene)) this.container.setAlpha(0);
+    else this.scene.tweens.add({ targets: this.container, alpha: 0, duration: 380, ease: "Sine.easeOut" });
+  }
+
   private destroy(): void {
+    this.scene.events.off(ChapterReading.STATE_CHANGED, this.refreshPresentation, this);
+    this.scene.events.off("almanac-screen-keys", this.moveTask, this);
+    this.scene.events.off(Phaser.Scenes.Events.PRE_UPDATE, this.refreshPresentation, this);
+    this.noticeGeneration += 1;
     this.noticeTimer?.remove(false);
     this.noticeTimer = null;
     if (this.container.active) this.container.destroy();
@@ -361,7 +536,7 @@ export class ConsoleBand {
         (PORTRAIT_H - 8) / img.height,
       );
       img.setScale(fit * 0.96);
-      this.container.add(img);
+      this.fullChrome.add(img);
       this.portraitImage = img;
       img.setAlpha(0.84);
       this.scene.tweens.add({
@@ -386,7 +561,7 @@ export class ConsoleBand {
         .setOrigin(0.5)
         .setAlpha(0.68);
       fallback.setScale(0.94);
-      this.container.add(fallback);
+      this.fullChrome.add(fallback);
       this.portraitFallback = fallback;
       this.scene.tweens.add({
         targets: fallback,
@@ -409,11 +584,11 @@ export class ConsoleBand {
           wordWrap: { width: PORTRAIT_LABEL_WRAP },
         })
         .setOrigin(0.5);
-      this.container.add(this.portraitLabel);
+      this.fullChrome.add(this.portraitLabel);
     }
     this.portraitLabel.setText(this.formatPortraitName(trimmedName));
-    if (this.portraitFallback) this.container.bringToTop(this.portraitFallback);
-    this.container.bringToTop(this.portraitLabel);
+    if (this.portraitFallback) this.fullChrome.bringToTop(this.portraitFallback);
+    this.fullChrome.bringToTop(this.portraitLabel);
     if (this.portraitInitialized) this.playPortraitWake();
     this.portraitInitialized = true;
     this.renderedPortraitKey = portraitKey;
@@ -506,7 +681,7 @@ export class ConsoleBand {
     g.fillRect(0, 0, W, 3);
     g.fillStyle(0x5a4a2c, 0.7);
     g.fillRect(0, 3, W, 2);
-    this.container.add(g);
+    this.fullChrome.add(g);
 
     // Brass corner brackets at the band's top corners.
     const b = scene.add.graphics();
@@ -514,10 +689,11 @@ export class ConsoleBand {
     const s = 12, m = 10;
     b.beginPath(); b.moveTo(m, m + s); b.lineTo(m, m); b.lineTo(m + s, m); b.strokePath();
     b.beginPath(); b.moveTo(W - m - s, m); b.lineTo(W - m, m); b.lineTo(W - m, m + s); b.strokePath();
-    this.container.add(b);
+    this.fullChrome.add(b);
   }
 
   private playBandEntryWake(): void {
+    if (this.quietPanels && this.isCompactPresentation()) return;
     const rail = this.scene.add.graphics().setAlpha(0);
     rail.fillStyle(UI_HEX.brass, 0.3);
     rail.fillRect(0, 0, this.bandWidth, 3);
@@ -528,7 +704,7 @@ export class ConsoleBand {
     rail.moveTo(PAD, MID_Y + 14);
     rail.lineTo(this.bandWidth - PAD, MID_Y + 14);
     rail.strokePath();
-    this.container.add(rail);
+    this.fullChrome.add(rail);
 
     const brackets = this.scene.add.graphics().setAlpha(0);
     brackets.lineStyle(2, UI_HEX.brass, 0.56);
@@ -544,7 +720,7 @@ export class ConsoleBand {
     brackets.lineTo(this.bandWidth - inset, inset);
     brackets.lineTo(this.bandWidth - inset, inset + size);
     brackets.strokePath();
-    this.container.add(brackets);
+    this.fullChrome.add(brackets);
 
     this.scene.tweens.add({
       targets: [rail, brackets],
@@ -566,7 +742,7 @@ export class ConsoleBand {
     frame.fillRoundedRect(x - PORTRAIT_W / 2, y - PORTRAIT_H / 2, PORTRAIT_W, PORTRAIT_H, 7);
     frame.lineStyle(2, UI_HEX.brass, 0.9);
     frame.strokeRoundedRect(x - PORTRAIT_W / 2, y - PORTRAIT_H / 2, PORTRAIT_W, PORTRAIT_H, 7);
-    this.container.add(frame);
+    this.fullChrome.add(frame);
   }
 
   private playPortraitWake(): void {
@@ -597,10 +773,10 @@ export class ConsoleBand {
       PORTRAIT_H + 4,
       8,
     );
-    this.container.add(frame);
-    if (this.portraitImage) this.container.bringToTop(this.portraitImage);
-    if (this.portraitFallback) this.container.bringToTop(this.portraitFallback);
-    if (this.portraitLabel) this.container.bringToTop(this.portraitLabel);
+    this.fullChrome.add(frame);
+    if (this.portraitImage) this.fullChrome.bringToTop(this.portraitImage);
+    if (this.portraitFallback) this.fullChrome.bringToTop(this.portraitFallback);
+    if (this.portraitLabel) this.fullChrome.bringToTop(this.portraitLabel);
 
     this.scene.tweens.add({
       targets: frame,
@@ -622,7 +798,7 @@ export class ConsoleBand {
     const divider = scene.add.graphics();
     divider.fillStyle(0x6e5a36, 0.45);
     divider.fillRect(DIVIDER_X, PAD, 1, BAND_H - PAD * 2);
-    this.container.add(divider);
+    this.fullChrome.add(divider);
 
     // Only relics with a loadable icon get a tile — no empty boxes for an id
     // whose art is missing or not yet preloaded; the row stays contiguous.
@@ -645,6 +821,8 @@ export class ConsoleBand {
         })
         .setOrigin(0, 0.5);
       this.container.add(label);
+      this.satchelHeading = label;
+      this.customSatchelHeading = trimmedLabel !== "satchel";
     }
     if (displayedCount > 0) {
       this.playSatchelRowWake(displayedCount);
@@ -661,6 +839,7 @@ export class ConsoleBand {
       tile.lineStyle(1, UI_HEX.frame, 0.9);
       tile.strokeRoundedRect(-TILE / 2, -TILE / 2, TILE, TILE, 5);
       iconContainer.add(tile);
+      this.satchelFrames.push(tile);
 
       const icon = satchelIconFor(id)!;
       const img = scene.add.image(0, 0, icon.key);
@@ -694,6 +873,7 @@ export class ConsoleBand {
       tile.fillStyle(UI_HEX.brass, 0.1);
       tile.fillRoundedRect(-TILE / 2 + 3, -TILE / 2 + 3, TILE - 6, TILE - 6, 4);
       overflowContainer.add(tile);
+      this.satchelFrames.push(tile);
 
       const count = scene.add
         .text(0, 0, `+${overflowCount}`, {
@@ -769,7 +949,7 @@ export class ConsoleBand {
     wake.moveTo(SATCHEL_X, TILE_Y + TILE / 2 + 10);
     wake.lineTo(SATCHEL_X + rowW, TILE_Y + TILE / 2 + 10);
     wake.strokePath();
-    this.container.add(wake);
+    this.fullChrome.add(wake);
 
     this.scene.tweens.add({
       targets: wake,
@@ -792,6 +972,7 @@ export class ConsoleBand {
     }
     if (!itemId && !["satchel", "relic", "companion", "ally"].includes(label)) return;
     const hasTiles = this.satchelTileCount > 0;
+    if (!hasTiles && this.quietPanels && this.isCompactPresentation()) return;
     const rowW = hasTiles
       ? this.satchelTileCount * TILE + Math.max(0, this.satchelTileCount - 1) * TILE_GAP
       : Math.max(TILE, this.satchelShelfWidth - 20);
@@ -933,6 +1114,7 @@ export class ConsoleBand {
       .setVisible(false);
 
     const bg = scene.add.graphics();
+    this.objectiveBg = bg;
     bg.fillStyle(0x0f0c08, 0.52);
     bg.fillRoundedRect(0, -OBJECTIVE_H / 2, width, OBJECTIVE_H, 7);
     bg.lineStyle(1, UI_HEX.frame, 0.72);
@@ -964,24 +1146,26 @@ export class ConsoleBand {
   private playReadoutWake(label: string): void {
     const notice = label !== "task";
     const color = noticeColorsFor(label).wakeColor;
-    const rail = this.scene.add.graphics().setAlpha(0.78);
-    rail.fillStyle(color, notice ? 0.34 : 0.26);
-    rail.fillRect(0, 0, this.bandWidth, 3);
-    rail.fillStyle(color, notice ? 0.11 : 0.08);
-    rail.fillRect(0, 3, this.bandWidth, 14);
-    this.container.add(rail);
+    if (!(this.quietPanels && this.isCompactPresentation())) {
+      const rail = this.scene.add.graphics().setAlpha(0.78);
+      rail.fillStyle(color, notice ? 0.34 : 0.26);
+      rail.fillRect(0, 0, this.bandWidth, 3);
+      rail.fillStyle(color, notice ? 0.11 : 0.08);
+      rail.fillRect(0, 3, this.bandWidth, 14);
+      this.fullChrome.add(rail);
 
-    this.scene.tweens.add({
-      targets: rail,
-      alpha: 0,
-      duration: notice ? 520 : 420,
-      ease: "Sine.easeOut",
-      onComplete: () => rail.destroy(),
-    });
+      this.scene.tweens.add({
+        targets: rail,
+        alpha: 0,
+        duration: notice ? 520 : 420,
+        ease: "Sine.easeOut",
+        onComplete: () => rail.destroy(),
+      });
+    }
 
     const strip = this.scene.add
       .graphics()
-      .setPosition(OBJECTIVE_X, OBJECTIVE_Y)
+      .setPosition(0, 0)
       .setAlpha(0.62);
     strip.fillStyle(color, notice ? 0.12 : 0.08);
     strip.fillRoundedRect(
@@ -999,8 +1183,9 @@ export class ConsoleBand {
       OBJECTIVE_H + 6,
       8,
     );
-    this.container.add(strip);
-    this.container.bringToTop(this.objectiveContainer);
+    this.objectiveContainer.add(strip);
+    this.objectiveContainer.bringToTop(this.objectiveLabel);
+    this.objectiveContainer.bringToTop(this.objectiveText);
 
     this.scene.tweens.add({
       targets: strip,

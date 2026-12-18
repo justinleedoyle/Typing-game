@@ -1,17 +1,67 @@
-// Logic harness: the Tier 4 forgive-reset (unseal) decision in wordTarget.ts.
-//
-// TextWordTarget is Phaser-coupled and not unit-testable, but the SUBTLE part —
-// the guard that spends exactly ONE pardon per miss even though a single miss
-// calls resetCursor() twice (the target's own resetOnMiss path + the typing
-// controller's difficulty-reset path) — is extracted as the pure
-// applyForgiveReset(). We simulate the real call sequence and lock its behavior.
+// Exercise the target with inert drawing and scheduling. The forgive-reset
+// cases below cover both reset calls that a single miss can trigger.
 
 import { assert, assertEqual, suite } from "./_assert";
 
 import {
   applyForgiveReset,
+  TextWordTarget,
   type ForgiveResetState,
 } from "../src/game/wordTarget";
+
+await suite("Word target: only a visible physical action can point the keyboard back to the illustration", () => {
+  for (const variation of [{}, { hidden: true }, { relic: true }, { direction: "left" }, { onProgress: undefined }]) {
+    const events: unknown[] = [];
+    const scene = {
+      tweens: { add() {} },
+      events: { emit(...values: unknown[]) { events.push(values); } },
+    };
+    const target: TextWordTarget = Object.assign(Object.create(TextWordTarget.prototype), {
+      container: { scene, x: 1203, y: 422 }, word: "TURN", hidden: variation.hidden,
+      opts: { scene, burstColor: null, onProgress() {}, onSettled() { events.push("save"); }, ...variation },
+    });
+    target.onComplete();
+    assertEqual(events, Object.keys(variation).length ? ["save"] : ["save", ["almanac-word-landed", 1203, 422]],
+      "only the landing position is sent, after the checkpoint and before the fade");
+  }
+});
+
+await suite("Word target: only the moving prop controls its lettering through entry, idle, correction and exit", () => {
+  for (const fixedToProp of [true, false]) {
+    const animations: any[] = [];
+    const scene = {
+      time: { delayedCall(_delay: number, run: () => void) { run(); } },
+      tweens: { add(options: any) { animations.push(options); } },
+      events: { emit() {} },
+    };
+    const container = { scene, x: 1260, y: 706,
+      setY(value: number) { this.y = value; }, setScale() {}, setAlpha() {}, destroy() {} };
+    const order: string[] = [];
+    const target: TextWordTarget = Object.assign(Object.create(TextWordTarget.prototype), {
+      container, word: "seat", opts: { scene, fixedToProp, burstColor: null,
+        onSettled() { order.push("settled"); }, onComplete() { order.push("complete"); } },
+    });
+    target.playEntryWake();
+    assertEqual(container.y, fixedToProp ? 706 : 718, "only free words enter from below");
+    target.playIdleFloat();
+    assertEqual(animations.length, fixedToProp ? 1 : 2, "only free words start a looping float");
+    target.setAnchorX(1221);
+    target.miss();
+    target.setAnchorX(1260);
+    target.onComplete();
+    const exit = animations.at(-1);
+    assertEqual([order, exit.duration], [["settled"], 320], "the last letter still saves before the fade");
+    if (fixedToProp) {
+      assert(animations.every(animation => !("x" in animation || "y" in animation)),
+        "no delayed animation can restore an old position over an edit");
+    } else {
+      assertEqual(animations.at(-2).x.to, 1221, "ordinary words keep their miss reaction");
+      assertEqual(exit.y.to, container.y - 30, "ordinary words still lift as they fade");
+    }
+    exit.onComplete();
+    assertEqual(order, ["settled", "complete"], "the normal response follows the fade exactly once");
+  }
+});
 
 /** Simulate ONE miss against the forgive-reset machine, mirroring the scene:
  *  miss() clears `pending` at its start, then resetCursor() is called

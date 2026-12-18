@@ -1,0 +1,961 @@
+/* The keyboard stays anchored while the painting and copy share the height
+   left by browser chrome and the device safe area. */
+.with-keys {
+  --keypad: clamp(215px, 33dvh, 352px);
+  box-sizing: border-box;
+  display: grid;
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  background: radial-gradient(at 50% 20%, #262434, #0b0c13 72%);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  grid-template-rows: min(56.25vw, 45dvh) minmax(0, 1fr) var(--keypad);
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "world" "copy" "keys";
+}
+.with-keys #app {
+  grid-area: world;
+  height: 100%;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  display: block;
+  overflow: hidden;
+  background: #0b0a0f;
+}
+.prompt-desk, .typewriter, .keyboard-switch {
+  font-family: "Source Serif 4", Georgia, serif;
+  box-sizing: border-box;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.keyboard-switch[hidden], .prompt-desk[hidden], .typewriter[hidden], .key-line[hidden] { display: none; }
+.prompt-desk {
+  --gutter: clamp(12px, 4vw, 32px);
+  grid-area: copy;
+  container: page / size;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  border-top: 1px solid #9e7b43;
+  box-shadow: 0 -3px 0 #19120a, 0 1px 0 #5e492b;
+  min-height: 0;
+  min-width: 0;
+  width: min(100%, 840px);
+  justify-self: center;
+  padding: 0 var(--gutter) 6px;
+  font-size: clamp(17px, 2.3dvh, 23px);
+  line-height: 1.34;
+  color: #f7ebd2;
+}
+.prompt-desk.large { font-size: clamp(19px, 2.7dvh, 28px); }
+.prompt-top, .inscriptions { display: flex; align-items: center; gap: 4px 10px; }
+.prompt-top { flex: none; min-height: 37px; font-size: .73em; color: #e2c697; }
+.chapter-name { flex: 1 1 auto; font-variant: small-caps; letter-spacing: .05em; }
+.chapter-status { color: #b3d7e4; font-size: max(12px,.92em); }
+.keyboard-switch {
+  cursor: pointer;
+  border: 1px solid #ab915d88;
+  border-radius: 6px;
+  background: #191823;
+  color: #ead6af;
+  min-height: 32px;
+  padding: 3px 9px;
+  white-space: nowrap;
+  touch-action: manipulation;
+  font-size: 13px;
+}
+.open-keys {
+  position: fixed;
+  z-index: 8;
+  left: max(10px, env(safe-area-inset-left));
+  top: max(10px, env(safe-area-inset-top));
+  font-size: 15px;
+  min-height: 38px;
+}
+.reader-copy {
+  min-height: 0;
+  flex: 1 1 0;
+  overflow-y: auto;
+  align-content: center;
+  align-content: safe center;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+  scrollbar-color: #98836255 transparent;
+  scrollbar-width: thin;
+}
+/* The scroll cue lives in the gutter so showing it never reflows text. */
+.reader-copy, .inscriptions {
+  margin-right: -10px;
+  padding-right: 13px;
+}
+.reader-copy p { margin: 0; white-space: pre-line; }
+.destination-announcement {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.key-mark {
+  display: inline-block;
+  position: relative;
+  width: 1em;
+  height: 1em;
+  line-height: 1;
+  vertical-align: -.13em;
+  overflow: hidden;
+  text-indent: 2em;
+  pointer-events: none;
+}
+.key-mark svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.type-key .key-mark {
+  width: min(1.06em, 87%);
+  vertical-align: middle;
+}
+.reader-copy .byline, .inscriptions .cue {
+  display: block;
+  color: #dcad63;
+  font-weight: bold;
+  font-size: .66em;
+  text-transform: uppercase;
+  letter-spacing: .12em;
+}
+.reader-copy .instruction { font-size: .87em; color: #cee2ec; }
+.reader-copy .line:not(:empty) + .instruction:not(:empty) { margin-top: .42em; }
+.prompt-desk.book .reader-copy { align-content: start; }
+.prompt-desk.book .reader-copy.more {
+  mask-image: linear-gradient(to bottom, #000 calc(100% - .55em), transparent);
+}
+.prompt-desk.book:has(.reader-copy.more) .chapter-status::after {
+  content: " · Scroll ↓";
+  color: #e8c681;
+  white-space: nowrap;
+}
+.reader-copy.more, .inscriptions.more {
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 10'%3E%3Cpath fill='none' stroke='%23e8c681' stroke-width='2' d='m1 2 5 5 5-5'/%3E%3C/svg%3E") right 1px bottom 5px / 11px 10px no-repeat;
+  scrollbar-color: #daba7e88 transparent;
+}
+.prompt-desk.book .line { font-size: .94em; line-height: 1.48; }
+.current:not(:empty) {
+  font-size: 1.03em;
+  text-align: center;
+  color: #ffdc89;
+  padding: 5px 0;
+  overflow-wrap: anywhere;
+}
+.ward-marks:not([hidden]) {
+  display: flex;
+  flex: none;
+  justify-content: center;
+  gap: 1.15em;
+  color: #cee2ec;
+  font: bold clamp(15px, 1em, 23px)/1.25 Georgia, serif;
+}
+.ward-marks span { white-space: nowrap; }
+.bell-light:not(:empty) {
+  position: relative;
+  text-align: center;
+  background: #182d40;
+  border-radius: 4px;
+  color: #a6daff;
+  padding: 2px;
+  font-size: .83em;
+}
+.bell-light:not(:empty)::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: var(--approach, 0%);
+  height: 2px;
+  border-radius: 1px;
+  background: currentColor;
+  opacity: .75;
+}
+@media (prefers-reduced-motion: reduce) {
+  .bell-light::after { display: none; }
+}
+.bell-light.ready { color: #10233b; background: #9ae7ff; font-weight: 700; }
+.bell-light.amber { color: #f7cf85; background: #38251b; }
+.bell-light.amber.ready { color: #432716; background: #ffc67a; }
+.inscriptions {
+  /* Choices and timed words take priority over scrollable narration. */
+  flex: none;
+  box-sizing: border-box;
+  min-height: 0;
+  justify-content: center;
+  flex-wrap: wrap;
+  max-height: 52%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  color: #fff0c0;
+}
+.inscriptions:not(:empty) { padding-block: 6px; }
+.inscriptions .inscription {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-weight: bold;
+  font-size: 1.06em;
+  letter-spacing: .02em;
+  border-bottom: 1px solid #b49152aa;
+  padding: 1px 1px 2px;
+}
+.story-choices > .inscription {
+  padding-inline: .32em;
+  border-radius: 4px;
+  background: #e6b04e16;
+}
+.book .inscriptions {
+  font-size: .9em;
+  gap: 3px 8px;
+  /* Let a long list of discoveries borrow room from the scrollable story.
+     Keep the heading and at least two lines of prose in view. */
+  max-height: calc(100% - 38px - 3.4em);
+}
+.book .inscription { text-align: center; }
+@container page (max-height: 18em) {
+  .book .inscriptions:not(:empty) { gap: 2px 6px; padding-block: 3px; }
+  .book .inscriptions .inscription {
+    line-height: 1.12;
+    letter-spacing: 0;
+    padding: 0 .24em 1px;
+  }
+  .book .inscriptions .cue { letter-spacing: .06em; }
+}
+@container page (max-height: 14em) {
+  .book .inscriptions:not(:empty) {
+    max-height: calc(100% - 32px - 3.2em);
+    row-gap: 1px;
+  }
+}
+@container page (max-width: 285px) {
+  .book:has(.reader-copy.more) .chapter-status::after { font-size: .9em; }
+  .book .prompt-top { column-gap: 4px; }
+  .book .chapter-name { letter-spacing: 0; }
+}
+/* A whole scroll is one target. Keep even short or masked lines on their
+   own row. The first untyped letter should stay in view as the beam moves. */
+.moving-scrolls .inscriptions { flex-shrink: 1; max-height: none; row-gap: 3px; }
+.moving-scrolls .inscriptions > .inscription {
+  flex-basis: 100%;
+  letter-spacing: 0;
+  line-height: 1.15;
+}
+.moving-scrolls .reader-copy { flex: none; margin-block: 2px; }
+.moving-scrolls .prompt-top { margin-bottom: auto; }
+.moving-scrolls .inscriptions { margin-bottom: auto; }
+@container page (max-height: 16em) {
+  .moving-scrolls .inscriptions { row-gap: 1px; padding-block: 2px; }
+  .moving-scrolls .inscriptions > .inscription { font-size: 1em; line-height: 1.1; padding-block: 0 1px; }
+  .moving-scrolls .reader-copy { line-height: 1.13; }
+  .moving-scrolls .optional-relics { column-gap: 6px; font-size: max(.83em, 13px); }
+}
+.optional-relics, .return-paths {
+  display: flex; flex-wrap: wrap; width: 100%;
+  align-items: center; justify-content: center; gap: 0 12px;
+  color: #bde3ed; font-size: .9em;
+}
+.return-paths { color: #c0cfdb; }
+.return-paths .inscription { font-weight: 400; border-color: #8999a866; }
+.inscriptions:has(.return-paths) { max-height: calc(100% - 4.5em); }
+/* A portal name leads. Keep navigation and optional return trips below
+   it when the page has room, using the same typed commands at any size. */
+.portal-choices > .inscription ~ .inscription {
+  order: 2;
+  font-weight: 400;
+  font-size: .94em;
+  color: #ece1cf;
+}
+.portal-choices .return-paths { order: 3; }
+@container page (min-height: 10em) and (min-width: 250px) {
+  .portal-choices:has(> .inscription ~ .inscription)::after {
+    content: "";
+    order: 1;
+    flex-basis: 100%;
+  }
+  .inscriptions.portal-choices { row-gap: 1px; }
+}
+@container page (max-height: 15em) {
+  .inscriptions.portal-choices { line-height: 1.17; gap: 1px 8px; padding-block: 3px; }
+  .prompt-top:has(~ .portal-choices) { min-height: 31px; }
+  .reader-copy:has(~ .portal-choices) { line-height: 1.19; }
+  .reader-copy:has(~ .portal-choices) .byline:not(:empty) { float: left; margin: .39em .7em 0 0; }
+  .reader-copy:has(~ .portal-choices) .instruction:not(:empty) { clear: both; margin-top: .14em; }
+  .portal-choices .return-paths { column-gap: 8px; font-size: max(.83em, 13px); }
+  .portal-choices .inscription { padding-block: 0 1px; }
+  .portal-choices > .inscription ~ .inscription { font-size: .91em; }
+  .inscriptions.portal-choices:has(.return-paths) { max-height: calc(100% - 3.75em); }
+}
+@container page (max-height: 11.5em) {
+  .inscriptions.portal-choices:has(.return-paths) {
+    row-gap: 0;
+    padding-block: 1px;
+    max-height: calc(100% - 30px - 2.26em);
+  }
+  .reader-copy:has(~ .portal-choices) { line-height: 1.12; }
+  .portal-choices .return-paths { column-gap: 6px; font-size: max(.79em, 13px); }
+  .inscriptions.portal-choices .inscription { letter-spacing: 0; line-height: 1.09; padding-block: 0; }
+  .prompt-top:has(~ .portal-choices) { min-height: 29px; }
+}
+.inscription small { color: #a9dfed; margin-right: 6px; }
+.inscription .struck { color: #81d3cd; }
+.inscription .space-mark { color: #ffb34c; }
+.ink-spark {
+  position: fixed;
+  pointer-events: none;
+  z-index: 7;
+  width: 6px;
+  height: 6px;
+  margin: -3px;
+  border-radius: 50%;
+  background: #fff0b5;
+  box-shadow: 0 0 5px 2px #f5bd69b8, 0 0 14px 4px #ffb45763;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ink-spark { display: none; }
+}
+.typing-help:empty, .inline-help { display: none; }
+.typing-help {
+  flex: none;
+  color: #ffda91;
+  text-align: center;
+  font-size: .91em;
+  line-height: 1.2;
+  padding-top: 3px;
+}
+@container page (max-height: 11.5em) {
+  .typing-help { font-size: .83em; padding-top: 0; }
+  /* In the smallest study windows keep the text and the keys still.
+     The running title can lend its space to Runa for this one word. */
+  .study .inline-help:not(:empty) {
+    display: block;
+    flex: 1;
+    color: #ffda91;
+    font-size: max(14px, 1.06em);
+    line-height: 1.05;
+  }
+  .study .prompt-top:has(.inline-help:not(:empty)) .chapter-name, .study .typing-help { display: none; }
+  .study .reader-copy { line-height: 1.1; }
+  .study .byline:not(:empty) { float: left; margin: .3em .6em 0 0; }
+}
+.typewriter {
+  grid-area: keys;
+  align-self: stretch;
+  justify-self: center;
+  width: min(100%, 830px);
+  padding: 7px clamp(3px, 1.2vw, 12px) 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  background: linear-gradient(to bottom, #241f20, #151319 35%, #12111a);
+  border-top: 1px solid #846433;
+  touch-action: none;
+}
+.key-line {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  gap: clamp(3px, .85vw, 8px);
+}
+.typewriter[inert] { opacity: 0.24; pointer-events: none; }
+.type-key {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  color: #fff4de;
+  font: inherit;
+  font-size: clamp(20px, 3.1dvh, 29px);
+  padding: 0 0 2px;
+  background: linear-gradient(#403c3e, #2c2a31);
+  border: 1px solid #82715c;
+  border-radius: 16% / 14%;
+  box-shadow: inset 0 1px #fff1cb24, 0 2px #06050a;
+  touch-action: none;
+  cursor: pointer;
+}
+.type-key[data-key=Shift], .type-key[data-key=Backspace] { flex: 1.5; }
+.type-key[data-key=Alt], .type-key[data-key="123"], .type-key[data-key=ABC], .key-line:last-child button {
+  font-size: clamp(13px, 1.95dvh, 20px);
+  border-radius: 7px;
+}
+.type-key[data-key=Space] { flex: 2; }
+.type-key[data-key=Escape], .type-key[data-key=Enter] { flex: 1.3; }
+.type-key:disabled { opacity: .42; cursor: default; }
+.page-turns .key-line:first-child .type-key {
+  font-size: clamp(15px, 2.2dvh, 22px);
+  border-radius: 7px;
+}
+.type-key.guided-key {
+  background: linear-gradient(#795831, #533715);
+  border-color: #ffda91;
+  box-shadow: inset 0 0 0 1px #f1c473, 0 0 7px #f4be5033;
+  color: #fff0c5;
+}
+.type-key.lit { border-color: #d5ad5e; color: #ffe5aa; background: #594425; }
+.typewriter.hyphen-boundary .type-key[data-key="-"] {
+  border-color: #ffe5aa;
+  box-shadow: inset 0 0 0 1px #ffe5aa;
+  color: #ffe5aa;
+}
+.typewriter.hyphen-ready .type-key[data-key="-"] {
+  background: #9ae7ff;
+  color: #10233b;
+  border-color: #9ae7ff;
+  box-shadow: none;
+}
+.type-key[aria-pressed=true], .type-key.pressed { background: #ffdfa1; color: #231911; box-shadow: none; }
+/* Near-square windows include split-screen tablets. Leave a full reading
+   area when the picture would otherwise consume almost half the screen. */
+@media (min-aspect-ratio: 7/10) {
+  .with-keys { --keypad: min(32%, 392px); grid-template-rows: 35% minmax(0, 1fr) var(--keypad); }
+}
+@media (orientation: landscape) and (min-aspect-ratio: 6/5) {
+  .with-keys {
+    grid-template-areas: "world keys" "copy keys";
+    grid-template-columns: minmax(0, 1fr) min(49%, 740px);
+    grid-template-rows: min(28.68vw, 54%, 100% - 198px) minmax(0, 1fr);
+  }
+  .typewriter { align-self: center; height: min(92dvh, 420px); gap: 6px; }
+  .key-line { gap: clamp(3px, .5vw, 7px); }
+  .type-key { font-size: clamp(20px, 2.2vw, 28px); }
+  .prompt-desk { font-size: clamp(15px, min(1.95vw, 3.9dvh), 23px); --gutter: 12px; }
+  .prompt-desk.large { font-size: clamp(17px, min(2.25vw, 4.4dvh), 27px); }
+  .reader-copy { align-content: start; }
+}
+@media (max-height: 815px) and (orientation: portrait) {
+  .with-keys {
+    --keypad: min(36%, 266px);
+    grid-template-rows: min(56.25vw, 29%) minmax(0, 1fr) var(--keypad);
+  }
+  .typewriter { gap: 4px; padding-top: 4px; padding-bottom: 5px; }
+  .prompt-desk { font-size: 16px; line-height: 1.25; }
+  .prompt-desk.large { font-size: 18px; }
+}
+@media (max-height: 500px), (max-width: 365px) {
+  .prompt-top { min-height: 31px; gap: 5px; }
+  .reader-copy .byline:not(:empty) { float: left; margin: .39em .7em 0 0; }
+  .reader-copy .instruction { clear: both; }
+  .reader-copy .line:not(:empty) + .instruction:not(:empty) { margin-top: .22em; }
+  .keyboard-switch { min-height: 28px; padding-inline: 6px; font-size: 12px; }
+  .chapter-name { letter-spacing: 0; }
+  .inscriptions { gap: 2px 7px; }
+  .inscriptions .inscription { line-height: 1.17; padding-block: 0 1px; }
+  .inscriptions:has(.return-paths) { max-height: calc(100% - 3.8em); }
+  .inscriptions:has(> .inscription:only-child) { max-height: calc(100% - 3.8em); }
+  .return-paths { column-gap: 8px; }
+  .inscriptions:not(:empty) { padding-block: 3px; }
+  .typewriter { padding-inline: 3px; }
+}
+@media (max-height: 590px) and (min-aspect-ratio: 7/10) and (aspect-ratio < 6/5) {
+  .with-keys { grid-template-rows: 28% minmax(0, 1fr) 35%; }
+  .prompt-desk { font-size: 16px; line-height: 1.22; }
+  .prompt-desk.large { font-size: 18px; }
+}
+/* Use the slack above the keys without squeezing long scrolls, the library
+   or the book. The study and Winter keep playable objects inside the centre
+   of the illustration. In other chapters targets can reach the very edges. */
+@media (orientation: portrait) and (min-height: 550px) {
+  .with-keys:not([data-reader]):has(.study, .encounter:not(.moving-scrolls)) {
+    --art-room: max(29%, 100% - var(--keypad) - var(--copy-space));
+    grid-template-rows: min(var(--art-height, 56.25vw), 44%, var(--art-room)) minmax(0, 1fr) var(--keypad);
+  }
+  .with-keys { --copy-space: clamp(204px, 25dvh, 274px); }
+  .with-keys:has([data-painting=OpeningScene]) {
+    --art-height: 68vw;
+    --copy-space: clamp(174px, 23dvh, 250px);
+  }
+  .with-keys:has([data-painting=WinterMountainScene]) { --art-height: 64vw; }
+  .with-keys:has(.prompt-desk.large) {
+    --copy-space: clamp(212px, 27dvh, 300px);
+  }
+  /* Resize the real canvas box, so Phaser taps and the word-to-object
+     ink trail use the same coordinates as the painting, even after rotation. */
+  .with-keys:not([data-reader]) #app:is([data-painting=OpeningScene], [data-painting=WinterMountainScene]) {
+    display: grid;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    place-items: center;
+    container-type: size;
+  }
+  .with-keys:not([data-reader]) #app:is([data-painting=OpeningScene], [data-painting=WinterMountainScene]) canvas {
+    margin: 0 !important;
+    width: calc(100cqh * 16 / 9) !important;
+    height: 100% !important;
+  }
+}
+/* A fork or a choir can use two rows of words plus the explanation.
+   Borrow space from the byline and gutters, never the key rows. */
+@container page (max-height: 14em) {
+  .with-keys:not([data-reader]) .encounter .prompt-top { min-height: 32px; }
+  .with-keys:not([data-reader]) .encounter .reader-copy { line-height: 1.17; }
+  .with-keys:not([data-reader]) .encounter .byline:not(:empty) { float: left; margin: .32em .6em 0 0; }
+  .with-keys:not([data-reader]) .encounter .instruction:not(:empty) { clear: both; margin-top: .18em; }
+  .encounter:not(.moving-scrolls) .inscriptions:not(:empty) { row-gap: 2px; padding-block: 3px; }
+  .encounter:not(.moving-scrolls) .inscription { line-height: 1.16; padding-block: 0 1px; }
+}
+@media (max-height: 420px) and (orientation: landscape) {
+  /* Percentages use the safe area after subtracting the display cutout.
+     Make room for the current instruction, pulse and choices together. */
+  .with-keys {
+    grid-template-areas: "world keys" "copy keys";
+    grid-template-columns: minmax(0, 1fr) 49%;
+    grid-template-rows: min(51%, max(35%, 100% - 176px)) minmax(0, 1fr);
+  }
+  .prompt-desk { padding-bottom: 2px; font-size: 15px; line-height: 1.2; --gutter: 8px; }
+  .prompt-desk.large { font-size: clamp(17px, 4.4dvh, 19px); }
+  .prompt-desk .instruction { font-size: max(13px, .87em); }
+  .type-key { font-size: clamp(20px, 2.2vw, 27px); }
+  .typewriter { height: 100%; }
+  .with-keys:not([data-reader]):has(.encounter.large:not(.moving-scrolls)) {
+    grid-template-rows: min(51%, max(30%, 100% - 194px)) minmax(0, 1fr);
+  }
+}
+@media (max-width: 520px) and (orientation: landscape) {
+  .prompt-desk { --gutter: 8px; margin-right: 2px; }
+  .chapter-name { min-width: 0; }
+  .chapter-status { font-size: 11px; }
+  .prompt-top { line-height: 1.1; }
+  .inscriptions .inscription { letter-spacing: 0; font-size: 1em; }
+  .keyboard-switch { padding-inline: 4px; }
+}
+
+/* Reserve space for long scrolls and earned titles without moving the keys. */
+@media (max-height: 459px) and (orientation: landscape) {
+  .with-keys:not([data-reader]):has(.moving-scrolls:not([hidden]), .book:not([hidden])) {
+    grid-template-rows: min(51%, max(28%, 100% - 224px)) minmax(0, 1fr);
+  }
+}
+@media (max-height: 715px) and (orientation: portrait) {
+  .with-keys:has(.moving-scrolls:not([hidden])) {
+    grid-template-rows: min(56.25vw, 29%, max(18%, 100% - var(--keypad) - 234px)) minmax(0, 1fr) var(--keypad);
+  }
+  .with-keys:not([data-reader]):has(.book:not([hidden])) {
+    grid-template-rows: min(56.25vw, 29%, max(17%, 100% - var(--keypad) - 250px)) minmax(0, 1fr) var(--keypad);
+  }
+}
+
+/* A tablet has room to keep the painting and page together above both hands.
+   The side keyboard still fits short landscape phones. */
+@media (min-width: 800px) and (min-height: 600px) and (orientation: landscape) {
+  .with-keys {
+    --desk-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    --desk-width: calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right));
+    --painting-width: min(calc(var(--desk-width) * .62), calc(var(--desk-width) - 350px), calc((var(--desk-height) - 260px) * 16 / 9));
+    grid-template-areas: "world copy" "keys keys";
+    grid-template-columns: var(--painting-width) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) clamp(260px, calc(var(--desk-height) - max(310px, var(--painting-width) * 9 / 16)), 440px);
+    background: radial-gradient(ellipse at 70% 10%, #29212a, #11111a 76%);
+  }
+  .prompt-desk {
+    --gutter: clamp(16px, 1.8vw, 32px);
+    font-size: clamp(17px, min(1.75vw, 2.55dvh), 24px);
+    line-height: 1.27;
+    padding-block: 6px 8px;
+    border-top: 0;
+    border-left: 1px solid #a87f4080;
+    box-shadow: inset 5px 0 16px #09071055;
+  }
+  .prompt-desk.large { font-size: clamp(19px, min(1.98vw, 2.93dvh), 27px); }
+  .prompt-top { flex-wrap: wrap; row-gap: 0; padding-bottom: 5px; border-bottom: 1px solid #d8b37150; }
+  .chapter-status:not(:empty) { order: 3; width: 100%; padding-top: 3px; }
+  .reader-copy { align-content: safe center; margin-block: 4px; }
+  .inscriptions:not(:empty) { padding-block: 4px 2px; }
+  .portal-choices .return-paths { column-gap: 10px; line-height: 1.16; }
+  .typewriter {
+    height: 100%;
+    width: 100%;
+    padding: 12px max(2.5vw, (100% - 1160px) / 2) 14px;
+    gap: 7px;
+    background: linear-gradient(#342629, #1e191f 30%, #100f17);
+    border-top: 2px solid #967644;
+    box-shadow: inset 0 3px #120f16, inset 0 4px #624b33;
+  }
+  .key-line { gap: 8px; }
+  .type-key { border-radius: 10px; font-size: clamp(22px, 3.1dvh, 29px); }
+  .key-line:last-child .type-key { font-size: clamp(16px, 2.55dvh, 22px); }
+}
+
+@media (min-width: 800px) and (min-height: 600px) and (max-height: 840px) and (orientation: landscape) {
+  .prompt-desk { --gutter: 14px; }
+  .reader-copy .byline:not(:empty) { float: left; margin: .38em .7em 0 0; }
+  .reader-copy .instruction { clear: both; }
+  .inscriptions { gap: 2px 8px; }
+  .inscriptions .inscription { line-height: 1.18; }
+  .typewriter { padding-block: 8px; gap: 5px; }
+}
+
+/* A reading stop is a page beneath the painting. The body still owns
+   the safe area and the same input controller, including after a turn. */
+.with-keys[data-reader] {
+  --foot: clamp(74px, 10dvh, 96px);
+  --frame: min(73vw, 56%, max(37%, 100% - 315px));
+  grid-template-areas: "world" "copy" "keys";
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: var(--frame) minmax(0, 1fr) var(--foot);
+  background: radial-gradient(ellipse at 48% 37%, #322834, #17151f 62%, #100f17);
+}
+.with-keys[data-reader=browse] { --frame: min(56.25vw, 42%, max(24%, 100% - 360px)); }
+[data-reader] #app {
+  position: relative;
+  background: radial-gradient(ellipse, #262330, #0d0c14);
+}
+[data-reader] #app::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(transparent 88%, #120e1b55 96%, #110e1b91);
+  box-shadow: inset 0 -1px #daa96994, inset 0 -4px #0e0b1150;
+}
+/* A little closer on a tall screen. Fit the original canvas, without
+   stretching it. Keep the study doorway and Winter's left path in frame.
+   Almanac pages and playable targets always keep their full width. */
+[data-reader=story] #app {
+  display: grid;
+  /* Without explicit tracks WebKit can use the unscaled canvas height
+     here and silently clip the bottom of the scene on a wide tablet. */
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
+  container-type: size;
+}
+[data-reader=story] #app canvas {
+  width: min(100%, 190cqh) !important;
+  height: min(100%, 73cqw) !important;
+  margin: 0 !important;
+  object-fit: cover;
+  object-position: center 58%;
+}
+[data-reader=story] #app[data-painting=WinterMountainScene] canvas { object-position: 31% 58%; }
+[data-reader=story] #app[data-painting=OpeningScene] canvas { object-position: 46% 58%; }
+[data-reader=story] #app[data-painting=HomecomingScene] canvas { object-position: center 36%; }
+[data-reader=story] #app[data-painting=PortalChamberScene] canvas { object-fit: contain; }
+[data-reader] .prompt-desk {
+  --gutter: clamp(19px, 6vw, 50px);
+  width: min(100%, 46em);
+  margin: 0;
+  padding: 0 var(--gutter) 5px;
+  border: none;
+  box-shadow: none;
+  font-size: clamp(18px, min(5.2vw, 2.95dvh), 26px);
+  line-height: 1.45;
+}
+[data-reader] .prompt-desk.large { font-size: clamp(20px, min(5.95vw, 3.3dvh), 31px); }
+[data-reader] .prompt-top {
+  justify-content: center;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 8px;
+  font-size: clamp(14px, 2dvh, 19px);
+  padding-block: 4px;
+  min-height: clamp(34px, 6dvh, 64px);
+  border: none;
+  color: #efd49f;
+}
+[data-reader] .chapter-status:not(:empty) { order: initial; width: auto; padding: 0; }
+[data-reader=story] .chapter-status:empty { display: none; }
+[data-reader=story] .chapter-name {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .95em;
+  font-variant: normal;
+  text-transform: uppercase;
+  font-size: .87em;
+  font-weight: 600;
+  letter-spacing: .19em;
+}
+[data-reader=story] .chapter-name::before, [data-reader=story] .chapter-name::after {
+  content: "";
+  flex: 1;
+  max-width: 9em;
+  height: 10px;
+  background: linear-gradient(90deg, transparent, #e5ba74b3) left center / calc(100% - 12px) 1px no-repeat,
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M5 1 9 5 5 9 1 5Z' stroke='%23cfaa71' fill='none'/%3E%3C/svg%3E") right center / 10px no-repeat;
+}
+[data-reader=story] .chapter-name::after { transform: scaleX(-1); }
+[data-reader] .reader-copy {
+  align-content: safe center;
+  margin-block: 0;
+  padding-block: .1em;
+  text-wrap: pretty;
+}
+[data-reader] .reader-copy .byline:not(:empty) {
+  float: none;
+  margin: 0 0 .42em;
+  font-size: .73em;
+  line-height: 1.2;
+  color: #f0bd76;
+}
+[data-reader=story] .whisper .reader-copy { text-align: center; }
+[data-reader=story] .whisper .reader-copy .byline:not(:empty) { color: #e0b8db; }
+[data-reader=story] .whisper .reader-copy .line {
+  position: relative;
+  width: fit-content;
+  margin-inline: auto;
+  padding-bottom: .4em;
+  font-style: italic;
+  text-wrap: balance;
+}
+[data-reader=story] .whisper .reader-copy .line::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 .1em;
+  background: linear-gradient(transparent calc(100% - 4px), #09060c 0 calc(100% - 1px), #d6a3d2 0);
+  transform: rotate(-.7deg);
+  transform-origin: left;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-reader=story]:not(.still-page) .whisper .line::after { animation: whisper-quill .67s ease-in-out; }
+}
+@keyframes whisper-quill {
+  from { transform: translateY(-50%) rotate(-.7deg) scaleX(0); }
+  54% { transform: translateY(-50%) rotate(-.7deg) scaleX(1); }
+}
+[data-reader] .reader-copy.more {
+  align-content: start;
+  mask-image: linear-gradient(#000 calc(100% - .58em), transparent);
+}
+/* Leave a cue above long passages even on devices with hidden scrollbars.
+   The button row stays outside the scrolling copy. */
+[data-reader] .prompt-desk:not(.book):has(.reader-copy.more) .prompt-top::after {
+  content: "Scroll ↓";
+  flex: none;
+  color: #edcb8e;
+  font-size: max(13px, .95em);
+  white-space: nowrap;
+}
+@container page (max-width: 340px) {
+  [data-reader=story] .prompt-desk:has(.reader-copy.more) .chapter-name {
+    gap: .4em;
+    letter-spacing: .08em;
+  }
+}
+[data-reader=browse] .prompt-desk { --gutter: clamp(12px, 4vw, 42px); }
+[data-reader=browse] .prompt-top { column-gap: 6px; font-size: clamp(13px, 1.96dvh, 18px); }
+[data-reader=browse] .keyboard-switch { color: #ffdfa6; min-height: 38px; font-size: max(14px, .91em); }
+@media (min-width: 700px) and (min-height: 700px) {
+  .with-keys .keyboard-switch, .open-keys { min-height: 44px; padding-inline: 14px; font-size: 16px; }
+  [data-reader=browse] .prompt-desk:not(.book) { width: min(100%, 32em); }
+}
+[data-reader=browse] .inscriptions { font-size: .88em; padding-top: 9px; }
+[data-reader=browse] .reader-copy .instruction { color: #d9c9b0; }
+[data-reader=browse] .book .inscriptions { display: none; }
+[data-reader=browse] .book .reader-copy { align-content: start; padding-block: .48em; }
+[data-reader=browse] .book .line { line-height: 1.44; }
+[data-reader=browse] .book .prompt-top {
+  border-bottom: 1px solid #d8b37150;
+  margin-bottom: .2em;
+  padding-block: 4px;
+}
+[data-reader=browse] .book .reader-copy .byline:not(:empty) {
+  text-transform: none;
+  letter-spacing: -.01em;
+  font-weight: 600;
+  line-height: 1.17;
+  font-size: 1.12em;
+  color: #f5d295;
+  margin-bottom: .35em;
+}
+[data-reader=browse] .book .keyboard-switch { padding-inline: 8px; }
+[data-reader=browse] .book .chapter-status { flex: none; }
+[data-reader=browse] .book .chapter-name { font-weight: 600; }
+[data-reader=browse] .book .chapter-name, [data-reader=browse] .book .chapter-status { line-height: 1.15; }
+[data-reader] .typewriter .type-key:focus-visible { outline: 2px solid #ffdea3; outline-offset: 3px; }
+[data-reader] .typewriter {
+  box-sizing: border-box;
+  width: min(100%, 710px);
+  height: 100%;
+  padding: 10px clamp(12px, 4vw, 38px) 16px;
+  background: none;
+  box-shadow: none;
+  border: none;
+}
+[data-reader] .key-line {
+  align-items: center;
+  justify-content: center;
+  gap: clamp(6px, 1.75vw, 20px);
+}
+[data-reader] .typewriter .type-key {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: clamp(15px, min(4.1vw, 2.6dvh), 21px);
+  flex: 1.17;
+  white-space: nowrap;
+  height: clamp(45px, 100%, 60px);
+  gap: .42em;
+  padding: 0;
+  border: 1px solid #a2845b8c;
+  border-radius: 5px;
+  background: linear-gradient(#302933, #211e29);
+  box-shadow: inset 0 1px #fff8dc14, 0 2px #08060c77;
+  color: #fce5bc;
+}
+[data-reader] .typewriter [data-key=Escape] {
+  flex: .85;
+  color: #e1cfae;
+  border-color: transparent;
+  background: none;
+  box-shadow: none;
+}
+[data-reader] .typewriter [data-key=Escape]:only-child { max-width: 220px; }
+[data-reader=browse] .typewriter [data-key=Escape]:only-child {
+  color: #ffde99;
+  border-color: #c9a6699c;
+  background: #251e25;
+}
+[data-reader] .typewriter [data-key=Enter],
+[data-reader=browse] .typewriter [data-key=ArrowRight] { flex: 1.38; }
+[data-reader] .typewriter [data-key=Enter],
+[data-reader=pause] .typewriter [data-key=Escape],
+[data-reader=browse] .typewriter [data-key=ArrowRight]:enabled {
+  font-weight: 700;
+  color: #312012;
+  background: linear-gradient(174deg, #ffecb9 0%, #f5d28d 58%, #e0ad5b);
+  border-color: #fff0c4;
+  text-shadow: 0 1px #fff8de;
+  box-shadow: inset 0 0 0 3px #f8da9a, inset 0 0 0 4px #977048, 0 3px #7a4c27, 0 6px 20px #08060d99;
+}
+[data-reader=story] [data-key=Escape]::before {
+  content: "";
+  width: .21em;
+  height: .72em;
+  border-inline: .16em solid currentColor;
+}
+[data-reader] [data-key=ArrowLeft]::before, [data-reader] [data-key=Enter]::after,
+[data-reader] [data-key=ArrowRight]::after {
+  content: "";
+  height: .4em;
+  width: .4em;
+  border: solid currentColor;
+  border-width: .11em .11em 0 0;
+  transform: rotate(45deg);
+}
+[data-reader] [data-key=ArrowLeft]::before { transform: rotate(-135deg); }
+[data-reader] .type-key[data-key=r]::before {
+  content: "";
+  width: 1em;
+  height: 1em;
+  background: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M4 11a8.5 8.5 0 1 1 3 8 M4 5v6h6' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+[data-reader] .typewriter .type-key.pressed { filter: brightness(1.24); box-shadow: inset 0 0 0 2px #ffdfa1; }
+@media (prefers-reduced-motion: no-preference) {
+  [data-reader]:not(.still-page) .reader-copy, [data-reader]:not(.still-page) .key-line:not([hidden]) {
+    animation: open-page 190ms ease-out;
+  }
+}
+@keyframes open-page { from { opacity: .55; transform: translateY(5px); } }
+@media (orientation: landscape), (min-aspect-ratio: 9/10) {
+  .with-keys[data-reader] { --frame: min(56.25vw, 70%, max(44%, 100% - 285px)); }
+  .with-keys[data-reader=browse] { --frame: min(56.25vw, 58%, max(35%, 100% - 365px)); }
+  [data-reader] .prompt-desk { font-size: clamp(17px, 2.7dvh, 25px); line-height: 1.33; }
+  [data-reader] .prompt-desk.large { font-size: clamp(19px, 3.1dvh, 28px); }
+  [data-reader] .prompt-top { min-height: clamp(32px, 4.7dvh, 49px); padding-block: 1px; }
+}
+@media (max-width: 365px), (max-height: 620px) {
+  .with-keys[data-reader] { --foot: 62px; }
+  [data-reader] .prompt-desk { --gutter: 14px; line-height: 1.29; }
+  [data-reader] .prompt-top { padding-block: 1px; }
+  [data-reader] .typewriter { padding: 6px 8px 10px; }
+  [data-reader] .typewriter .type-key { font-size: 15px; gap: .32em; }
+  [data-reader] .reader-copy .byline:not(:empty) { margin-bottom: .25em; }
+}
+@media (max-width: 350px) {
+  [data-reader] .typewriter .type-key { font-size: 14px; }
+  [data-reader] .type-key[data-key=r]::before { display: none; }
+}
+@media (orientation: landscape) and (max-height: 555px),
+       (min-aspect-ratio: 19/10) {
+  .with-keys[data-reader] {
+    grid-template-areas: "world copy" "world keys";
+    grid-template-columns: minmax(0, 1fr) clamp(min(308px, 59%), 43%, 620px);
+    grid-template-rows: minmax(0, 1fr) var(--foot);
+  }
+  [data-reader] #app::after { box-shadow: inset -1px 0 #caa46585; }
+  [data-reader] .typewriter { padding-inline: 7px; }
+  [data-reader] .typewriter .type-key { font-size: clamp(14px, 1.92vw, 20px); }
+  [data-reader] .prompt-top { font-size: clamp(13px, 1.95vw, 17px); }
+}
+
+/* Pause sits over the current painting. Only the options scroll, leaving
+   Resume and the input switch reachable even in a short landscape window. */
+.pause-options { display: none; }
+.with-keys[data-reader=pause] {
+  --sheet: min(100%, 570px);
+  --edge: max(0px, (100% - 755px) / 2);
+  grid-template-areas: "." "copy" "keys" ".";
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: var(--edge) minmax(0, 1fr) var(--foot) var(--edge);
+}
+[data-reader=pause] #app { grid-area: 1 / 1 / -1 / -1; pointer-events: none; }
+[data-reader=pause] #app::after { background: #0c09137a; box-shadow: none; }
+[data-reader=pause] :is(.prompt-desk, .typewriter) {
+  position: relative;
+  width: var(--sheet);
+  border: 1px solid #bd945f96;
+  background: #191620f7;
+}
+[data-reader=pause] .prompt-desk {
+  --gutter: clamp(14px, 5vw, 35px);
+  border-radius: 13px 13px 0 0;
+  border-bottom: none;
+  font-size: clamp(17px, 2.4dvh, 21px);
+  padding-top: 6px;
+  background: radial-gradient(at 50% 14%, #392931f5, #191620f7 76%);
+}
+[data-reader=pause] .prompt-desk.large { font-size: clamp(19px, 2.7dvh, 24px); }
+[data-reader=pause] .prompt-top { padding-bottom: 6px; }
+[data-reader=pause] .keyboard-switch { min-height: 44px; font-size: clamp(13px, 3.75vw, 16px); }
+[data-reader=pause] .current { display: none; }
+[data-reader=pause] .reader-copy { align-content: start; }
+[data-reader=pause] .line:not(:empty) { color: #ffdc95; margin: .4em 0; }
+[data-reader=pause] .pause-options { display: grid; gap: clamp(6px, 1dvh, 10px); }
+.pause-options h2 {
+  margin: .15em 0 .35em;
+  color: #ffe2ab;
+  font-size: 1.35em;
+  font-weight: 500;
+  text-align: center;
+}
+.pause-options button {
+  font: inherit;
+  min-height: clamp(46px, 6.7dvh, 60px);
+  padding: 8px .7em;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5em;
+  cursor: pointer;
+  touch-action: manipulation;
+  border: 1px solid #a7845355;
+  border-radius: 6px;
+  background: #ffefd508;
+  color: #f7ebd2;
+  text-align: left;
+}
+.pause-options button[hidden] { display: none; }
+.pause-options .chosen, .pause-options button:active { border-color: #e2b265; background: #f5cc8317; }
+.pause-options strong { flex: none; color: #ffda8e; font-weight: 600; text-transform: capitalize; }
+.pause-options strong:empty { display: none; }
+.pause-options .leave, .pause-options .pause-review { justify-content: center; color: #f7dca9; border-color: #be9b65; }
+[data-reader=pause] .reader-copy .instruction { margin-block: 0 .4em; color: #e1d2bf; text-align: center; }
+[data-reader=pause] .typewriter { border-radius: 0 0 13px 13px; border-top: none; }
+[data-reader=pause] .typewriter [data-key=Escape]:only-child { max-width: 310px; }
+@media (max-height: 600px) {
+  [data-reader=pause] .pause-options h2 { display: none; }
+  [data-reader=pause] .prompt-top { padding-block: 0 4px; }
+}

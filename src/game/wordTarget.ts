@@ -16,12 +16,18 @@ export interface TextWordTargetOptions {
   word: string;
   x: number;
   y: number;
+  /** Starting word lane on the painting. Only horizontal encounters use it. */
+  laneX?: number;
   /** Optional render depth for scenes where the word must sit above an actor/body. */
   depth?: number;
   fontSize?: number;
   /** Higher wins on first-letter ties. Default 0. */
   priority?: number;
   onComplete: () => void;
+  /** Durable bookkeeping when the typing controller settles the final character,
+   * after its keystroke statistics are recorded. The visual onComplete response
+   * still follows the original320ms exit animation. */
+  onSettled?: () => void;
   /** Fired instead of onComplete when the target was claimed in spell mode
    *  (first letter typed with Shift held). If omitted, onComplete runs
    *  normally and spell mode is purely cosmetic. */
@@ -47,6 +53,10 @@ export interface TextWordTargetOptions {
    *  real (correct-ward feedback). Matching is unaffected (display-only). Used
    *  by the Haunted Wood's directional warding. Off by default. */
   maskMarks?: boolean;
+  direction?: string;
+  relic?: boolean;
+  /** Finishing one of these rules out its siblings, unlike a pack of foes. */
+  choice?: boolean;
   /** When true, a mid-claim miss snaps the cursor back to the word's start in
    *  ALL difficulty modes (not just Standard/Purist) — the Sky-Island "sealed
    *  scroll" no-miss temple: one slip and the scroll reseals. Off by default. */
@@ -70,24 +80,31 @@ export interface TextWordTargetOptions {
   /** Called after each correct character advances this target. Combat owners
    *  use this to make the body/banner react while typing is in progress. */
   onAdvance?: (cursor: number, wordLength: number) => void;
+  /** Reflect the exact prefix in the scene, including edits, actual resets and
+   * cancellation. Unlike onAdvance this never implies a successful keystroke. */
+  onProgress?: (cursor: number, wordLength: number) => void;
   /** Optional anchor sprite to flash/shake when the player misses. */
   anchor?: Phaser.GameObjects.GameObject & {
     setTint?: (tint: number) => void;
     clearTint?: () => void;
   };
-  /** UI-cohesion pass: a dark legibility stroke around the glyphs so a word reads
-   *  cleanly against busy painted art (TTT's outlined in-world words). Off by default. */
-  outline?: boolean;
-  /** UI-cohesion pass: draw a framed dark plate behind the word — used for choice
-   *  "banners" so a fork reads as a pickable option, not bare floating text. */
-  frame?: "banner";
+  /** A dark stroke separates letters from the painting. Sunlit surfaces
+   * need a soft shadow and warmer gold to keep a typed prefix visible. */
+  outline?: boolean | "sunlit";
+  /** Choice banners retain a filled plate. Inscription labels use a quiet
+   *  ruled baseline for commands attached to painted objects or architecture. */
+  frame?: "banner" | "inscription";
+  /** Inscribed on a prop. Only the prop may move it, even during the exit. */
+  fixedToProp?: boolean;
+  /** Ink on the study's light paper cards needs contrast even when dimmed. */
+  paper?: boolean;
   /** Optional low-emphasis resting alpha. The word brightens while claimed or
    *  candidate-matched, then settles back to this value. */
   idleAlpha?: number;
 }
 
-/** Replace punctuation marks with a neutral placeholder for masked display. */
-const WARD_MARK_PLACEHOLDER = "·";
+/** Keep the masked ward slot visible even between narrow letters such as ll. */
+const WARD_MARK_PLACEHOLDER = "\u2009·\u2009";
 function maskWardMarks(text: string): string {
   return text.replace(/[.,?!;:]/g, WARD_MARK_PLACEHOLDER);
 }
@@ -147,8 +164,10 @@ export class TextWordTarget implements WordTarget {
   private altClaimed = false;
   private danger = 0;
   private suffixMasked = false;
+  private hidden = false;
   private bannerW = 0;
   private bannerH = 0;
+  private inscriptionRule: Phaser.GameObjects.Graphics | null = null;
   private idleFloatTween: Phaser.Tweens.Tween | null = null;
   // Tier 4 `unseal`: number of cursor-resets to PARDON (keep progress) before
   // the target resets for real. `resetForgivenPending` collapses the two
@@ -164,6 +183,7 @@ export class TextWordTarget implements WordTarget {
     const style: Phaser.Types.GameObjects.Text.TextStyle = {
       fontFamily: SERIF,
       fontSize: `${fontSize}px`,
+      fontStyle: opts.paper ? "bold" : "normal",
     };
 
     // Two views: `displayWord` keeps the original case for the UI; `word`
@@ -177,10 +197,10 @@ export class TextWordTarget implements WordTarget {
     this.caseWord = opts.word;
     this.priority = opts.priority ?? 0;
     this.typedText = opts.scene.add
-      .text(0, 0, "", { ...style, color: PALETTE.brass })
+      .text(0, 0, "", { ...style, color: this.typedColor })
       .setOrigin(0, 0.5);
     this.remainingText = opts.scene.add
-      .text(0, 0, this.displayWord, { ...style, color: PALETTE.cream })
+      .text(0, 0, this.displayWord, { ...style, color: this.inkColor })
       .setOrigin(0, 0.5);
 
     this.container = opts.scene.add
@@ -190,8 +210,12 @@ export class TextWordTarget implements WordTarget {
 
     // UI-cohesion: a dark stroke makes the word legible on busy painted art.
     if (opts.outline) {
-      this.typedText.setStroke("#0b0a0f", 5);
-      this.remainingText.setStroke("#0b0a0f", 5);
+      const width = opts.frame === "inscription" ? 3 : 5;
+      const sunlit = opts.outline === "sunlit";
+      for (const text of [this.typedText, this.remainingText]) {
+        text.setStroke(sunlit ? "#1a1214" : "#0b0a0f", width);
+        if (sunlit) text.setShadow(0, 1, "#150c0b", 6, true, true);
+      }
     }
     // UI-cohesion: a framed plate behind the word turns a fork into a clear,
     // pickable banner. Sized to the full word (measured at construction) and
@@ -210,6 +234,26 @@ export class TextWordTarget implements WordTarget {
       plate.strokeRoundedRect(-w / 2, -h / 2, w, h, 9);
       this.container.addAt(plate, 0);
     }
+    if (opts.frame === "inscription") {
+      // A soft glyph shadow provides contrast on busy paintings without a
+      // rectangular fill masking the object that owns the command.
+      this.typedText.setShadow(0, 2, "#08090c", 5, true, true);
+      this.remainingText.setShadow(0, 2, "#08090c", 5, true, true);
+      this.inscriptionRule = opts.scene.add.graphics();
+      const halfWidth = this.remainingText.width / 2 + 9;
+      const y = this.remainingText.height / 2 + 3;
+      this.inscriptionRule.lineStyle(1, UI_HEX.brass, 0.58);
+      this.inscriptionRule.lineBetween(-halfWidth + 9, y, halfWidth - 9, y);
+      this.inscriptionRule.lineStyle(1, UI_HEX.brass, 0.24);
+      this.inscriptionRule.lineBetween(-halfWidth, y, -halfWidth + 9, y);
+      this.inscriptionRule.lineBetween(halfWidth - 9, y, halfWidth, y);
+      // Small cut marks belong to the same baseline; no second floating badge.
+      this.inscriptionRule.lineStyle(1, UI_HEX.brass, 0.48);
+      this.inscriptionRule.lineBetween(-halfWidth, y - 2, -halfWidth + 2, y + 2);
+      this.inscriptionRule.lineBetween(halfWidth - 2, y + 2, halfWidth, y - 2);
+      this.inscriptionRule.setAlpha(0.68);
+      this.container.addAt(this.inscriptionRule, 0);
+    }
 
     this.relayout();
     this.container.setAlpha(this.restingAlpha());
@@ -225,6 +269,12 @@ export class TextWordTarget implements WordTarget {
       this.typedText.setFontSize(nextSize);
       this.remainingText.setFontSize(nextSize);
     }
+  }
+
+  visibleWord() {
+    if (this.hidden || this.complete || !this.container.visible || this.container.alpha <= 0) return null;
+    return { typed: this.typedText.text, remaining: this.remainingText.text, laneX: this.opts.laneX,
+      direction: this.opts.direction, matchCase: this.opts.caseSensitive, relic: this.opts.relic, choice: this.opts.choice };
   }
 
   remaining(): string {
@@ -245,12 +295,15 @@ export class TextWordTarget implements WordTarget {
     return this.complete;
   }
 
-  advance(): void {
-    this.cursor += 1;
-    if (this.cursor >= this.word.length) {
-      this.complete = true;
-    }
+  private moveCursor(next: number): void {
+    this.cursor = next;
+    this.complete = next >= this.word.length;
     this.relayout();
+    this.opts.onProgress?.(next, this.word.length);
+  }
+
+  advance(): void {
+    this.moveCursor(this.cursor + 1);
     this.opts.onAdvance?.(this.cursor, this.word.length);
   }
 
@@ -262,9 +315,7 @@ export class TextWordTarget implements WordTarget {
    */
   reverse(): boolean {
     if (this.cursor === 0) return false;
-    this.cursor -= 1;
-    this.complete = false;
-    this.relayout();
+    this.moveCursor(this.cursor - 1);
     return true;
   }
 
@@ -294,9 +345,7 @@ export class TextWordTarget implements WordTarget {
     this.forgiveResets = next.tokens;
     this.resetForgivenPending = next.pending;
     if (!didReset) return;
-    this.cursor = 0;
-    this.complete = false;
-    this.relayout();
+    this.moveCursor(0);
   }
 
   /**
@@ -311,7 +360,7 @@ export class TextWordTarget implements WordTarget {
     this.applyDim();
   }
 
-  miss(): void {
+  miss(): void | "pardoned" {
     const anchor = this.opts.anchor;
     if (anchor?.setTint) {
       anchor.setTint(0xff7766);
@@ -319,7 +368,10 @@ export class TextWordTarget implements WordTarget {
     }
     this.opts.scene.tweens.add({
       targets: this.container,
-      x: { from: this.container.x - 6, to: this.container.x },
+      // A slide back to an old x would detach a moving log on fast edits.
+      ...(this.opts.fixedToProp
+        ? { scaleX: { from: .94, to: 1 } }
+        : { x: { from: this.container.x - 6, to: this.container.x } }),
       duration: 80,
       ease: "Sine.easeOut",
     });
@@ -333,6 +385,7 @@ export class TextWordTarget implements WordTarget {
     if (this.opts.resetOnMiss) this.resetCursor();
     if (pardoned) {
       this.opts.onResetForgiven?.();
+      return "pardoned";
     } else {
       this.opts.onMiss?.();
     }
@@ -354,11 +407,12 @@ export class TextWordTarget implements WordTarget {
     this.altClaimed = mods.alt;
     this.playClaimPulse();
     this.playBannerWake(false);
-    if (mods.alt) {
+    // A capital on a paper card still uses the same two inks.
+    if (!this.opts.paper && mods.alt) {
       // Alt = wild — brass tint reads as electric, distinct from ember spell.
       this.typedText.setColor(PALETTE.brass);
       this.remainingText.setColor(PALETTE.brass);
-    } else if (mods.spell) {
+    } else if (!this.opts.paper && mods.spell) {
       this.typedText.setColor(PALETTE.ember);
       this.remainingText.setColor(PALETTE.ember);
     }
@@ -367,20 +421,29 @@ export class TextWordTarget implements WordTarget {
   }
 
   onRelease(): void {
-    if (this.complete) return;
+    // On scene shutdown Phaser can destroy the text textures before the
+    // input controller drops its last claim. There is then nothing to redraw.
+    if (this.complete || !this.container.scene) return;
     this.container.setScale(1);
-    this.cursor = 0;
     this.claimed = false;
     this.spellClaimed = false;
     this.altClaimed = false;
     this.candidate = false;
-    this.typedText.setColor(PALETTE.brass);
-    this.remainingText.setColor(PALETTE.cream);
-    this.relayout();
+    this.typedText.setColor(this.typedColor);
+    this.remainingText.setColor(this.inkColor);
+    if (this.cursor) this.moveCursor(0);
+    else this.relayout();
+    if (this.inscriptionRule) this.applyDim();
     this.opts.onRelease?.();
   }
 
   onComplete(): void {
+    this.opts.onSettled?.();
+    // The touch readout can follow a physical response back into the
+    // artwork. Send only the position, never a hidden answer or a key.
+    if (this.opts.onProgress && !this.opts.relic && !this.opts.direction && !this.hidden) {
+      this.opts.scene.events?.emit?.("almanac-word-landed", this.container.x, this.container.y);
+    }
     const spell = this.spellClaimed;
     const alt = this.altClaimed;
 
@@ -400,7 +463,7 @@ export class TextWordTarget implements WordTarget {
     this.opts.scene.tweens.add({
       targets: this.container,
       alpha: { from: 1, to: 0 },
-      y: { from: this.container.y, to: this.container.y - 30 },
+      ...(!this.opts.fixedToProp && { y: { from: this.container.y, to: this.container.y - 30 } }),
       duration: 320,
       ease: "Sine.easeOut",
       onComplete: () => {
@@ -426,7 +489,12 @@ export class TextWordTarget implements WordTarget {
    *  roll). Restoring goes back to the dimmed-state alpha so this composes
    *  with setDimmed. Typing input is unaffected — the word is just hidden. */
   setHidden(hidden: boolean, durationMs = 220): void {
+    this.hidden = hidden;
     const targetAlpha = hidden ? 0 : this.dimmed ? 0.12 : this.restingAlpha();
+    if (durationMs === 0) {
+      this.container.setAlpha(targetAlpha);
+      return;
+    }
     this.opts.scene.tweens.add({
       targets: this.container,
       alpha: targetAlpha,
@@ -453,18 +521,21 @@ export class TextWordTarget implements WordTarget {
   } = {}): void {
     const delayMs = opts.delayMs ?? 0;
     const durationMs = opts.durationMs ?? 220;
-    const offsetY = opts.offsetY ?? 12;
+    const offsetY = this.opts.fixedToProp ? 0 : opts.offsetY ?? 12;
     const baseY = this.container.y;
-    this.container.setAlpha(0);
+    // Playable prompts (no staged delay) are visible to both the canvas
+    // and the touch readout on their very first frame. Preserve hidden
+    // clues and the deliberate staggering of room/menu labels.
+    this.container.setAlpha(delayMs || this.hidden ? 0 : this.restingAlpha() * 0.82);
     this.container.setY(baseY + offsetY);
     this.container.setScale(0.98);
 
     this.opts.scene.time.delayedCall(delayMs, () => {
-      if (!this.container.scene) return;
+      if (!this.container.scene || this.complete) return;
       this.opts.scene.tweens.add({
         targets: this.container,
-        alpha: this.restingAlpha(),
-        y: baseY,
+        alpha: this.hidden ? 0 : this.restingAlpha(),
+        ...(!this.opts.fixedToProp && { y: baseY }),
         scaleX: 1,
         scaleY: 1,
         duration: durationMs,
@@ -481,6 +552,7 @@ export class TextWordTarget implements WordTarget {
     dy?: number;
     durationMs?: number;
   } = {}): void {
+    if (this.opts.fixedToProp) return;
     const delayMs = opts.delayMs ?? 0;
     const dy = opts.dy ?? -3;
     const durationMs = opts.durationMs ?? 1800;
@@ -504,6 +576,11 @@ export class TextWordTarget implements WordTarget {
     this.applyDim();
   }
 
+  /** Keep combat words readable above nearby actors. */
+  setDepth(depth: number): void {
+    this.container.setDepth(depth);
+  }
+
   /** Reposition the floating word — used to keep it pinned above a moving
    *  enemy. */
   setAnchorX(x: number): void {
@@ -520,6 +597,13 @@ export class TextWordTarget implements WordTarget {
 
   getAnchorY(): number {
     return this.container.y;
+  }
+
+  /** Leave finished ink on its paper. The old target can exit on schedule
+   * while the page keeps the lettering in place, with no live input. */
+  leaveInkOn(paper: Phaser.GameObjects.Container): void {
+    if (!this.complete || !this.opts.paper || !this.opts.choice || !paper.scene) return;
+    paper.add(this.typedText);
   }
 
   destroy(): void {
@@ -596,10 +680,24 @@ export class TextWordTarget implements WordTarget {
     this.remainingText.x = this.typedText.x + this.typedText.width;
   }
 
+  private get typedColor(): string {
+    if (this.opts.paper) return "#16665d";
+    return this.opts.outline === "sunlit" ? "#ffcc64" : PALETTE.brass;
+  }
+  private get inkColor(): string { return this.opts.paper ? "#312015" : PALETTE.cream; }
+
   private applyDim(): void {
-    const alpha = this.dimmed ? 0.12 : this.restingAlpha();
-    this.container.setAlpha(alpha);
+    // Releasing one word also asks all its neighbors to restore their ink.
+    if (!this.container.scene) return;
+    const alpha = this.dimmed ? (this.opts.paper ? 0.4 : 0.12) : this.restingAlpha();
+    if (!this.hidden) this.container.setAlpha(alpha);
+    this.inscriptionRule?.setAlpha(this.claimed || this.candidate ? 1 : 0.68);
     if (this.dimmed) return;
+    if (this.opts.paper) {
+      // Sky's moving manuscripts still warn as they reach the edge.
+      this.remainingText.setColor(this.danger ? this.dangerColor() : this.inkColor);
+      return;
+    }
     // Color priority: alt > spell > candidate > danger > default.
     if (this.altClaimed) return; // brass, set in onClaim
     if (this.spellClaimed) return; // ember, set in onClaim
@@ -619,15 +717,14 @@ export class TextWordTarget implements WordTarget {
     return Math.max(0, Math.min(1, this.opts.idleAlpha ?? 1));
   }
 
-  /** Linear interpolation between cream and ember by the current danger level.
-   *  Returns a CSS hex string suitable for Phaser Text.setColor. */
+  /** Fade toward ember on the scenery or dark russet on pale paper. */
   private dangerColor(): string {
     const t = this.danger;
     const lerp = (a: number, b: number): number =>
       Math.round(a + (b - a) * t);
-    const r = lerp(0xf3, 0xd6);
-    const g = lerp(0xea, 0x75);
-    const b = lerp(0xd2, 0x4a);
+    const r = this.opts.paper ? lerp(0x31, 0xa0) : lerp(0xf3, 0xd6);
+    const g = this.opts.paper ? lerp(0x20, 0x20) : lerp(0xea, 0x75);
+    const b = this.opts.paper ? lerp(0x15, 0x10) : lerp(0xd2, 0x4a);
     const hex = (n: number): string => n.toString(16).padStart(2, "0");
     return `#${hex(r)}${hex(g)}${hex(b)}`;
   }

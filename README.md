@@ -1,78 +1,54 @@
 # The Portalwright's Almanac
 
-A typing-adventure game for kids. Spiritual sequel to Touch Type Tale: medieval-fairy-tale storybook tone, hand-drawn art, narrator-led story, and a real touch-typing curriculum hidden inside a hub-and-portals adventure.
+A storybook typing adventure for families. Wake a brass typewriter, step through five portals and bring a lost word home.
 
 The full design plan lives in [`RESEARCH_AND_PLAN.md`](./RESEARCH_AND_PLAN.md).
 
-## Stack
+## Play in a browser
 
-- **Phaser 3** + **TypeScript** + **Vite**
-- **GitHub Pages** for static hosting
-- **Supabase** (Postgres + Auth) for cross-device cloud saves
-- **ElevenLabs** for AI-generated narration (added in a later phase)
+[Play The Portalwright’s Almanac](https://almanac.justindoyle.io/) or use the [original play link](https://justinleedoyle.github.io/Typing-game/). Start as a guest with **Begin**. **How to play** includes a lamp you can practice on without changing your journey.
+
+A keyboard types one letter at a time. On phones and tablets, the game includes its own keyboard, the current line, available words and timing cues. The keys make room for the art during story passages. Use Continue to advance or Read again to return to the start of a line. The keyboard returns for typing. In the Almanac, at Runa’s desk and on the keepsake shelf, Show keys opens the typing shortcuts. Use **Esc** to release a word, pause or go back. **Save & return** checks the save before you leave.
+
+### Keep a journey
+
+Guest progress is local to the site, browser and device used to play. The two play links have separate guest storage.
+
+- To move a guest journey, open **Move a journey** on the title page, select **Save a journey file** and check the download. At the destination, use **Choose a journey file**, review both journeys and choose **Import this journey**. Keep the original until you have resumed the copy.
+- To save across devices, choose **Cloud saves** and **Sign in with Google**. Sign in with the same account on either play link. When an account has no progress, the game can copy a guest journey after showing its details and asking first. The original stays in the browser. Sign out on this device to return to it.
+- An existing account journey stays separate. Keep each copy if the game reports a conflict. Cloud availability and device storage are checked independently.
 
 ## Develop
 
+Use Node 24 on Mac (minimum 22.12), Phaser 3, TypeScript and Vite.
+
 ```sh
-npm install
+npm ci
 npm run dev
+npm test
+npm run typecheck
+npm run build
+npm run preview
 ```
 
-The dev server prints a local URL (default `http://localhost:5173`). Open it and you should see the title screen; pressing any key plays a typewriter clack.
+The standard development address is `http://localhost:5173/Typing-game/`. Optional `?dev` shortcuts are limited to local review and use a temporary journey. Audio is instrumental with environmental cues and readable dialogue. Spoken narration remains a later pass.
 
-```sh
-npm run build       # type-check + production build into dist/
-npm run preview     # serve the production build locally
-npm run typecheck   # type-check only
-```
+## Publish the browser game
 
-## Deploy
+Use a tested, committed revision for both builds. Compare each live `build-info.json` with that revision and open a new guest session before announcing a release. Asset names are content-hashed.
 
-Pushes to `main` auto-deploy to GitHub Pages via `.github/workflows/deploy.yml`. The live URL is `https://justinleedoyle.github.io/Typing-game/`.
+1. GitHub Pages serves `/Typing-game/` with the default base in `vite.config.ts`. The Deploy to GitHub Pages workflow runs on main or by explicit dispatch from a tested ref. It builds `dist/` and publishes to the **gh-pages** branch at its root. Keep Pages configured to serve that branch.
+2. For the dedicated address, run `npm run build:site` from a clean revision. This produces a separate `web-dist/` at the root base. Review `wrangler deploy --config wrangler.jsonc --dry-run` with the existing Cloudflare publisher, then deploy using the same command without `--dry-run`. Keep the game separate from the personal site. The personal site links to it at [the Hearth](https://justindoyle.io/hearth/typing-game).
+3. Check both paths in a browser. Load artwork, music, the guide, both types of key input, the save menu and Google’s handoff. Verify a saved guest journey opens on each host. For rollback use the previous Worker version and the previously tested Pages ref.
 
-**One-time repo setup** (do this in the GitHub UI before the first push to `main`):
+### Optional cloud saves
 
-1. **Settings → Pages → Build and deployment → Source: GitHub Actions**.
-2. Confirm **Settings → Actions → General → Workflow permissions** is set to *Read and write permissions*.
+Supabase stores account journeys in `player_saves`. The migration under `supabase/migrations/` documents the schema, ownership policies and server-maintained revision. Only the public client configuration belongs in the game. Keep provider credentials in their dashboard.
 
-After that, every push to `main` triggers the workflow and the new build is live in ~1–2 minutes.
+The Google client returns to Supabase. Supabase then returns to the exact play address. Preserve the existing Site URL and local development return. Production returns are limited in the application to these two entry points.
 
-If you fork or rename the repo, update `base` in `vite.config.ts` to match the new repo name.
-
-## Cloud save setup
-
-The game saves to `localStorage` out of the box; that's enough for one-device play. Cross-device sync runs through Supabase. The project URL and publishable key are already in [`src/config.ts`](./src/config.ts) (both are safe to commit — Row Level Security on the `player_saves` table is what protects player data).
-
-Two pieces of one-time external setup turn on Google sign-in:
-
-### 1. Apply the schema migration
-
-The repo's GitHub integration with Supabase auto-applies SQL files under `supabase/migrations/` on every push to `main`. So the first push that includes `supabase/migrations/20260512000000_player_saves.sql` will create the `player_saves` table and its RLS policies.
-
-If for some reason it doesn't auto-apply, you can paste the migration into **Supabase Dashboard → SQL Editor → New query** and run it manually.
-
-### 2. Configure Google OAuth
-
-In [Google Cloud Console](https://console.cloud.google.com/apis/credentials):
-
-1. Create (or pick) a project, then **APIs & Services → Credentials → Create credentials → OAuth client ID**.
-2. Application type: **Web application**.
-3. **Authorized redirect URIs**: add
-   ```
-   https://sdmbmwulutbyhxhueuia.supabase.co/auth/v1/callback
-   ```
-4. Save and copy the **Client ID** and **Client Secret**.
-
-In the Supabase dashboard:
-
-1. **Authentication → Providers → Google**: toggle on, paste Client ID + Client Secret, save.
-2. **Authentication → URL Configuration**:
-   - **Site URL**: `https://justinleedoyle.github.io/Typing-game/`
-   - **Redirect URLs** (add both):
-     - `https://justinleedoyle.github.io/Typing-game/`
-     - `http://localhost:5173/Typing-game/`
-
-After that, typing `sign in` in the Portal Chamber redirects Aiden to Google, then back to the game with a synced cloud save.
+- https://almanac.justindoyle.io/
+- https://justinleedoyle.github.io/Typing-game/
 
 ## Project structure
 
@@ -95,7 +71,23 @@ src/
     WinterMountainScene.ts        First realm: wolves, CYOA, ending
     AlmanacScene.ts               Two-page book view of cleared realms
 supabase/
-  migrations/                   SQL files auto-applied on push to main
+  migrations/                   Account-save schema and access rules
 .github/workflows/
   deploy.yml                    Build + deploy to GitHub Pages on push to main
 ```
+
+
+## Desktop builds (internal review)
+
+Use Node 24 (minimum 22.12). `npm ci` installs the pinned tooling. The web build remains `npm run build`.
+
+- `npm run desktop:start` builds and opens the offline desktop edition. Electron 45 downloads its runtime through the explicit `desktop:runtime` step.
+- `npm run desktop:pack -- --mac --arm64` creates the unsigned local Mac review app.
+
+Desktop is an offline guest edition. It bundles its artwork, four Source Serif 4 font faces and their OFL license; it does not open Google sign-in or make network requests. Browser/cloud data remains separate. Steam services remain separate from the desktop wrapper.
+
+To move browser progress, return to the title and choose **Move a journey · T**, then **Save a journey file · E**. Check that your browser downloaded the JSON file. In the desktop game, choose **Move a journey · T → Choose a journey file · I**, review both journeys, and explicitly choose **Import this journey · I**. Cancelling does not replace progress. Existing desktop data is archived before replacement; the source file and browser journey stay unchanged. Only playable journey exports are accepted; raw recovery files, newer formats, damaged files and unresolved save choices are refused. Native desktop export also lets you save a portable copy of the current journey. Offline guest import never writes an account or cloud save.
+
+The Mac review app stores journeys under its Application Support folder, outside the install directory. The game reuses save validation, backups, conflicting-journey choices and unreadable-data recovery. Main-process writes flush a temporary file before atomic replacement. Normal close freezes gameplay and drains the current autosave; forced termination restores acknowledged progress, not every unflushed keystroke. Power-loss recovery and physical keyboard layouts still need device testing.
+
+The renderer has no Node access, uses a local custom protocol, rejects external navigation/network requests and exposes only scoped save operations. F11 toggles fullscreen; the native application menu is removed so Alt remains available to gameplay. Non-US AltGr/dead-key/IME behavior remains unverified. Packages are unsigned internal builds; no Steam submission, code signing or deployment is performed by these commands.

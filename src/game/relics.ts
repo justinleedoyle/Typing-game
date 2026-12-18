@@ -136,7 +136,7 @@ export const RELICS: Record<string, Relic> = {
     id: "tether-cord",
     name: "Tether Cord",
     realmId: "sky-island",
-    flavor: "Cuts the mooring line that kept the island too low.",
+    flavor: "A length of the mooring line, carried away after the wind was freed.",
   },
   "untethered-wind": {
     id: "untethered-wind",
@@ -162,13 +162,13 @@ export const RELICS: Record<string, Relic> = {
     id: "shrine-token",
     name: "Shrine Token",
     realmId: "haunted-wood",
-    flavor: "Left at the crossroads shrine. Something warm answered.",
+    flavor: "A little token from the crossroads shrine, still warm in your palm.",
   },
   "bone-flute": {
     id: "bone-flute",
     name: "Bone Flute",
     realmId: "haunted-wood",
-    flavor: "Older than the wood. The ghosts know its key.",
+    flavor: "It makes no sound. The ghosts know it all the same.",
   },
   "ghost-kings-promise": {
     id: "ghost-kings-promise",

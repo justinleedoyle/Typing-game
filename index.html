@@ -4,8 +4,11 @@
     <meta charset="UTF-8" />
     <meta
       name="viewport"
-      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
     />
+    <meta name="theme-color" content="#100e17" />
+    <meta name="description" content="A storybook typing adventure. Wake a brass typewriter, step through five portals and bring a lost word home. Play with a physical or on-screen keyboard." />
+    <link rel="icon" href="/almanac.svg" type="image/svg+xml" />
     <title>The Portalwright's Almanac</title>
     <style>
       html,
@@ -21,44 +24,34 @@
       #app {
         width: 100vw;
         height: 100vh;
-        display: flex;
-        align-items: center;
-        justify-content: center;
+        height: 100dvh;
+        display: block;
+        overflow: hidden;
         touch-action: manipulation;
       }
+      #arrival {
+        position: fixed;
+        inset: 0;
+        z-index: 6;
+        background: radial-gradient(ellipse, #28202a, #100e17 68%);
+        font: italic clamp(19px, 2.35vw, 30px) Georgia, serif;
+        color: #edd3a0;
+        align-content: center;
+        text-align: center;
+        pointer-events: none;
+      }
+      #arrival img { display: block; margin: 0 auto 16px; }
+      #arrival progress { display: block; width: min(230px, 70%); height: 6px; margin: 24px auto 0; accent-color: #edbd69; }
       canvas {
         display: block;
-      }
-      #mobile-keyboard-bridge {
-        position: fixed;
-        top: 0;
-        left: 0;
-        width: 1px;
-        height: 1px;
-        opacity: 0;
-        pointer-events: none;
-        border: 0;
-        padding: 0;
-        font-size: 16px;
-        background: transparent;
-        color: transparent;
-        caret-color: transparent;
       }
     </style>
   </head>
   <body>
+    <div id="arrival" role="status"><img src="/almanac.svg" alt="" width="58" height="58" />
+      <span>Opening the Almanac…</span><progress aria-label="Loading the game"></progress>
+    </div>
     <div id="app"></div>
-    <input
-      id="mobile-keyboard-bridge"
-      type="text"
-      autocomplete="off"
-      autocorrect="off"
-      autocapitalize="off"
-      spellcheck="false"
-      inputmode="text"
-      aria-hidden="true"
-      tabindex="-1"
-    />
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

@@ -43,6 +43,8 @@ export interface OneShotInvokerConfig<E> {
   /** The offensive one-shots owned for THIS realm (loadout.oneShots filtered to
    *  the offensive subset). Empty ⇒ the invoker is inert (no widgets, no polling). */
   available: readonly OffensiveOneShot[];
+  /** Uses already spent at the saved encounter boundary; keep their cards visible. */
+  initialSpent?: readonly OffensiveOneShot[];
   /** Soul needed to charge + spent on fire (ONESHOT_SOUL_COST). */
   cost: number;
   getSoul: () => number;
@@ -57,7 +59,7 @@ export interface OneShotInvokerConfig<E> {
   /** True only while a combat wave is live — widgets hide between waves/dialogue. */
   isActive: () => boolean;
   /** Optional one-line cue on charge / spend (the realm's narrator). */
-  announce?: (text: string) => void;
+  announce?: (text: string, effect: OffensiveOneShot, phase: "ready" | "spent") => void;
   /** Widget baseline Y (default: 150px up from the bottom). Words sit above it. */
   baseY?: number;
   /** Absolute screen slots for each widget (the console band's card positions).
@@ -125,7 +127,9 @@ export class OneShotInvoker<E> {
       const slot = config.slots?.[i];
       const wx = slot?.x ?? cx;
       const wy = slot?.y ?? baseY - i * WIDGET_GAP;
-      this.widgets.push(this.buildWidget(effect, wx, wy));
+      const widget = this.buildWidget(effect, wx, wy);
+      this.widgets.push(widget);
+      if (config.initialSpent?.includes(effect)) this.markSpent(widget, true);
     });
 
     this.timer = scene.time.addEvent({
@@ -135,6 +139,10 @@ export class OneShotInvoker<E> {
       callbackScope: this,
     });
     this.poll();
+  }
+
+  getSpent(): OffensiveOneShot[] {
+    return this.widgets.filter(widget => widget.state === "spent").map(widget => widget.effect);
   }
 
   /** Tear down widgets, the live word, and the poll. Call on scene shutdown. */
@@ -253,7 +261,8 @@ export class OneShotInvoker<E> {
 
   // ── poll loop ────────────────────────────────────────────────────────────────
 
-  private poll(): void {
+  /** Also refresh on the exact frame a wave gains or loses a playable target. */
+  poll(): void {
     const active = this.cfg.isActive();
     const soul = this.cfg.getSoul();
     const threats = this.cfg.getThreats();
@@ -268,7 +277,12 @@ export class OneShotInvoker<E> {
 
       // Hidden entirely between waves / during dialogue.
       this.setWidgetVisible(w, active);
-      if (!active) continue;
+      if (!active) {
+        // The word has its own container above the card. Hiding just the
+        // card leaves a stale command in both the scene and touch prompts.
+        if (w.state === "ready") this.becomeCharging(w);
+        continue;
+      }
 
       const chargeFrac = Math.min(1, soul / this.cfg.cost);
       this.drawBar(w, chargeFrac);
@@ -280,7 +294,7 @@ export class OneShotInvoker<E> {
       } else if (!ready && w.state === "ready") {
         // Drop back to charging when the charge lapses (Soul spent elsewhere) or
         // the room empties — but never yank a word the player is mid-typing.
-        if (!this.cfg.typingInput.hasClaim()) this.becomeCharging(w);
+        if (!hasTarget || !w.target || !this.cfg.typingInput.isTyping(w.target)) this.becomeCharging(w);
       }
     }
   }
@@ -344,6 +358,7 @@ export class OneShotInvoker<E> {
     w.target = new TextWordTarget({
       scene: this.cfg.scene,
       word: inv.word,
+      relic: true,
       x: w.wordX,
       y: w.wordY,
       fontSize: this.wordSize,
@@ -356,7 +371,10 @@ export class OneShotInvoker<E> {
       burstColor: PALETTE_HEX.ember,
       onClaim: () => this.pulseCard(w, "claim"),
       onAdvance: () => this.pulseCard(w, "typing"),
-      onComplete: () => this.fire(w),
+      // Spend only against the target present when the last letter lands.
+      // Waiting for the fade could hit a different wave or spend twice.
+      onSettled: () => this.fire(w),
+      onComplete: () => {},
     });
     this.cfg.typingInput.register(w.target);
     w.target.playEntryWake({
@@ -382,7 +400,7 @@ export class OneShotInvoker<E> {
 
     if (!w.announcedReady) {
       w.announcedReady = true;
-      this.cfg.announce?.(inv.readyCue);
+      this.cfg.announce?.(inv.readyCue, w.effect, "ready");
     }
   }
 
@@ -442,7 +460,7 @@ export class OneShotInvoker<E> {
     w.target = null;
     if (w.state === "spent") return;
 
-    const threats = this.cfg.getThreats();
+    const threats = this.cfg.isActive() ? this.cfg.getThreats() : [];
     if (threats.length === 0) {
       // The room emptied between charge and completion — nothing to hit. Refund
       // (don't spend, don't consume) and let it re-arm.
@@ -470,9 +488,10 @@ export class OneShotInvoker<E> {
 
     this.cfg.applyEffect(w.effect, targets);
     this.markSpent(w);
+    this.poll();
   }
 
-  private markSpent(w: Widget): void {
+  private markSpent(w: Widget, restoring = false): void {
     w.state = "spent";
     w.pulse?.stop();
     w.pulse = null;
@@ -487,7 +506,9 @@ export class OneShotInvoker<E> {
     w.titleText.setColor(PALETTE.dim).setAlpha(0.7);
     w.barFill.clear();
     w.barBg.clear();
-    this.pulseCard(w, "spent");
-    this.cfg.announce?.(inv.spentCue);
+    if (!restoring) {
+      this.pulseCard(w, "spent");
+      this.cfg.announce?.(inv.spentCue, w.effect, "spent");
+    }
   }
 }

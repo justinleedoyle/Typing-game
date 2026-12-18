@@ -5,6 +5,9 @@ import { committedWinterChoices } from "../src/game/chapterFlow";
 import { SaveStore, LocalStorageBackend, emptySave, type SaveState } from "../src/game/saveState";
 import { SessionStats, SPELL_COST } from "../src/game/sessionStats";
 import { WaveDirector } from "../src/game/waveDirector";
+import { touchInstructions } from "../src/mobileInput";
+import { EventEmitter } from "node:events";
+import { showInstruments } from "../src/game/presentation";
 import { assert, assertEqual, suite } from "./_assert";
 
 const file = new URL("../src/scenes/WinterMountainScene.ts", import.meta.url);
@@ -66,20 +69,31 @@ function fixture(index: number, reduced = false) {
 }
 
 await suite("Winter lessons: one new idea at a time and one Continue before each encounter", () => {
-  const expectedCaptions = [
-    "A wolf is coming. Type the word above it to send it away. If it reaches Wren, a candle goes out.",
-    "Two wolves! Type one word, then the other. Thunder is optional. Correct letters fill Soul. With " + SPELL_COST + " Soul, hold Shift on the first letter. Finish that word to push the other wolf back.",
-    "The whole pack is here. Heart shows how accurately you type. Watch for their leader.",
-  ];
   const expectedTasks = [
     "Type the word above the wolf.",
-    "Thunder is optional. You can type both words as usual.",
-    "Act III · Clear the pack, then name the leader. Keep a candle lit.",
+    "Finish one word at a time.",
+    "Clear the pack, then name the leader.",
   ];
   for (const index of [0, 1, 2]) {
     const f = fixture(index);
     f.scene.startWave(index);
-    assertEqual([f.captions, f.tasks], [[expectedCaptions[index]], [expectedTasks[index]]], "first encounter is just one word, the second introduces thunder, the pack adds accuracy");
+    assertEqual([f.captions.length, f.tasks], [1, [expectedTasks[index]]], "one held caption and a single immediate objective");
+    const line = f.captions[0];
+    if (index < 2) {
+      assert(!/thunder|soul|heart|shift|⇧/i.test(line), "neither introductory fight teaches a spell or another meter");
+      if (index === 0) {
+        assert(/type.*word/i.test(line) && /reaches Wren.*candle goes out/i.test(line), "the first word and its candle stake are clear");
+      } else {
+        assert(/either word/i.test(line) && /finish.*then.*other/i.test(line), "both words must be finished in either order");
+      }
+    } else {
+      assert(/Thunder is optional/i.test(line) && /one word at a time/i.test(line), "the pack permits ordinary typing without casting");
+      assert(line.includes("Correct letters fill Soul."), "the fuel has a plain explanation at its first use");
+      assert(line.includes(SPELL_COST + " Soul") && /push.*back/i.test(line), "the spell describes its real cost and effect");
+      assert(/hold Shift on the first letter/i.test(line), "the spell is claimed on the first letter only");
+      const gesture = touchInstructions(line, true);
+      assert(/tap ⇧ before the first letter/i.test(gesture) && !/Shift|⇪/.test(gesture), "touch teaches the one-shot modifier, never Caps");
+    }
     assertEqual([f.gates(), f.spawned(), f.scene.waveActive], [1, 0, false], "the original held card waits before any live encounter starts");
     assertEqual(f.scene.candles, 3, "ordinary entry does not change resources");
     f.next();
@@ -188,7 +202,56 @@ await suite("Winter thunder: real readiness uses exact Soul at every pip thresho
     stats.restoreCheckpoint({ statsSoul: soul });
     scene.refreshThunderPips();
     assertEqual([scene.castableThunder, scene.drawnThunderCharges], [charges, charges], `Soul ${soul} displays only actually affordable casts`);
+    assertEqual(Math.floor(stats.getWholeSoul() / SPELL_COST), charges, "the touch readout agrees with the lit Thunder pips");
   }
+});
+
+await suite("Winter thunder: readiness appears only when the full pack has another ordinary wolf to push back", () => {
+  const condition = statements.find(statement => statement.getText(source).startsWith("const packActive ="))!;
+  const setup = statements.find(statement => statement.getText(source).includes("new HeartSoulHud("))!;
+  const code = ts.transpileModule(`function install(band) { ${condition.getText(source)} ${setup.getText(source)} }`,
+    { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
+  const notices: string[] = [];
+  const install = new Function("HeartSoulHud", "PALETTE_HEX", "SPELL_COST", "showSpellReadyFeedback", code + "; return install;")(
+    class { constructor(scene: any, options: any) { scene.hud = options; } }, { brass: 0 }, SPELL_COST,
+    ({ noticeText }: { noticeText: string }) => notices.push(noticeText),
+  );
+  const stats = new SessionStats();
+  stats.bankSoulFraction(1);
+  const wolf = { isDefeated: () => false }, other = { isDefeated: () => false };
+  const gone = { isDefeated: () => true }, leader = { isDefeated: () => false };
+  const scene: any = { events: new EventEmitter(), typingInput: { getStats: () => stats }, waveActive: true, waveIndex: 1, wolves: [wolf, other] };
+  install.call(scene, {});
+  const row = { visible: true, setVisible(visible: boolean) { this.visible = visible; return this; } };
+  showInstruments(scene, scene.hud.showWhen, row);
+  assert(!row.visible, "the desktop lesson also holds the extra meters back");
+  scene.events.emit("almanac-story-view", true);
+  assert(scene.hud.getCastReady(), "the pair retains affordable spell controls");
+  scene.hud.onCastReady();
+  assertEqual(notices, [], "no spell prompt interrupts the paired lesson");
+  scene.waveIndex = 2;
+  scene.boss = leader;
+  scene.wolves = [wolf, other, leader];
+  scene.waveActive = false;
+  scene.hud.onCastReady();
+  assertEqual(notices, [], "banking Soul between fights does not interrupt a reading stop");
+  scene.waveActive = true;
+  scene.events.emit("preupdate");
+  assert(!row.visible, "the touch page already owns its meters");
+  scene.events.emit("almanac-story-view", false);
+  assert(row.visible, "a hardware player sees earned spell fuel during the pack");
+  scene.hud.onCastReady();
+  assertEqual(notices, ["Thunder is ready."], "a second ordinary wolf makes a knockback useful");
+  for (const actors of [[wolf, gone, leader], [gone, gone, leader], [leader]]) {
+    scene.wolves = actors;
+    scene.hud.onCastReady();
+    assertEqual(notices.length, 1, "defeated wolves and the leader never cover the required capitals with a spell prompt");
+  }
+  scene.waveActive = false;
+  scene.events.emit("preupdate");
+  assert(!row.visible, "the meters retire after the encounter");
+  scene.events.emit("shutdown");
+  assertEqual(scene.events.eventNames(), [], "no visibility callbacks survive leaving the realm");
 });
 
 await suite("Winter retry clarity: a later ordinary entry cannot inherit transient retry wording", () => {
@@ -196,7 +259,9 @@ await suite("Winter retry clarity: a later ordinary entry cannot inherit transie
   f.scene.startWave(2, { retry: true });
   f.next();
   f.scene.startWave(2);
-  assertEqual(f.captions.at(-1), "The whole pack is here. Heart shows how accurately you type. Watch for their leader.", "per-call retry presentation cannot leak into a later normal visit");
-  assert(f.tasks.at(-1)!.startsWith("Act III"), "ordinary phase instructions return without clearing any scene-level retry flag");
+  const fresh = fixture(2);
+  fresh.scene.startWave(2);
+  assertEqual(f.captions.at(-1), fresh.captions[0], "per-call retry presentation cannot leak into a later normal visit");
+  assertEqual(f.tasks.at(-1), fresh.tasks[0], "ordinary phase instructions return without clearing any scene-level retry flag");
   assertEqual([f.gates(), f.spawned()], [2, 1], "the subsequent normal entry retains its own original single gate");
 });

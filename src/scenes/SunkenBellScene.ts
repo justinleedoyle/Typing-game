@@ -24,7 +24,7 @@ import { showLowHeartFeedback } from "../game/lowHeartFeedback";
 import { NarrationManager } from "../game/narrationManager";
 import { showAlmanacStampCard } from "../game/ui/almanacStamp";
 import { PALETTE, PALETTE_HEX, SERIF } from "../game/palette";
-import { flashQuietLordFragment, playQuietLordIntrusion } from "../game/quietLordIntrusion";
+import { flashQuietLordFragment, readRealmWhisper } from "../game/quietLordIntrusion";
 import {
   type CombatLoadout,
   COMPANION_TRIP_DELAY_MS,
@@ -261,8 +261,6 @@ export class SunkenBellScene extends Phaser.Scene {
 
   private fork1Choice: "chant" | "force" | null = null;
   private fork2Choice: "free-aurland" | "claim-tongue" | null = null;
-  /** True after the Quiet Lord's §5.5.10 intrusion has fired this playthrough. */
-  private quietLordIntruded = false;
 
   private soundscape?: SceneSoundscape;
   private revisit = false;
@@ -272,7 +270,7 @@ export class SunkenBellScene extends Phaser.Scene {
 
   playReadout(): PlayReadout {
     const display = chapterReadout(this.typingInput, this.narration, this.reading, this.band);
-    if (this.breathActive && display.presentation !== "story") display.status = `Air ${Math.round(this.breath.getFraction() * 100)}%`;
+    if (this.breathActive && !display.whisper && display.presentation !== "story") display.status = `Air ${Math.round(this.breath.getFraction() * 100)}%`;
     if (this.rhythmPracticeActive && this.rhythmPracticeCoach?.text) display.task = this.rhythmPracticeCoach.text;
     if (this.beatPhase !== "free" && !display.reading && display.words?.length) {
       // The Warden has already introduced the faster tempo on a reading
@@ -345,8 +343,6 @@ export class SunkenBellScene extends Phaser.Scene {
     this.aurlandToken = undefined;
     this.aurlandBindingPending = false;
     this.bellTongueCue = null;
-    this.quietLordIntruded =
-      this.store.get().realms["sunken-bell"]?.quietLordIntruded ?? false;
   }
 
   preload(): void {
@@ -2163,32 +2159,18 @@ export class SunkenBellScene extends Phaser.Scene {
 
   private startWave2(): void {
     this.checkpoint("choir", { index: 3 });
+    this.setStoryObjective("");
+    readRealmWhisper("sunken-bell", this.store, this.narration, this.reading, () => this.beginFinalChoir());
+  }
+
+  private beginFinalChoir(): void {
     this.beatPhase = "on";
     playWaveSting();
     if (!reducedMotion(this)) this.cameras.main.shake(140, 0.003);
     this.pulseBellWave();
     this.onWaveCleared = () => this.onWave2Cleared();
     this.narration.say("sunken_choir_wave2");
-    this.band.setObjective("Start on blue. Ghosts can split in two. Watch your air.");
-
-    // §5.5.10 — the bell tolls, and for one peal the cathedral fills with a
-    // scratched whisper of the Lord's text. Fires once per playthrough on the
-    // wave the player has already locked into the rhythm.
-    if (!this.quietLordIntruded) {
-      this.quietLordIntruded = true;
-      this.store.update((s) => {
-        const realm = s.realms["sunken-bell"];
-        if (realm) realm.quietLordIntruded = true;
-      });
-      this.time.delayedCall(1600, () => {
-        const anchor = this.quietLordIntrusionAnchor();
-        playQuietLordIntrusion(this, {
-          x: anchor.x,
-          y: anchor.y,
-          text: "the silence answers.",
-        });
-      });
-    }
+    this.band.setObjective("Start on blue. Ghosts can split in two. Watch your air.", "Start on blue. A ghost can split.");
     // Reserve the splitting ghost and both of its children. Any of the
     // original four may still be on screen when the children arrive.
     const adaptiveWords = pickAdaptiveWords(
@@ -2212,22 +2194,6 @@ export class SunkenBellScene extends Phaser.Scene {
       this.spawnGhost(pos.x, pos.restX, pos.restY, word, i * 350, 13000, splits);
     });
     this.beginCombatWave();
-  }
-
-  private quietLordIntrusionAnchor(): { x: number; y: number } {
-    let threat: MovingWordEnemy | null = null;
-    for (const ghost of this.ghosts) {
-      if (ghost.isDefeated() || !ghost.container.scene) continue;
-      if (!threat || ghost.advanceProgress() > threat.advanceProgress()) {
-        threat = ghost;
-      }
-    }
-
-    if (!threat) return { x: this.scale.width / 2, y: 380 };
-    return {
-      x: Phaser.Math.Clamp(threat.container.x, 260, this.scale.width - 260),
-      y: Phaser.Math.Clamp(threat.container.y - 150, 280, this.scale.height - 360),
-    };
   }
 
   private onWave2Cleared(): void {

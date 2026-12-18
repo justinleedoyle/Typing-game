@@ -1,5 +1,5 @@
-/* During typing the painted world keeps its original framing. The reading area
-   absorbs variations in available height, including mobile browser chrome. */
+/* The keyboard stays anchored while the painting and copy share the height
+   left by browser chrome and the device safe area. */
 .with-keys {
   --keypad: clamp(215px, 33dvh, 352px);
   box-sizing: border-box;
@@ -420,7 +420,7 @@
 /* Near-square windows include split-screen tablets. Leave a full reading
    area when the picture would otherwise consume almost half the screen. */
 @media (min-aspect-ratio: 7/10) {
-  .with-keys { grid-template-rows: 35% minmax(0, 1fr) min(32%, 392px); }
+  .with-keys { --keypad: min(32%, 392px); grid-template-rows: 35% minmax(0, 1fr) var(--keypad); }
 }
 @media (orientation: landscape) and (min-aspect-ratio: 6/5) {
   .with-keys {
@@ -464,6 +464,47 @@
   .prompt-desk { font-size: 16px; line-height: 1.22; }
   .prompt-desk.large { font-size: 18px; }
 }
+/* Use the slack above the keys without squeezing long scrolls, the library
+   or the book. The study and Winter keep playable objects inside the centre
+   of the illustration. In other chapters targets can reach the very edges. */
+@media (orientation: portrait) and (min-height: 550px) {
+  .with-keys:not([data-reader]):has(.study, .encounter:not(.moving-scrolls)) {
+    --art-room: max(29%, 100% - var(--keypad) - var(--copy-space));
+    grid-template-rows: min(var(--art-height, 56.25vw), 44%, var(--art-room)) minmax(0, 1fr) var(--keypad);
+  }
+  .with-keys { --copy-space: clamp(204px, 25dvh, 274px); }
+  .with-keys:has([data-painting=OpeningScene]) {
+    --art-height: 68vw;
+    --copy-space: clamp(174px, 23dvh, 250px);
+  }
+  .with-keys:has([data-painting=WinterMountainScene]) { --art-height: 64vw; }
+  .with-keys:has(.prompt-desk.large) {
+    --copy-space: clamp(212px, 27dvh, 300px);
+  }
+  /* Resize the real canvas box, so Phaser taps and the word-to-object
+     ink trail use the same coordinates as the painting, even after rotation. */
+  .with-keys:not([data-reader]) #app:is([data-painting=OpeningScene], [data-painting=WinterMountainScene]) {
+    display: grid;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    place-items: center;
+    container-type: size;
+  }
+  .with-keys:not([data-reader]) #app:is([data-painting=OpeningScene], [data-painting=WinterMountainScene]) canvas {
+    margin: 0 !important;
+    width: calc(100cqh * 16 / 9) !important;
+    height: 100% !important;
+  }
+}
+/* A fork or a choir can use two rows of words plus the explanation.
+   Borrow space from the byline and gutters, never the key rows. */
+@container page (max-height: 14em) {
+  .with-keys:not([data-reader]) .encounter .prompt-top { min-height: 32px; }
+  .with-keys:not([data-reader]) .encounter .reader-copy { line-height: 1.17; }
+  .with-keys:not([data-reader]) .encounter .byline:not(:empty) { float: left; margin: .32em .6em 0 0; }
+  .with-keys:not([data-reader]) .encounter .instruction:not(:empty) { clear: both; margin-top: .18em; }
+  .encounter:not(.moving-scrolls) .inscriptions:not(:empty) { row-gap: 2px; padding-block: 3px; }
+  .encounter:not(.moving-scrolls) .inscription { line-height: 1.16; padding-block: 0 1px; }
+}
 @media (max-height: 420px) and (orientation: landscape) {
   /* Percentages use the safe area after subtracting the display cutout.
      Make room for the current instruction, pulse and choices together. */
@@ -477,6 +518,9 @@
   .prompt-desk .instruction { font-size: max(13px, .87em); }
   .type-key { font-size: clamp(20px, 2.2vw, 27px); }
   .typewriter { height: 100%; }
+  .with-keys:not([data-reader]):has(.encounter.large:not(.moving-scrolls)) {
+    grid-template-rows: min(51%, max(30%, 100% - 194px)) minmax(0, 1fr);
+  }
 }
 @media (max-width: 520px) and (orientation: landscape) {
   .prompt-desk { --gutter: 8px; margin-right: 2px; }
@@ -653,6 +697,32 @@
   font-size: .73em;
   line-height: 1.2;
   color: #f0bd76;
+}
+[data-reader=story] .whisper .reader-copy { text-align: center; }
+[data-reader=story] .whisper .reader-copy .byline:not(:empty) { color: #e0b8db; }
+[data-reader=story] .whisper .reader-copy .line {
+  position: relative;
+  width: fit-content;
+  margin-inline: auto;
+  padding-bottom: .4em;
+  font-style: italic;
+  text-wrap: balance;
+}
+[data-reader=story] .whisper .reader-copy .line::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 .1em;
+  background: linear-gradient(transparent calc(100% - 4px), #09060c 0 calc(100% - 1px), #d6a3d2 0);
+  transform: rotate(-.7deg);
+  transform-origin: left;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-reader=story]:not(.still-page) .whisper .line::after { animation: whisper-quill .67s ease-in-out; }
+}
+@keyframes whisper-quill {
+  from { transform: translateY(-50%) rotate(-.7deg) scaleX(0); }
+  54% { transform: translateY(-50%) rotate(-.7deg) scaleX(1); }
 }
 [data-reader] .reader-copy.more {
   align-content: start;

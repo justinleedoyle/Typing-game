@@ -1,4 +1,5 @@
 import { chapterReadout } from "../src/game/ui/playReadout";
+import { readRealmWhisper } from "../src/game/quietLordIntrusion";
 import { decideBeatGate } from "../src/game/beatGate";
 import { attachWrenHeldPropFixture } from "./_wrenHeldProp";
 import { readFileSync } from "node:fs";
@@ -31,7 +32,7 @@ const code = ts.transpileModule(`${constants}\nclass Bell { ${methods}\n initial
 const noop = () => {};
 const globals: Record<string, unknown> = {
   setWrenPose(sprite: any, pose: string, left = false) { sprite.pose = pose; sprite.left = left; },
-  chapterReadout, decideBeatGate, isPuristToggleKey: () => false, playClack: noop,
+  chapterReadout, readRealmWhisper, decideBeatGate, isPuristToggleKey: () => false, playClack: noop,
   attachWrenHeldProp: attachWrenHeldPropFixture,
   bellStep, bellIndex, TypingInputController, resolveCombatLoadout, rememberRealmFork, resolveRealmFork, rememberCompanionDecision, resolveCompanionDecision,
   satchelIconFor: (id: string) => ({ key: `almanac-icon-${id}` }),
@@ -45,7 +46,7 @@ const globals: Record<string, unknown> = {
 };
 for (const name of ["playChime", "playWaveSting", "playWrenAction", "playWrenFocus", "playBodyImpact",
   "playBodyTypePulse", "playActorAttention", "playPortalArrivalWake", "addLocalGroundShadow", "addContainerWake",
-  "playDamageThud", "playInteraction", "fadeOutStagedSprite", "playQuietLordIntrusion", "flashQuietLordFragment",
+  "playDamageThud", "playInteraction", "fadeOutStagedSprite", "flashQuietLordFragment",
   "playRealmReturnDeparture", "playRealmClearResonance"]) globals[name] = noop;
 globals.lightLectern = () => noop;
 globals.attachWordBodyAnchor = () => ({ destroy() {} });
@@ -75,7 +76,7 @@ function fixture(initial = emptySave(), revisit = false) {
   const scene = new Bell();
   const captions: string[] = [], tasks: string[] = [], targets: any[] = [], events: string[] = [];
   const timers: Array<{ ms: number; run: () => void }> = [], beats: Array<() => void> = [];
-  let gate: (() => void) | undefined;
+  let gate: (() => void) | undefined, replay: (() => void) | null = null;
   Object.assign(scene, { clearBellKeeperLectern: noop, breath: new BreathMeter(), doorwayPassageToken: 0 });
   scene.init({ store, revisit });
   scene.initializeResourcesFixture();
@@ -83,9 +84,23 @@ function fixture(initial = emptySave(), revisit = false) {
   Object.assign(scene, {
     scale: { width: 1920, height: 1080 },
     wrenContainer: node(960, 820), wrenSprite: node(),
-    band: { setObjective(text: string) { tasks.push(text); }, showNotice() {} },
-    narration: { say(text: string) { captions.push(text); }, clear() { captions.push(""); }, replay: noop },
-    reading: { show(next: () => void) { assert(!gate, "a checkpoint cannot overwrite an unread story card"); gate = next; } },
+    band: { setObjective(text: string) { tasks.push(text); }, currentTask: () => tasks.at(-1), showNotice() {} },
+    narration: {
+      isWhisper: false, currentText: () => captions.at(-1), speaker: () => scene.narration.speakerName,
+      sayRaw(text: string, opts: { speakerName?: string; whisper?: boolean } = {}) {
+        scene.narration.speakerName = opts.speakerName;
+        scene.narration.isWhisper = !!opts.whisper;
+        captions.push(text);
+      },
+      say(text: string) { this.sayRaw(text); }, clear() { this.sayRaw(""); },
+      replay() { captions.push(captions.at(-1)!); },
+    },
+    reading: {
+      show(next: () => void, again: (() => void) | null) {
+        assert(!gate, "a checkpoint cannot overwrite an unread story card"); gate = next; replay = again;
+      },
+      prompt: () => gate ? replay ? "replay" : "continue" : undefined,
+    },
     setNarrator(text: string) { captions.push(text); },
     rhythmLabel: node(), echoDim: node(), beatRing: node(), offbeatRing: node(),
     beatClock: { tempo: 2000, running: false, setTempo(ms: number) { this.tempo = ms; },
@@ -141,7 +156,8 @@ function fixture(initial = emptySave(), revisit = false) {
       const target = scene.activeTargets.find((item: any) => item.word === label);
       target.onSettled(); target.onComplete();
     },
-    next() { assert(gate, "the original Continue gate exists"); const next = gate!; gate = undefined; next(); },
+    replay() { assert(gate && replay, "the pending line can be read again"); replay!(); },
+    next() { assert(gate, "the original Continue gate exists"); const next = gate!; gate = undefined; replay = null; next(); },
     complete() { assert(scene.activeTargets.length > 0, "a native target exists"); const target = scene.activeTargets.at(-1); target.onComplete(); },
     tick() { assert(timers.length > 0, "a native transition timer exists"); timers.shift()!.run(); },
     async reload() { await store.flush(); return fixture((await backend.load())!); },
@@ -522,12 +538,35 @@ await suite("Bell checkpoints: choir and Warden completion boundaries skip defea
   freed.next(); assertEqual(freed.store.get().checkpoint!.step, "fork2", "Continue reaches the original fate fork");
 });
 
-await suite("Bell checkpoints: a fresh realm records its once-only intrusion before the first fork", async () => {
-  const f = fixture(); f.scene.startWave2();
-  assertEqual(f.store.get().realms["sunken-bell"]!.quietLordIntruded, true, "an initially absent realm records the intrusion durably");
-  const resumed = await f.reload(); resumed.scene.resumeBell();
-  assertEqual(resumed.scene.quietLordIntruded, true, "actual init restores the once-only flag");
-  assertEqual(resumed.timers.length, 0, "restarting the current wave cannot replay the intrusion");
+await suite("Bell checkpoints: the whisper holds the final choir until acknowledged, even across reload", async () => {
+  const first = fixture();
+  first.scene.breath.restore(40);
+  first.scene.beatPhase = "off";
+  first.scene.startWave2();
+  const entry = structuredClone(first.store.get().checkpoint);
+  assertEqual([entry?.step, entry?.data.index], ["choir", 3], "the final choir owns the pending whisper");
+  const held = await first.reload(); held.scene.resumeBell();
+  for (const f of [first, held]) {
+    const page = f.scene.playReadout();
+    assertEqual([page.speaker, page.caption, page.whisper, page.reading, page.status, page.timing, page.words],
+      ["The Quiet Lord", "the silence answers.", true, "replay", undefined, undefined, []],
+      "the phone offers a readable line without air, timing or live words");
+    f.replay();
+    assertEqual(f.captions, ["the silence answers.", "the silence answers."], "Read again repeats just the whisper");
+    f.scene.onBeatTick();
+    assertEqual([f.hasGate(), f.scene.beatPhase, f.scene.breath.getAir(), f.events, f.timers, f.beats],
+      [true, "free", 40, [], [], []], "rereading and a passing beat cannot launch ghosts or cost air");
+    assert(!f.store.get().realms["sunken-bell"]?.quietLordIntruded, "the line remains unread until Continue");
+  }
+  held.next();
+  assertEqual(held.store.get().checkpoint, entry, "the whisper leaves entry resources intact");
+  const resumed = await held.reload(); resumed.scene.resumeBell();
+  for (const f of [held, resumed]) {
+    assert(f.store.get().realms["sunken-bell"]?.quietLordIntruded, "the acknowledged line is saved before the first fork");
+    assertEqual([f.hasGate(), f.timers.length, f.scene.beatPhase, f.scene.breath.getAir(), f.events],
+      [false, 0, "on", 40, ["ghost:tide", "ghost:salt", "ghost:still", "ghost:silt", "ghost:sink", "wave-procs"]],
+      "Continue and reload enter the same five-ghost choir once without a delayed interruption");
+  }
 });
 
 await suite("Bell checkpoints: the settled final Warden word survives the gap before its defeat toll", async () => {

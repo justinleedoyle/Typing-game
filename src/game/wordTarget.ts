@@ -16,6 +16,8 @@ export interface TextWordTargetOptions {
   word: string;
   x: number;
   y: number;
+  /** Starting word lane on the painting. Only horizontal encounters use it. */
+  laneX?: number;
   /** Optional render depth for scenes where the word must sit above an actor/body. */
   depth?: number;
   fontSize?: number;
@@ -271,7 +273,7 @@ export class TextWordTarget implements WordTarget {
 
   visibleWord() {
     if (this.hidden || this.complete || !this.container.visible || this.container.alpha <= 0) return null;
-    return { typed: this.typedText.text, remaining: this.remainingText.text,
+    return { typed: this.typedText.text, remaining: this.remainingText.text, laneX: this.opts.laneX,
       direction: this.opts.direction, matchCase: this.opts.caseSensitive, relic: this.opts.relic, choice: this.opts.choice };
   }
 

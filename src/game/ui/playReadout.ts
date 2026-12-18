@@ -26,6 +26,7 @@ export interface PlayReadout {
   /** Unlocked destinations stay typeable while the next arch leads. */
   revisits?: readonly string[];
   reading?: "continue" | "replay";
+  whisper?: boolean;
   /** Stay with a painting during a scripted interlude, or offer optional
    * typing while browsing the book and keepsakes. */
   presentation?: "story" | "browse";
@@ -70,6 +71,11 @@ export function chapterReadout(
 ): PlayReadout {
   const held = reading?.prompt();
   const words = held ? [] : input?.visibleWords();
+  // Sort only the readout's copy. Target priority, choice order and the
+  // handling of identical prefixes belong to the typing controller.
+  if (words && words.length > 1 && words.every(w => w.laneX !== undefined || w.relic)) {
+    words.sort((a, b) => (a.laneX ?? Infinity) - (b.laneX ?? Infinity));
+  }
   // Only the scene can declare a pause in play. An empty word list may
   // also be a breath between two live enemies or a moment before a scroll.
   if (band?.interlude && !held && !words?.length && !input?.hasPendingInput()) {
@@ -78,6 +84,7 @@ export function chapterReadout(
   return {
     caption: narration.currentText(),
     speaker: narration.speaker(),
+    whisper: narration.isWhisper,
     task: band?.currentTask(),
     storyAction: band?.storyAction,
     words,

@@ -4,6 +4,7 @@ import { assert, assertEqual, suite } from "./_assert";
 import { choiceInput } from "./_skyWoodChoice";
 import { WOOD_STEPS, woodIndex, woodStep } from "../src/game/woodCheckpoint";
 import { SessionStats } from "../src/game/sessionStats";
+import { readRealmWhisper } from "../src/game/quietLordIntrusion";
 import { SaveStore, emptySave, type SaveState } from "../src/game/saveState";
 import { rememberRealmFork, resolveRealmFork, rememberCompanionDecision, resolveCompanionDecision } from "../src/game/realmChoices";
 
@@ -19,12 +20,14 @@ const globals = { WOOD_STEPS, woodIndex, woodStep, rememberRealmFork, resolveRea
   isPuristToggleKey: () => false, playClack: noop,
   reducedMotion: () => true, reducedFlashes: () => true, PALETTE_HEX: { moss: 0 },
   playChime: noop, playWrenAction: noop, playWrenFocus: noop, playBodyImpact: noop,
-  playRealmReturnDeparture: noop, playQuietLordIntrusion: noop,
+  playRealmReturnDeparture: noop, readRealmWhisper, playWaveSting: noop,
 };
 const Wood = new Function(...Object.keys(globals), `${code};return Wood;`)(...Object.values(globals));
 function fixture(saved = emptySave()) {
   saved.typewriterAwakened = true;
-  const store = new SaveStore({ load: async () => saved, save: async () => {} }, saved);
+  let persisted = JSON.stringify(saved);
+  const backend = { load: async () => JSON.parse(persisted), save: async (state: SaveState) => { persisted = JSON.stringify(state); } };
+  const store = new SaveStore(backend, saved);
   const scene = new Wood();
   const stats = new SessionStats();
   const targets: any[] = [], gates: Array<() => void> = [], timers: Array<() => void> = [];
@@ -33,7 +36,8 @@ function fixture(saved = emptySave()) {
     store, revisit: false, combatSatchel: ["bells-tongue"], usedOneShots: [], checkpointStep: "arrival",
     typingInput: { getStats: () => stats }, clearActiveTargets: noop,
     fork1Choice: null, fork2Choice: null, companionChoice: null,
-    band: { setObjective: noop }, narration: { say: noop },
+    band: { setObjective: noop }, narration: { say: noop, sayRaw: (text: string) => captions.push(text) },
+    reading: { show: (next: () => void) => gates.push(next) },
     setNarrator: (text: string) => captions.push(text), readThen: (next: () => void) => gates.push(next),
     registerActiveTarget: (target: any) => targets.push(target),
     makeWoodForkWord: (_owner: unknown, options: any) => options,
@@ -54,7 +58,7 @@ function fixture(saved = emptySave()) {
     settleWispCatByWren: (next: () => void) => { staged.push("cat-beside-wren"); next(); },
     settleBoneFluteInHand: (next: () => void) => { staged.push("flute-in-hand"); next(); },
   });
-  return { scene, store, stats, targets, gates, timers, captions, staged,
+  return { scene, store, backend, stats, targets, gates, timers, captions, staged,
     next() { assert(gates.length > 0, "a held response needs Continue"); gates.shift()!(); } };
 }
 
@@ -228,6 +232,38 @@ await suite("Wood passage: final-word timer gap saves the next word and never re
   assertEqual(f.scene.band.interlude, f.captions.at(-1), "the complete name replaces the keyboard on the last key");
   f.targets[1].onComplete(); f.timers.shift()!();
   assertEqual(done, 1, "completed passage advances once");
+});
+
+await suite("Wood whispers: the second crossroads remembers Continue across reloads", async () => {
+  const first = fixture();
+  first.scene.usedOneShots = ["toll-strike"];
+  first.scene.beginCrossroads2();
+  const entry = structuredClone(first.store.get().checkpoint);
+  assertEqual(entry?.step, "crossroads2", "the whisper starts at the second crossroads");
+  async function reopen(previous: ReturnType<typeof fixture>) {
+    await previous.store.flush();
+    const f = fixture(await previous.backend.load());
+    f.scene.init({ store: f.store });
+    f.stats.restoreCheckpoint(f.scene.resumeCheckpoint.data);
+    f.scene.pulseWoodWave = noop;
+    f.scene.spawnGhostsByDirection = (directions: string[]) => f.targets.push(...directions);
+    f.scene.resumeWood(f.scene.resumeCheckpoint);
+    return f;
+  }
+  const held = await reopen(first);
+  held.scene.triggerMistRoll();
+  assertEqual([held.captions, held.gates.length, held.targets, held.timers], [["we are all going quiet."], 1, [], []],
+    "reloading an unread whisper leaves no approaching spirits or blinding mist");
+  assert(!held.store.get().realms["haunted-wood"]?.quietLordIntruded, "simply opening the whisper cannot dismiss it");
+  held.next();
+  const resumed = await reopen(held);
+  for (const f of [held, resumed]) {
+    assert(f.store.get().realms["haunted-wood"]?.quietLordIntruded, "the acknowledgment persists");
+    assertEqual(f.store.get().checkpoint, entry, "the entry satchel and spent charges remain unchanged");
+    assertEqual([f.gates.length, f.targets, f.timers], [0, ["north", "south", "east", "west"], []],
+      "Continue and reload each begin one four-direction encounter without a delayed whisper");
+  }
+  assertEqual(resumed.captions, [], "a live wave never replays the acknowledged whisper");
 });
 
 await suite("Wood mist: the last letter and a new wave both cancel an old mist peak", () => {

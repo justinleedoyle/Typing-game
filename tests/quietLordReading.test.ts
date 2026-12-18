@@ -1,95 +1,108 @@
 import { EventEmitter } from "node:events";
-import { readFileSync } from "node:fs";
-import ts from "typescript";
 import { assert, assertEqual, suite } from "./_assert";
 import { ChapterReading } from "../src/game/ui/chapterReading";
-import { SERIF } from "../src/game/palette";
+import { readRealmWhisper } from "../src/game/quietLordIntrusion";
+import { chapterReadout, touchLayout } from "../src/game/ui/playReadout";
+import { emptySave, SaveStore, type SaveState } from "../src/game/saveState";
 
-// Keep the real inscription and reading lifecycle. Supply an inert drawing
-// surface, a controllable fade clock and a silent stand-in for Web Audio.
-const code = ts.transpileModule(readFileSync("src/game/quietLordIntrusion.ts", "utf8"), {
-  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
-}).outputText;
-function setup(touch = true) {
-  const events = new EventEmitter(), drawings: any[] = [], timers: any[] = [], tweens: any[] = [];
-  let sounds = 0, done = 0, killed = 0;
-  function draw(x = 0, y = 0, value = "", style = { fontSize: "0" }) {
-    const size = parseFloat(style.fontSize), width = value.length * size * .65;
-    const surface: any = new Proxy({
-      x, y, width, height: size * 1.2, scaleY: 1, destroyed: 0,
-      get displayHeight() { return this.height * this.scaleY; },
-      setScale(scale: number) { this.scaleY = scale; return this; },
-      setX(px: number) { this.x = px; return this; },
-      setPosition(px: number, py: number) { this.x = px; this.y = py; return this; },
-      fillRoundedRect(left: number, top: number, w: number, h: number) {
-        Object.assign(this, { left: this.x + left, top: this.y + top, right: this.x + left + w, bottom: this.y + top + h });
-        return this;
-      },
-      destroy() { this.destroyed++; },
-    }, { get: (target, key) => Reflect.get(target, key) ?? (() => surface) });
-    drawings.push(surface);
-    return surface;
+// Use the real reader, save queue and touch page. Only the canvas primitives
+// and the audio-bearing narrator are stand-ins.
+function page() {
+  const events = new EventEmitter();
+  function draw() {
+    const shape: any = new Proxy({ width: 150, height: 28 }, {
+      get: (target, key) => Reflect.get(target, key) ?? (() => shape),
+    });
+    return shape;
   }
   const scene = {
-    events, scale: { width: 1920, height: 1080, displaySize: { width: 360 } },
-    data: new Map(), add: { graphics: draw, text: draw },
-    time: { now: 0, delayedCall(ms: number, fire: () => void) {
-      const timer = { ms, fire, removed: false, remove() { this.removed = true; } };
-      timers.push(timer);
-      return timer;
-    } },
-    tweens: { add(tween: unknown) { tweens.push(tween); }, killTweensOf(objects: unknown[]) { killed += objects.length; } },
+    events, scale: { width: 1920, height: 1080 }, data: new Map(),
+    add: { graphics: draw, text: draw }, time: { now: 0 },
   };
   const reader = new ChapterReading(scene as any, 316);
-  drawings.length = 0;
-  const modules = {
-    "../mobileInput": { screenKeysChosen: () => touch },
-    "../audio/quietLordSting": { playQuietLordIntrusionSting: () => sounds++ },
-    "./ui/chapterReading": { ChapterReading }, "./palette": { SERIF },
+  let next = 0, replay = 0, line = "", byline: string | null | undefined;
+  const narrator = {
+    isWhisper: false,
+    sayRaw(text: string, opts: {speakerName?: string | null; whisper?: boolean} = {}) {
+      line = text;
+      byline = opts.speakerName;
+      this.isWhisper = !!opts.whisper;
+    },
+    replay: () => { replay++; },
+    currentText: () => line,
+    speaker: () => byline,
   };
-  const api: any = {};
-  new Function("require", "exports", code)((id: keyof typeof modules) => modules[id], api);
-  const whisper = (x: number) => api.playQuietLordIntrusion(scene, {
-    x, y: 433, text: "THE BRASS REMEMBERS A DIFFERENT NAME.", onDone: () => done++,
-  });
-  return { events, drawings, timers, tweens, whisper, read: () => reader.show(() => {}, null),
-    counts: () => [sounds, done, killed] };
+  const read = (realm: Parameters<typeof readRealmWhisper>[0], store: SaveStore) => {
+    readRealmWhisper(realm, store, narrator, reader, () => next++);
+  };
+  const key = (key: string, extra = {}) =>
+    reader.handleKey({ key, preventDefault() {}, ...extra } as KeyboardEvent);
+  return {
+    read, reader, key, events, time: scene.time, counts: () => [next, replay],
+    view: () => chapterReadout(null, narrator as unknown as Parameters<typeof chapterReadout>[1], reader),
+  };
 }
 
-await suite("Quiet Lord • keep the whole whisper above touch targets, including at both edges", () => {
-  for (const x of [260, 1660]) {
-    const f = setup();
-    f.whisper(x);
-    const [, line, speaker, scar, stroke] = f.drawings;
-    assert(scar.left >= 0 && scar.right <= 1920 && scar.top >= 0 && scar.bottom < 320, "scar fits the upper lane");
-    assert(line.x === scar.x && speaker.x === line.x && stroke.x > scar.left, "words, speaker and stroke stay together");
-    assert(line.displayHeight * 360 / 1920 > 14, "long line remains legible on a phone");
-    f.events.emit(ChapterReading.STATE_CHANGED);
-    assertEqual(f.counts(), [1, 0, 0], "no reading page yet");
-    f.read();
-    assert(f.timers[0].removed && f.drawings.every(d => d.destroyed === 1), "the whole effect leaves before dialogue");
-    assertEqual(f.counts(), [1, 1, 5], "all five parts stop together");
-    assertEqual(f.events.listenerCount(ChapterReading.STATE_CHANGED), 0, "no stale reader hook");
+const passages = [
+  ["winter-mountain", "WinterMountainScene", "fork1", "i have been listening from the cold."],
+  ["sunken-bell", "SunkenBellScene", "choir", "the silence answers."],
+  ["clockwork-forge", "ClockworkForgeScene", "wave2", "THE BRASS REMEMBERS A DIFFERENT NAME."],
+  ["sky-island", "SkyIslandScene", "temple", "every page goes blank."],
+  ["haunted-wood", "HauntedWoodScene", "crossroads2", "we are all going quiet."],
+] as const;
+await suite("Quiet Lord • all five lines wait for a fresh Continue, leaving Pause and Read again available", () => {
+  for (const [realm, scene, step, line] of passages) {
+    const save = emptySave();
+    save.typewriterAwakened = true;
+    save.checkpoint = { scene, step, data: {} };
+    const store = new SaveStore({ load: async () => null, save: async () => {} }, save);
+    const f = page();
+    f.read(realm, store);
+    const ui = f.view();
+    assertEqual([ui.speaker, ui.caption, ui.whisper, ui.reading, ui.words], ["The Quiet Lord", line, true, "replay", []],
+      "the touch page shows the full original sentence with no live targets");
+    assertEqual(touchLayout(ui, false, false), "story", "the reading buttons replace the alphabet");
+    f.key("Enter");
+    f.time.now = 60_000;
+    f.key(" ", { repeat: true }); f.key("Enter", { metaKey: true }); f.key("a");
+    assert(!f.key("Escape"), "pause can interrupt a whisper");
+    f.key("r"); f.key("R");
+    assertEqual(f.counts(), [0, 2], "idle time, early input, held keys and replay cannot start the encounter");
+    assertEqual(store.get().realms[realm], undefined, "no progress or acknowledgement created by reading");
+    f.events.emit("shutdown");
+    assert(!f.key("Enter") && !f.reader.prompt(), "shutdown releases the reader without consuming the line");
+    assertEqual(f.counts(), [0, 2], "a closed scene cannot start an encounter");
   }
 });
 
-await suite("Quiet Lord • delayed and fading whispers cannot compete with a new speaker", () => {
-  const late = setup();
-  late.read(); late.whisper(950);
-  assertEqual(late.counts(), [0, 1, 0], "already reading, so skip both audio and animation");
-  assertEqual(late.timers.length, 0, "no deferred fade");
-  for (const end of ["fade", "read", "shutdown"]) {
-    const f = setup(false);
-    f.whisper(960);
-    assertEqual(f.drawings[1].y, 433, "keep the original desktop position");
-    assertEqual(f.timers[0].ms, 1920, "unchanged hold timing");
-    f.timers[0].fire();
-    const fade = f.tweens.at(-1);
-    assertEqual(fade.duration, 480, "unchanged fade");
-    if (end === "read") f.read();
-    if (end === "shutdown") f.events.emit("shutdown");
-    fade.onComplete();
-    assertEqual(f.counts(), [1, end === "shutdown" ? 0 : 1, end === "read" ? 5 : 0], "a late fade cannot complete twice or after shutdown");
-    assertEqual(f.events.listenerCount(ChapterReading.STATE_CHANGED), 0, "listener always released");
+await suite("Quiet Lord • acknowledgement saves with the encounter, leaving entry resources and choices intact", async () => {
+  for (const [realm, scene, step] of passages) {
+    for (const fresh of [true, false]) {
+      const save = emptySave();
+      save.typewriterAwakened = true;
+      save.checkpoint = { scene, step, data: { index: 1, statsSoul: 78.5, candles: 2 } };
+      const progress = { cleared: false, choices: { trail: "quiet" }, quietLordFragmentRevealed: false };
+      if (!fresh) save.realms[realm] = progress;
+      const writes: SaveState[] = [];
+      const backend = { load: async () => writes.at(-1) ?? save, save: async (s: SaveState) => { writes.push(s); } };
+      const store = await SaveStore.load(backend);
+      const f = page();
+      f.read(realm, store);
+      f.time.now = 500;
+      f.key(fresh ? "Enter" : " ");
+      assert(!f.key("Enter"), "the next key belongs to the new scene action");
+      assertEqual(f.counts(), [1, 0], "Continue releases the encounter only once");
+      await new Promise<void>(resolve => queueMicrotask(() => queueMicrotask(resolve)));
+      assertEqual(writes.length, 1, "local acknowledgement does not wait on the typing debounce");
+      assertEqual(writes[0].checkpoint, save.checkpoint, "no step or resource change");
+      assertEqual(writes[0].realms[realm], { ...(fresh ? {cleared: false, choices: {}} : progress), quietLordIntruded: true },
+        "acknowledging a line records only that flag");
+      const resumed = page();
+      resumed.read(realm, await SaveStore.load(backend));
+      assertEqual([resumed.reader.prompt(), ...resumed.counts()], [undefined, 1, 0],
+        "a saved whisper never returns on encounter restart");
+      await store.flush();
+      assertEqual(writes.length, 1, "no second delayed save");
+    }
   }
 });

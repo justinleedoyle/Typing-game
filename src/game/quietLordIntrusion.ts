@@ -5,9 +5,8 @@
 //
 // Two entry points use the same visual:
 //
-//   playQuietLordIntrusion — the mid-realm beat per §5.5.10. Dims the screen,
-//     opens a small ink-scar in the world, surfaces a sentence of his text,
-//     then clears. Once per realm.
+//   readRealmWhisper — a single sentence at a safe encounter boundary. The
+//     player can sit with the words, then clear them with Continue.
 //
 //   flashQuietLordFragment — the boss-defeat reveal per §5.5.10. The
 //     accumulating word fragment (A → Ag → Aga → Agai → Again) flashes
@@ -15,12 +14,10 @@
 //     has its own camera flash.
 
 import type Phaser from "phaser";
-import { screenKeysChosen } from "../mobileInput";
-import { ChapterReading } from "./ui/chapterReading";
-import {
-  playQuietLordFragmentSting,
-  playQuietLordIntrusionSting,
-} from "../audio/quietLordSting";
+import type { ChapterReading } from "./ui/chapterReading";
+import type { NarrationManager } from "./narrationManager";
+import type { SaveStore } from "./saveState";
+import { playQuietLordFragmentSting } from "../audio/quietLordSting";
 import { SERIF } from "./palette";
 
 /** How much to shift the cross-out stroke up from the text's bbox centre,
@@ -89,186 +86,38 @@ function playScarEntry(
   });
 }
 
-export interface QuietLordIntrusionOptions {
-  /** Center x of the scratched line. */
-  x: number;
-  /** Center y of the scratched line. */
-  y: number;
-  /** The Lord's text. Will be rendered cream-on-ink with a dark quill stroke
-   *  drawn through it. Keep it short — one line, ≤8 words. */
-  text: string;
-  /** Defaults to 32, enlarged for smaller on-screen keyboard layouts. */
-  fontSize?: number;
-  /** Total visible duration in ms (fade-in + hold + fade-out). Defaults to
-   *  2400 — long enough to read, short enough to feel like an intrusion. */
-  durationMs?: number;
-  /** Fired after cleanup. Caller can use this to resume narration etc. */
-  onDone?: () => void;
-}
+const WHISPERS = {
+  "winter-mountain": "i have been listening from the cold.",
+  "sunken-bell": "the silence answers.",
+  "clockwork-forge": "THE BRASS REMEMBERS A DIFFERENT NAME.",
+  "sky-island": "every page goes blank.",
+  "haunted-wood": "we are all going quiet.",
+} as const;
 
-/** Fire a Quiet Lord intrusion at the given position. Renders the
- *  scratched-out text, animates a quill stroke through it, holds, and
- *  cleans up — also briefly dims the screen behind. The realm scene is
- *  responsible for picking the diegetic moment to call this. */
-export function playQuietLordIntrusion(
-  scene: Phaser.Scene,
-  opts: QuietLordIntrusionOptions,
+/** Called at an encounter boundary, before spawning any targets. Closing a
+ * tab during the whisper brings it back. After Continue, resume the fight. */
+export function readRealmWhisper(
+  realm: keyof typeof WHISPERS,
+  store: SaveStore,
+  narration: Pick<NarrationManager, "sayRaw" | "replay">,
+  reading: Pick<ChapterReading, "show">,
+  next: () => void,
 ): void {
-  // A fast player can finish the encounter before its delayed whisper.
-  // Never start a second line on top of a held conversation.
-  if (ChapterReading.activeIn(scene)) {
-    opts.onDone?.();
+  if (store.get().realms[realm]?.quietLordIntruded) {
+    next();
     return;
   }
-  const width = scene.scale.width;
-  const touch = screenKeysChosen();
-  const ratio = touch ? width / Math.max(1, scene.scale.displaySize.width) : 1;
-  const fontSize = opts.fontSize ?? Math.max(32, Math.min(82, Math.round(16 * ratio)));
-  const speakerSize = Math.max(14, Math.min(56, Math.round(11 * ratio)));
-  const durationMs = opts.durationMs ?? 2400;
-  const fadeInMs = 420;
-  const fadeOutMs = 480;
-  const holdMs = Math.max(0, durationMs - fadeInMs - fadeOutMs);
-
-  // 0) Audio sting — low rumble + whisper, slow attack so it swells under
-  //    the dim and peaks with the quill stroke draw. Scheduled at call time
-  //    against AudioContext.currentTime; runs independently of the scene
-  //    clock so a paused scene can't desync it.
-  playQuietLordIntrusionSting();
-
-  // 1) Brief screen dim so the intrusion lands as its own beat. Sits below
-  //    the text so the cream stays bright against the darkened backdrop.
-  const dim = scene.add
-    .graphics()
-    .setDepth(50)
-    .fillStyle(0x05050a, 1)
-    .fillRect(0, 0, scene.scale.width, scene.scale.height)
-    .setAlpha(0);
-  scene.tweens.add({
-    targets: dim,
-    alpha: 0.35,
-    duration: fadeInMs,
-    ease: "Sine.easeIn",
-  });
-
-  // 2) The scratched-out line. Cream on ink, same serif as the rest of the
-  //    game's typography — looks like the game itself, until the stroke
-  //    cuts through it.
-  // On the typewriter layout the normal narration is below the picture.
-  // Use its vacant upper lane instead of drawing across moving targets.
-  const y = touch ? 92 + fontSize : opts.y;
-  const text = scene.add
-    .text(opts.x, y, opts.text, {
-      fontFamily: SERIF,
-      fontSize: `${fontSize}px`,
-      fontStyle: "italic",
-      color: "#f3ead2",
-    })
-    .setOrigin(0.5)
-    .setDepth(52)
-    .setAlpha(0);
-  // Clamp the whole inscription, not just its enemy anchor. The long
-  // all-capitals Forge line is wider than the original edge allowance.
-  const textWidth = Math.min(width - 152, text.width);
-  if (textWidth < text.width) text.setScale(textWidth / text.width);
-  const half = textWidth / 2 + 72;
-  const x = Math.min(width - half, Math.max(half, opts.x));
-  text.setX(x);
-  // Give the scar a speaker, so its words read as a whisper beside live
-  // targets. The scratched sentence, timing and underlying challenge stay intact.
-  const speaker = scene.add
-    .text(x, y - text.displayHeight / 2 - speakerSize * .64, "The Quiet Lord · whisper", {
-      fontFamily: SERIF,
-      fontSize: `${speakerSize}px`,
-      color: "#d4bddc",
-    })
-    .setOrigin(0.5)
-    .setDepth(52)
-    .setAlpha(0);
-  const scar = createQuietLordScar(
-    scene,
-    x,
-    y - speakerSize / 2,
-    textWidth + 96,
-    Math.max(fontSize + 58, text.displayHeight + speakerSize * 1.6 + 32),
-    51,
-  );
-  playScarEntry(scene, scar, fadeInMs);
-  scene.tweens.add({
-    targets: [text, speaker],
-    alpha: 1,
-    duration: fadeInMs,
-    ease: "Sine.easeOut",
-  });
-
-  // 3) Quill cross-out stroke. Draws horizontally through the text's visual
-  //    midline. Phaser's text origin=0.5 sits below the glyph centre because
-  //    the bbox includes descender space; pure-uppercase strings hug the top
-  //    of that bbox while mixed-case spreads further down. Offset by a
-  //    fraction of fontSize, scaled by how many lowercase letters are in
-  //    the text, so the stroke cuts through cleanly in both cases.
-  const strokeWidth = textWidth + 24;
-  const strokeStartX = x - strokeWidth / 2;
-  const strokeY = y - fontSize * text.scaleY * STROKE_OFFSET_RATIO;
-  const stroke = scene.add
-    .graphics()
-    .setDepth(53)
-    .lineStyle(6, 0x0b0a0f, 1);
-  stroke.beginPath();
-  stroke.moveTo(0, 0);
-  stroke.lineTo(strokeWidth, 0);
-  stroke.strokePath();
-  stroke.x = strokeStartX;
-  stroke.y = strokeY;
-  // Reveal the stroke via a horizontal scale grow — the graphic's local
-  // origin is at strokeStartX (its 0 point), so scaling x from 0 → 1
-  // grows the stroke left-to-right like a quill draw.
-  stroke.scaleX = 0;
-  stroke.alpha = 0;
-  scene.tweens.add({
-    targets: stroke,
-    alpha: 1,
-    duration: 120,
-    delay: 280,
-    ease: "Sine.easeIn",
-  });
-  scene.tweens.add({
-    targets: stroke,
-    scaleX: 1,
-    duration: 380,
-    delay: 280,
-    ease: "Sine.easeOut",
-  });
-
-  // Leave both the art and the next speaker clear even when typing
-  // finishes before the fade. A pause alone is not a new reading stop.
-  const objects = [text, speaker, stroke, scar, dim];
-  let active = true;
-  const detach = () => {
-    active = false;
-    scene.events.off(ChapterReading.STATE_CHANGED, onReading);
-    scene.events.off("shutdown", detach);
-  };
-  const finish = () => {
-    if (!active) return;
-    detach();
-    for (const object of objects) object.destroy();
-    opts.onDone?.();
-  };
-  const onReading = () => {
-    if (!ChapterReading.activeIn(scene)) return;
-    hold.remove();
-    scene.tweens.killTweensOf(objects);
-    finish();
-  };
-  const hold = scene.time.delayedCall(fadeInMs + holdMs, () => {
-    scene.tweens.add({
-      targets: objects, alpha: 0, duration: fadeOutMs, ease: "Sine.easeIn",
-      onComplete: finish,
+  narration.sayRaw(WHISPERS[realm], { speakerName: "The Quiet Lord", whisper: true });
+  reading.show(() => {
+    store.update(save => {
+      const progress = save.realms[realm] ??= { cleared: false, choices: {} };
+      progress.quietLordIntruded = true;
+      // Commit the acknowledgement on the checkpoint's immediate local
+      // write path, preserving its step, choices and entry resources.
+      if (save.checkpoint) save.checkpoint = { ...save.checkpoint };
     });
-  });
-  scene.events.on(ChapterReading.STATE_CHANGED, onReading);
-  scene.events.once("shutdown", detach);
+    next();
+  }, () => narration.replay());
 }
 
 export interface QuietLordFragmentOptions {

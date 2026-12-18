@@ -10,6 +10,7 @@ import { emptySave, SaveStore, type SaveState } from "../src/game/saveState";
 import { TypingInputController } from "../src/game/typingInput";
 import { winterReturnPending } from "../src/game/winterReturnRoute";
 import { SessionStats } from "../src/game/sessionStats";
+import { readRealmWhisper } from "../src/game/quietLordIntrusion";
 import { assert, assertClose, assertEqual, suite } from "./_assert";
 
 const url = new URL("../src/scenes/WinterMountainScene.ts", import.meta.url);
@@ -17,6 +18,7 @@ const source = ts.createSourceFile(url.pathname, readFileSync(url, "utf8"), ts.S
 const owner = source.statements.find(ts.isClassDeclaration)!;
 const names = ["init", "preload", "updateWrenGlow", "checkpoint", "savedStageData", "hasSavedPassage", "startHuntressBranch",
   "choiceCallbacks", "clearActiveTargets", "showCompanionAnswer", "registerActiveTarget", "resumeWinter",
+  "afterWolfDefeated", "onWaveCleared", "showFirstFork",
   "runPassageChain", "winterPassageOwnerBinding", "winterPassageWordPosition", "fadeOutHuntress",
   "clearHuntressHorn", "transferHuntressHorn", "holdWinterProp", "presentWinterPassageReaction", "clearWinterForkCues", "onKeyDown", "makeWinterForkWord",
   "addWinterAftermathPainting", "fitWinterAftermathPainting", "showCairnCue", "showPeltCue", "receivePeltVisual", "clearHeldPelt", "winterForkChoiceWordPosition", "startFork1", "fadeInHuntress", "showFireflyCue", "startFork2", "startAftermathPassage", "startFoxGate", "showFoxRefusalDeparture", "dismissFoxCompanion", "startTrueNamePassage"];
@@ -40,7 +42,7 @@ const huntressFactory = npcSource.statements.find(node => ts.isFunctionDeclarati
 const npcCode = ts.transpileModule(`const ${huntressHeight.getText(npcSource)};\n${huntressFactory.getText(npcSource).replace(/^export /, "")}`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
 const makeHuntressSprite = new Function(npcCode + ";return makeHuntressSprite;")();
 const globals = {
-  foxCanReturn, winterAftermathHint,
+  foxCanReturn, winterAftermathHint, readRealmWhisper,
   ...winterFoxCareBindings,
     attachWrenHeldProp: attachWrenHeldPropFixture,
     // Artwork failure lifecycle is covered by assetLoadRecovery.test; this fixture isolates staging.
@@ -399,6 +401,9 @@ function aftermathFixture(reduced = false) {
   const stats = new SessionStats();
   stats.bankSoulFraction(0.3);
   const bodies: any[] = [], images: any[] = [], tweens: any[] = [], gates: Array<() => void> = [], targets: any[] = [], timers: any[] = [], tasks: string[] = [];
+  const whispers: Array<{ line: string; speakerName: string; whisper: boolean }> = [];
+  let replayWhisper: (() => void) | undefined;
+  let replays = 0;
   const state: any = { realms: { "winter-mountain": { cleared: false, choices: {} } }, satchel: [], almanacLore: [] };
   let foxEntries = 0;
   Object.assign(s, {
@@ -414,7 +419,10 @@ function aftermathFixture(reduced = false) {
       setPosition(x: number, y: number) { Object.assign(this, {x, y}); return this; }, setAlpha() { return this; }, getIndex(child: any) { return this.children.indexOf(child); }, addAt(child: any, index: number) { this.children.splice(index, 0, child); child.parentContainer = this; } }, wrenSprite: {},
     typingInput: { getStats: () => stats },
     store: { get: () => state, update: (fn: (state: any) => void) => fn(state), setCheckpoint: (value: any) => { state.checkpoint = structuredClone(value); } },
-    narration: { say: noop, bottom: () => 300 }, setNarrator: noop, band: { setObjective: (text: string) => tasks.push(text) },
+    narration: { say: noop, bottom: () => 300, replay: () => replays++,
+      sayRaw: (line: string, opts: { speakerName: string; whisper: boolean }) => whispers.push({ line, ...opts }) },
+    reading: { show(next: () => void, replay: () => void) { replayWhisper = replay; s.readThen(next); } },
+    setNarrator: noop, band: { setObjective: (text: string) => tasks.push(text) },
     readThen(next: () => void) { assertEqual(gates.length, 0, "each aftermath result retains exactly its existing single Continue"); gates.push(next); },
     makeWord(options: any) { return { ...options, getAnchorX: () => options.x, getAnchorY: () => options.y }; },
     registerActiveTarget(...words: any[]) { targets.push(...words); }, clearActiveTargets: noop, clearForkChoiceWordAnchors: noop,
@@ -461,8 +469,51 @@ function aftermathFixture(reduced = false) {
   });
   s.wrenContainer.children.push(s.wrenSprite);
   return { s, bodies, images, tweens, gates, targets, state, timers, tasks, foxEntries: () => foxEntries,
+    whispers, replay: () => replayWhisper!(), replays: () => replays,
     next() { const next = gates.shift(); assert(next, "the original aftermath response is held"); next!(); } };
 }
+
+await suite("Winter whisper: finishing the pair saves the safe fork before reading and restores only unread words", async () => {
+  let persisted = emptySave();
+  persisted.typewriterAwakened = true;
+  const backend = { load: async () => structuredClone(persisted), save: async (v: SaveState) => { persisted = structuredClone(v); } };
+  const reload = async () => {
+    const f = aftermathFixture();
+    f.s.init({ store: await SaveStore.load(backend) });
+    f.s.resumeWinter();
+    return f;
+  };
+  const f = aftermathFixture();
+  const first = { isDefeated: () => true }, second = { isDefeated: () => false };
+  Object.assign(f.s, { store: await SaveStore.load(backend), fork1Choice: null, waveIndex: 1, waveActive: true, wolves: [first, second] });
+  f.s.afterWolfDefeated(first);
+  assertEqual([f.s.waveActive, f.gates.length, f.whispers, f.timers], [true, 0, [], []], "no interruption while one target remains");
+  second.isDefeated = () => true;
+  f.s.afterWolfDefeated(second);
+  await f.s.store.flush();
+  assertEqual([f.s.waveActive, persisted.checkpoint?.step, f.timers.map(t => t.ms)], [false, "fork1", [900]],
+    "the last wolf leaves a durable checkpoint before the existing exit finishes");
+  f.timers.shift().next();
+  assertEqual(f.whispers, [{ line: "i have been listening from the cold.", speakerName: "The Quiet Lord", whisper: true }],
+    "the original line now belongs to its own named speaker");
+  assertEqual([f.targets, f.gates.length, f.tasks, f.timers], [[], 1, [""], []], "no fork, instruction or timer races the reader");
+  f.replay();
+  await f.s.store.flush();
+  assertEqual([f.replays(), f.gates.length, persisted.realms["winter-mountain"].quietLordIntruded], [1, 1, undefined],
+    "Read again does not consume the interruption");
+  const held = await reload();
+  assertEqual([held.whispers, held.targets, held.gates.length], [f.whispers, [], 1], "reloading an unread line restores it without respawning the wolves");
+  held.next();
+  await held.s.store.flush();
+  const choices = ["save the huntress", "follow the fireflies"];
+  assertEqual(held.targets.map(t => t.word), choices, "Continue opens both choices together");
+  assertEqual([persisted.realms["winter-mountain"].quietLordIntruded, persisted.checkpoint?.step, persisted.realms["winter-mountain"].choices],
+    [true, "fork1", { fox: "spared" }], "only the whisper is acknowledged and earlier choices survive");
+  const read = await reload();
+  assertEqual([read.whispers, read.gates.length, read.targets.map(t => t.word)], [[], 0, choices],
+    "reloading the acknowledged fork does not repeat the interruption");
+  await read.s.store.flush();
+});
 
 await suite("Winter choices: rapid opposite input, stale exits and a reload during the winning fade preserve the first answer", async () => {
   for (const [step, key, first, second] of [
@@ -492,13 +543,14 @@ await suite("Winter choices: rapid opposite input, stale exits and a reload duri
       typingInput: input, makeWord, makeFoxWord: makeWord, resetWrenToWinterStage: noop,
       clearHeldurWordAnchors: noop, clearFoxWordAnchors: noop, dismissRevisitMemoryCue: noop,
       clearActiveTargets: Winter.prototype.clearActiveTargets, registerActiveTarget: Winter.prototype.registerActiveTarget,
-      reading: { handleKey: () => false }, setShiftHeld: noop, setAltHeld: noop, startFoxGate: Winter.prototype.startFoxGate,
+      reading: { ...s.reading, handleKey: () => false }, setShiftHeld: noop, setAltHeld: noop, startFoxGate: Winter.prototype.startFoxGate,
       startHuntressBranch: () => visits.push("huntress"), startFireflyBranch: () => visits.push("firefly"),
       startAftermathPassage: (choice: string) => visits.push(choice),
       settleFoxByWren: (next: () => void) => { visits.push("accepted"); next(); },
       dismissFoxCompanion: () => visits.push("declined"),
     });
     s.init({ store }); s.resumeWinter();
+    if (step === "fork1") gates.shift()!();
     await store.flush(); // Finish the entry checkpoint before testing the final key's independent write.
     const type = (text: string) => {
       for (const key of text) s.onKeyDown({ key, preventDefault: noop, shiftKey: false, altKey: false });
@@ -551,11 +603,11 @@ await suite("Winter fork labels: original choices sit close to their own Huntres
     const f = aftermathFixture(reduced);
     const entered: Array<[string, number]> = [];
     Object.assign(f.s, {
-      fork1Choice: null, narration: { say: noop, bottom: () => captionBottom },
+      fork1Choice: null, narration: { ...f.s.narration, bottom: () => captionBottom },
       startHuntressBranch: (wave: number) => entered.push(["huntress", wave]),
       startFireflyBranch: (wave: number) => entered.push(["firefly", wave]),
     });
-    f.s.startFork1(2);
+    f.s.startFork1(2); f.next();
     const huntress = f.s.huntressSprite, fireflies = f.s.fireflyCue;
     const entrance = f.tweens.find(tween => tween.targets === fireflies && typeof tween.y === "number");
     fireflies.y = entrance.y; entrance.onComplete?.();
@@ -579,7 +631,7 @@ await suite("Winter fork labels: original choices sit close to their own Huntres
   const f = aftermathFixture();
   let resumedWave = -1;
   Object.assign(f.s, { fork1Choice: null, startFireflyBranch: (wave: number) => { resumedWave = wave; } });
-  f.s.startFork1(2); f.targets[1].onSettled(); f.targets[1].onComplete();
+  f.s.startFork1(2); f.next(); f.targets[1].onSettled(); f.targets[1].onComplete();
   assertEqual([f.s.fork1Choice, resumedWave], ["firefly", 2], "the opposite native choice retains its original consequence too");
 });
 

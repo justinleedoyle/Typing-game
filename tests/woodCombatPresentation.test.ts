@@ -3,6 +3,7 @@ import ts from "typescript";
 import { assert, assertClose, assertEqual, suite } from "./_assert";
 import { advanceDurationMs, dangerRamp } from "../src/game/movingWordMath";
 import { HAUNTED_WOOD_BASE_BANK, woodWardWord } from "../src/game/wordBank";
+import { readRealmWhisper } from "../src/game/quietLordIntrusion";
 
 function source(path: string) {
   const url = new URL(path, import.meta.url);
@@ -22,13 +23,13 @@ function actualWood(names: string[], globals: Record<string, unknown> = {}) {
 
 await suite("Wood live wards: held story yields the top lane before every ghost batch", () => {
   const Wood = actualWood([
-    "startCrossroads1", "beginCrossroads1", "startCrossroads2", "beginCrossroads2",
+    "startCrossroads1", "beginCrossroads1", "startCrossroads2", "beginCrossroads2", "sendSecondSpirits",
     "startCrossroads3", "beginCrossroads3", "startBossFight", "spawnBossWaveA",
-    "onBossWaveACleared", "spawnBossWaveB", "spawnGhostsByDirection", "quietLordIntrusionAnchor",
+    "onBossWaveACleared", "spawnBossWaveB", "spawnGhostsByDirection",
   ], {
     playWaveSting() {}, reducedMotion: () => true, HAUNTED_WOOD_BASE_BANK, woodWardWord,
     pickAdaptiveWords: (_bank: unknown, count: number) => ["still", "vapor", "crypt", "hush"].slice(0, count),
-    playQuietLordIntrusion() {},
+    readRealmWhisper,
   });
   const cases = [
     ["startCrossroads1", ["west", "east", "north"], 300, 0],
@@ -50,7 +51,11 @@ await suite("Wood live wards: held story yields the top lane before every ghost 
     Object.assign(s, {
       checkpoint() {},
       ghosts: [], activeTargets: [], fork2Choice: "bargain", scale: { width: 1920, height: 1080 },
-      narration: { say: (line: string) => { caption = line; }, clear: () => { caption = ""; clears += 1; } },
+      narration: {
+        say: (line: string) => { caption = line; }, sayRaw: (line: string) => { caption = line; },
+        clear: () => { caption = ""; clears += 1; },
+      },
+      reading: { show: (next: () => void) => gates.push(next) },
       setNarrator: (line: string) => { caption = line; },
       band: { setObjective: (line: string) => { objective = line; } },
       readThen: (next: () => void) => gates.push(next), announceCombatLoadout: (next: () => void) => next(),
@@ -70,7 +75,15 @@ await suite("Wood live wards: held story yields the top lane before every ghost 
     assert(caption.length > 0 && clears === 0, `${entry}: story remains readable until Continue`);
     assertEqual(ghosts.length, 0, `${entry}: no deadline begins behind the held story`);
     assertEqual(gates.length, 1, `${entry}: one deliberate gate owns the transition`);
-    gates[0]();
+    gates.shift()!();
+    if (entry === "startCrossroads2") {
+      assertEqual([caption, objective, gates.length, ghosts.length, timers.length, waveProcs],
+        ["we are all going quiet.", "", 1, 0, 0, 0], "the whisper has the entire clearing before the north ward enters");
+      assert(!save.realms["haunted-wood"].quietLordIntruded, "an open whisper has not been acknowledged");
+      gates.shift()!();
+      assert(save.realms["haunted-wood"].quietLordIntruded, "Continue records the whisper");
+    }
+    assertEqual(gates.length, 0, "no unread card remains at the start of combat");
     if (preparationDelay) {
       assertEqual(ghosts.length, 0, `${entry}: existing boss preparation delay remains`);
       assertEqual(timers[0].ms, preparationDelay, `${entry}: original preparation duration is preserved`);
@@ -80,19 +93,6 @@ await suite("Wood live wards: held story yields the top lane before every ghost 
     assertEqual(ghosts.map(ghost => ghost.delay), directions.map((_direction, i) => i * stagger), `${entry}: stagger timing is unchanged`);
     assert(/↑\s*\.\s+↓\s*!\s+←\s*,\s+→\s*\?/.test(objective), `${entry}: direction guide remains in the console`);
     assertEqual([clears, waveProcs], [1, 1], `${entry}: one batch clears the card and arms existing combat procs once`);
-  }
-});
-
-await suite("Wood whispers: the intrusion stays above the earliest active north ward", () => {
-  const Wood = actualWood(["quietLordIntrusionAnchor", "spawnPositionFor"]);
-  for (const width of [1366, 1920, 2450]) {
-    const s = new Wood(); s.scale = { width, height: 1080 };
-    const whisper = s.quietLordIntrusionAnchor();
-    const north = s.spawnPositionFor("north", 0);
-    assertEqual(whisper.x, width / 2, "whisper uses the cleared caption lane instead of following a live enemy");
-    const scarBottom = whisper.y + (32 + 58) / 2; // actual intrusion font32 + scar padding58
-    const wardTop = north.restY - 92 - 30; // actual ghost anchor offset, with conservative glyph bounds
-    assert(scarBottom + 24 < wardTop, "scar and stroke leave a margin before the first overhead ward");
   }
 });
 

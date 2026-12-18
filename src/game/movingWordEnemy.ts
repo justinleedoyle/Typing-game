@@ -451,6 +451,9 @@ export class MovingWordEnemy {
       word: this.cfg.word,
       x: this.cfg.wordAnchorX ?? this.cfg.container.x,
       y: this.cfg.wordAnchorY ?? this.cfg.restY + this.anchorOffsetY,
+      // Directional spirits keep their compass order. Otherwise the words
+      // by the keyboard follow the same lanes, even after a knockback.
+      laneX: this.cfg.direction ? undefined : this.cfg.wordAnchorX ?? this.cfg.restX,
       // Keep the word clear of the approaching body. It sits above
       // world actors/tethers, while the console and pause UI retain their layers.
       depth: 70,

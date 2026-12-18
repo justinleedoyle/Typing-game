@@ -66,6 +66,7 @@ function guide(close: () => void): RecoveryDialog {
     ["Read at your pace", "Tap Continue or press Enter or Space. Read again (R) repeats a line. Keys return when it’s time to type."],
     ["Use the keys", "⇧ makes one capital. ⇪ keeps capitals on until you tap it again. ␣ means Space."],
     ["Change your mind", "⌫ undoes a letter. Release or Esc clears the word. With no word started, Pause or Esc opens the menu."],
+    ["Meet the pack", "Type one wolf’s word at a time. Heart shows your accuracy. Correct letters fill Soul for optional spells."],
     ["Keep your place", "This browser remembers checkpoints. Use Save & return before leaving. Move a journey copies your save to another browser or site."],
   ]) {
     const row = part("p", "guide-line");

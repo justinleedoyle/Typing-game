@@ -11,11 +11,28 @@ const STORE_KEY = "chapter-presentation-store";
  * Only register objects whose visibility is fixed when they are created. */
 export function tuckAwayForStory(scene: Phaser.Scene, ...objects: Phaser.GameObjects.Components.Visible[]): void {
   const instruments = objects.filter(object => object.visible);
-  const apply = (reading: boolean) => {
-    for (const instrument of instruments) instrument.setVisible(!reading);
+  showInstruments(scene, undefined, ...instruments);
+}
+
+/** A meter introduced later must also stay hidden when switching between
+ * the touch page and a hardware keyboard. Its value can still accumulate. */
+export function showInstruments(scene: Phaser.Scene, when: (() => boolean) | undefined,
+  ...instruments: Phaser.GameObjects.Components.Visible[]): void {
+  let inReadout = false;
+  const update = () => {
+    const visible = !inReadout && (!when || when());
+    for (const instrument of instruments) if (instrument.visible !== visible) instrument.setVisible(visible);
   };
+  const apply = (reading: boolean) => { inReadout = reading; update(); };
+  if (when) {
+    update();
+    scene.events.on("preupdate", update);
+  }
   scene.events.on("almanac-story-view", apply);
-  scene.events.once("shutdown", () => scene.events.off("almanac-story-view", apply));
+  scene.events.once("shutdown", () => {
+    if (when) scene.events.off("preupdate", update);
+    scene.events.off("almanac-story-view", apply);
+  });
 }
 
 /** Bind the shared player preferences before a scene creates its artwork. */

@@ -22,7 +22,7 @@ import { showLowHeartFeedback } from "../game/lowHeartFeedback";
 import { NarrationManager } from "../game/narrationManager";
 import { PALETTE, PALETTE_HEX, SERIF } from "../game/palette";
 import { isPuristToggleKey, togglePuristMode } from "../game/purist";
-import { flashQuietLordFragment, playQuietLordIntrusion } from "../game/quietLordIntrusion";
+import { flashQuietLordFragment, readRealmWhisper } from "../game/quietLordIntrusion";
 import {
   BIND_BEAT_FREEZE_MS,
   type CombatLoadout,
@@ -191,8 +191,6 @@ export class HauntedWoodScene extends Phaser.Scene {
   private fork1Choice: "offering" | "bone-flute" | null = null;
   private fork2Choice: "bargain" | "force" | null = null;
   private companionChoice: "call" | "leave" | null = null;
-  /** True after the Quiet Lord's §5.5.10 intrusion has fired this playthrough. */
-  private quietLordIntruded = false;
 
   // Tier 4 — relics from earlier realms shape this realm's combat. Wood is the
   // last realm, so this is the richest satchel: warm-light softens the mist's
@@ -304,8 +302,6 @@ export class HauntedWoodScene extends Phaser.Scene {
     this.wispCatCompanion = null;
     this.cat = undefined;
     this.wispCatWordAnchors = [];
-    this.quietLordIntruded =
-      this.store.get().realms["haunted-wood"]?.quietLordIntruded ?? false;
   }
 
   preload(): void {
@@ -1237,6 +1233,11 @@ export class HauntedWoodScene extends Phaser.Scene {
 
   private beginCrossroads2(): void {
     this.checkpoint("crossroads2");
+    this.band.setObjective("");
+    readRealmWhisper("haunted-wood", this.store, this.narration, this.reading, () => this.sendSecondSpirits());
+  }
+
+  private sendSecondSpirits(): void {
     playWaveSting();
     if (!reducedMotion(this)) this.cameras.main.shake(220, 0.005);
     this.pulseWoodWave();
@@ -1246,33 +1247,6 @@ export class HauntedWoodScene extends Phaser.Scene {
     this.ghosts = [];
     this.onWaveCleared = () => this.onCrossroads2Cleared();
     this.spawnGhostsByDirection(directions, 280);
-
-    // §5.5.10 — for a few seconds the ghosts speak his fragment instead of
-    // their own grievances. Fires once on the second crossroads — late
-    // enough that the punctuation-direction mapping is in muscle memory.
-    if (!this.quietLordIntruded) {
-      const wave = this.ghosts;
-      this.time.delayedCall(2000, () => {
-        if (wave !== this.ghosts || this.checkpointStep !== "crossroads2" || this.quietLordIntruded) return;
-        this.quietLordIntruded = true;
-        this.store.update((s) => {
-          const realm = s.realms["haunted-wood"];
-          if (realm) realm.quietLordIntruded = true;
-        });
-        const anchor = this.quietLordIntrusionAnchor();
-        playQuietLordIntrusion(this, {
-          x: anchor.x,
-          y: anchor.y,
-          text: "we are all going quiet.",
-        });
-      });
-    }
-  }
-
-  private quietLordIntrusionAnchor(): { x: number; y: number } {
-    // Narration yields this lane before a live wave. Keeping the scar here
-    // avoids the north ghost's word at248 and the side ghosts' moving labels.
-    return { x: this.scale.width / 2, y: 120 };
   }
 
   private onCrossroads2Cleared(): void {

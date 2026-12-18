@@ -4,6 +4,7 @@ import ts from "typescript";
 import type Phaser from "phaser";
 import { acknowledgeGameInterruption, installGameInterruptionTracker, installTweenPauseClock, needsInterruptionPause } from "../src/game/sceneInterruption";
 import { assert, assertEqual, suite } from "./_assert";
+import { ChapterReading } from "../src/game/ui/chapterReading";
 
 // Exercise the installed engine's full TweenManager and Clock unchanged. Only
 // the renderer and wall clock are inert; no tween stepping math is reproduced.
@@ -21,7 +22,7 @@ const hudConstants = hudSource.statements.filter(ts.isVariableStatement).map(sta
 const hudCode = ts.transpileModule(`${hudConstants}\nclass Hud { ${hudMethods} }`, {
   compilerOptions: { target: ts.ScriptTarget.ES2022 },
 }).outputText;
-const Hud = new Function("PALETTE_HEX", `${hudCode}; return Hud;`)({ ember: 0 });
+const Hud = new Function("PALETTE_HEX", "ChapterReading", `${hudCode}; return Hud;`)({ ember: 0 }, ChapterReading);
 
 function withClock(work: (wall: { now: number }) => void): void {
   const original = Date.now;
@@ -165,12 +166,19 @@ await suite("scene interruption: low-Heart encouragement threshold and cooldown 
   try {
     let cues = 0, heart = 10;
     const hud = new Hud();
-    Object.assign(hud, { pulseMs: 0, lowHeartSinceMs: null, lowHeartLastFiredMs: -Infinity,
+    const scene = { events: new EventEmitter() };
+    const reader = Object.assign(Object.create(ChapterReading.prototype), { scene });
+    Object.assign(hud, { scene, pulseMs: 0, lowHeartSinceMs: null, lowHeartLastFiredMs: -Infinity,
       currentHeart: 100, showSoul: false, heartPips: [],
       opts: { getHeart: () => heart, onSustainedLowHeart: () => cues++ },
       maybePulseRow() {}, renderRow() {}, pulseRow() {},
     });
     const frame = (ms: number) => { wall += ms; hud.tick(ms); };
+    frame(0); frame(2500);
+    reader.publishReading(true);
+    frame(500); frame(60_000);
+    assertEqual([cues, hud.lowHeartSinceMs], [0, null], "a story or lesson cannot acquire an unrelated low-Heart line");
+    reader.publishReading(false);
     frame(0); frame(1000);
     wall += 60_000; frame(0);
     assertEqual(cues, 0, "a minute away cannot fabricate three seconds of sustained low Heart");

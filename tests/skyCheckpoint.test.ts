@@ -3,6 +3,7 @@ import ts from "typescript";
 import { SaveStore, emptySave, migrate, type SaveState } from "../src/game/saveState";
 import { SessionStats } from "../src/game/sessionStats";
 import { resolveCombatLoadout } from "../src/game/relicEffects";
+import { readRealmWhisper } from "../src/game/quietLordIntrusion";
 import { rememberRealmFork, resolveRealmFork, rememberCompanionDecision, resolveCompanionDecision } from "../src/game/realmChoices";
 import { SKY_STEPS } from "../src/game/skyCheckpoint";
 import { assert, assertEqual, suite } from "./_assert";
@@ -15,7 +16,7 @@ const source = ts.createSourceFile(url.pathname, readFileSync(url, "utf8"), ts.S
 const owner = source.statements.find(ts.isClassDeclaration)!;
 const methods = ["init", "checkpoint", "savedStageData", "resumeSky", "settleResumedActor", "resumePath", "resumeBoss", "stageSkyRevisitAftermath", "restoreEttaBookPose", "setEttaCarryPose", "updateEttaBookCarry", "showEttaBookCue", "clearEttaBookCue", "resumeEttaBook", "finishRestoredEttaBook",
   "runPathBeats", "startLanternLighter", "onLighterConvoComplete", "startFirstSpiritEncounter", "beginFirstSpiritEncounter", "startFirstSpiritEncounterFixed", "defeatSpirit", "spiritReachesWren", "onFirstEncounterCleared",
-  "startAct2", "startTemple", "onPhraseResolved", "quietLordIntrusionAnchor", "onTempleCleared", "startSealedScrollTemple", "startEttaEncounter", "startEttaHelp", "moveEttaBook", "startFork1", "startFork1HelpEtta", "setEttaHelpBeaconBright", "fitBeaconPainting", "startFork1StealFlame", "startAct3",
+  "startAct2", "startTemple", "beginTemple", "onPhraseResolved", "onTempleCleared", "startSealedScrollTemple", "startEttaEncounter", "startEttaHelp", "moveEttaBook", "startFork1", "startFork1HelpEtta", "setEttaHelpBeaconBright", "fitBeaconPainting", "startFork1StealFlame", "startAct3",
   "startBossPhase1", "startBossPhase2", "startBossPhase3", "onBossDefeated", "startFork2", "startFork2KindEnding", "startFork2CutTether", "releaseFork2Spirit", "startLanternMothGate", "showMothAnswer", "restoreMothPerch",
   "startTrueNamePassage", "startEnding", "commitFork", "runPassageChain", "applyOneShot",
   "onKeyDown", "readThen", "lockChoice", "settleForkChoice", "settleMothChoice", "registerActiveTarget", "clearActiveTargets",
@@ -35,7 +36,7 @@ const globals = {
   makeWrenCarryHands: (scene: any) => { const hands = prop(); scene.carryHandBuilds.push(hands); return hands; },
   addLocalGroundShadow: () => prop(), applySceneActorLighting: noop,
   addIdleBreath: noop, playWrenFocus: noop, playWrenAction: noop, playChime: noop, playActorAttention: noop, playWaveSting: noop,
-  playWrenHurt: noop, playQuietLordIntrusion: noop, flashQuietLordFragment: noop, playBellToll: noop, playSparkZap: noop,
+  playWrenHurt: noop, readRealmWhisper, flashQuietLordFragment: noop, playBellToll: noop, playSparkZap: noop,
   playBodyImpact: noop, playClaimLine: noop, playBodyTypePulse: noop, playRealmReturnDeparture: noop,
   pickAdaptiveWords: (words: string[], count: number) => words.slice(0, count),
   SKY_ISLAND_WORD_BANK: ["lantern", "scholar", "summits"], SKY_ISLAND_PHRASE_BANK: ["one phrase", "two phrases", "three phrases", "four phrases"],
@@ -73,7 +74,8 @@ function fixture(initial?: SaveState, reduced = false) {
     tweens: { killTweensOf: (body: any) => tweens.filter(tween => tween.targets === body).forEach(tween => tween.cancelled = true),
       add(options: any) { const tween = { ...options, stop: noop }; tweens.push(tween); return tween; } },
     cameras: { main: { shake: noop, fadeOut: noop, once: noop } },
-    band: { setObjective: noop }, narration: { say: (text: string) => captions.push(text) }, setNarrator: (text: string) => captions.push(text),
+    band: { setObjective: noop }, narration: { say: (text: string) => captions.push(text), sayRaw: (text: string) => captions.push(text) },
+    setNarrator: (text: string) => captions.push(text), reading: { show: (next: () => void) => scene.readThen(next) },
     readThen(next: () => void) { assert(gates.length === 0, "one native reading gate owns continuation"); gates.push(next); },
     dismissPathCue: noop, setAmbientLanternFieldAlpha: noop, setTempleBeamsActive: noop, pulseSkyWave: noop, playScholarStagePulse: noop,
     clearActiveTargets() { scene.activeTargets = []; }, registerActiveTarget(...values: any[]) { targets.push(...values); scene.activeTargets = values; },
@@ -242,7 +244,7 @@ await suite("Sky first spirits: actual final defeat survives reload during the b
 await suite("Sky encounters: restart uses entry resources and preserves completed one-shot consumption", async () => {
   const f = fixture(); for (const hit of [true, true, false, true, true]) f.stats.record(hit);
   f.stats.bankSoulFraction(.45); f.scene.usedOneShots = ["toll-strike"];
-  f.scene.startTemple(1); const entry = structuredClone(f.store.get().checkpoint);
+  f.scene.startTemple(1); f.next(); const entry = structuredClone(f.store.get().checkpoint);
   f.stats.spendSoul(10); f.stats.record(false); f.scene.usedOneShots.push("jam-foe");
   assertEqual(f.store.get().checkpoint, entry, "abandoning combat never combines restarted foes with partially spent resources");
   const restored = await f.reload(); restored.scene.resumeSky();
@@ -278,36 +280,31 @@ await suite("Sky scrolls: stop offering a copy in the gap but preserve a second 
   await f.flush();
 });
 
-await suite("Sky intrusion: the actual second gate keeps its scar clear of both scrolls and Wren", async () => {
-  const f = fixture(); f.scene.startTemple(1);
-  const rows = f.scene.phraseSpawns.map((phrase: any) => phrase.y);
-  assertEqual(rows, [320, 430], "the actual two-scroll gate retains its authored rows");
-  f.scene.activePhrases.forEach((phrase: any, index: number) => Object.assign(phrase, {
-    isResolved: () => false, getProgress: () => index === 0 ? 0.4 : 0.2,
-    getX: () => index === 0 ? 640 : 1280, getY: () => phrase.y,
-  }));
-  const anchor = f.scene.quietLordIntrusionAnchor();
-  const scarHalfHeight = (32 + 58) / 2;
-  const bannerHalfHeight = 72 / 2;
-  assertEqual(anchor.x, 640, "the most advanced live scroll retains the original horizontal association");
-  assert(anchor.y - scarHalfHeight >= Math.max(...rows) + bannerHalfHeight + 8,
-    "the complete ink scar leaves a readable margin below both moving banner rows");
-  assert(anchor.y + scarHalfHeight + 8 <= f.scene.wrenContainer.y - 240 - 5,
-    "the complete scar stays above Wren's head even at the top of the existing idle breath");
-  const intrusion = f.timers.find(timer => timer.delay === 1800);
-  assert(intrusion, "the original delayed intrusion still belongs to the actual second gate");
-  intrusion!.callback();
-  assert(f.store.get().realms["sky-island"]?.quietLordIntruded, "even the first visit remembers delivering this line before the first choice");
-  const replay = await f.reload(); replay.scene.resumeSky();
-  assert(!replay.timers.some(t => t.delay === 1800), "a restored two-scroll trial cannot replay the intrusion");
-  await replay.flush();
-  f.scene.activePhrases = [];
-  assertEqual(f.scene.quietLordIntrusionAnchor(), { x: 960, y: anchor.y }, "a completed scroll cannot move the fallback into the words");
-  await f.flush();
+await suite("Sky whisper: both scrolls wait for the reader at the second gate", async () => {
+  const first = fixture(); first.scene.startTemple(1);
+  const entry = structuredClone(first.store.get().checkpoint);
+  assertEqual([entry?.step, entry?.data.index], ["temple", 1], "the second gate owns the whisper");
+  const held = await first.reload(); held.scene.resumeSky();
+  for (const f of [first, held]) {
+    assertEqual([f.captions.at(-1), f.gates.length, f.scene.activePhrases, f.scene.phraseSpawns, f.timers],
+      ["every page goes blank.", 1, [], [], []], "no scroll starts or schedules its deadline while reading");
+    assert(!f.store.get().realms["sky-island"]?.quietLordIntruded, "reopening without Continue cannot erase the line");
+  }
+  held.next();
+  assertEqual(held.store.get().checkpoint, entry, "Continue leaves the checkpoint at the start of the trial");
+  const resumed = await held.reload(); resumed.scene.resumeSky();
+  for (const f of [held, resumed]) {
+    assert(f.store.get().realms["sky-island"]?.quietLordIntruded, "the first visit remembers the acknowledged line before the first choice");
+    assertEqual([f.gates.length, f.timers, f.captions.at(-1)], [0, [], "Second gate. Two scrolls."],
+      "the restarted gate has no duplicate reading or delayed whisper");
+    assertEqual(f.scene.phraseSpawns.map((p: any) => [p.y, p.durationMs, p.delayMs]),
+      [[320, 12500, 0], [430, 12500, 2400]], "the two-scroll gate keeps both rows, full deadlines and stagger");
+  }
+  await resumed.flush();
   for (const index of [3, 4]) {
     const later = fixture(); later.scene.startTemple(index);
     assertEqual(later.scene.phraseSpawns.map((phrase: any) => phrase.y), [320, 430, 540], "later three-scroll gates keep all original gameplay rows");
-    assert(!later.timers.some(timer => timer.delay === 1800), "a fresh later gate cannot place this second-gate-only intrusion over its third row");
+    assertEqual([later.gates.length, later.timers], [0, []], "later gates never repeat the second-gate whisper");
     await later.flush();
   }
 });
@@ -702,7 +699,7 @@ await suite("Sky scrolls: the last result includes a missed sibling and ignores 
     f.scene.oneShotInvoker = { getSpent: () => [], poll: noop };
     let task = "";
     f.scene.band.setObjective = (text: string) => { task = text; };
-    f.scene.startTemple(1);
+    f.scene.startTemple(1); f.next();
     const [a,b] = f.scene.activePhrases;
     a.isReady = b.isReady = () => false;
     f.stats.record(true);
@@ -711,8 +708,7 @@ await suite("Sky scrolls: the last result includes a missed sibling and ignores 
     assertEqual(f.store.get().checkpoint?.step, "temple", "a delayed arrival cannot be skipped");
     assertEqual(f.scene.templePhrasesRemaining, 2, "a matched word cannot also miss");
     if (miss) b.onMiss(); else b.onSettled();
-    f.timers.find(t => t.delay === 1800)!.callback();
-    assert(!f.store.get().realms["sky-island"]?.quietLordIntruded, "a late timer leaves no unshown story flag");
+    assertEqual([f.timers.length, f.gates.length], [0, 0], "no delayed whisper can outlive the settled scrolls");
     assertEqual(f.store.get().checkpoint?.step, "temple-cleared", "the final result saves before the first fade resolves");
     assertEqual(f.store.get().checkpoint?.data.statsHits, miss ? "10" : "1", "the last miss is included exactly once");
     const restored = await f.reload();

@@ -72,6 +72,25 @@ await suite("Narrow readout mirrors the real glyphs and masks, preserving shared
   assertEqual(input.visibleWords(), [], "no invisible or unrelated hints");
 });
 
+await suite("The keyboard mirrors the wolves' positions without changing target order or revealing masked letters", () => {
+  const input = new TypingInputController();
+  const lane = (word: string, text: string, x: number): WordTarget => Object.assign(Object.create(TextWordTarget.prototype), {
+    opts: { laneX: x }, container: { visible: true, alpha: 1, x }, hidden: false, cursor: 0, word,
+    complete: false, typedText: { text: "" }, remainingText: { text },
+    setDimmed() {}, setCandidate() {}, onClaim() {}, onRelease() {}, relayout() {},
+  });
+  const right = lane("frost", "fro··", 1620), left = lane("fang", "fang", 320);
+  input.register(right); input.register(left);
+  const narration = { currentText: () => "", speaker: () => undefined } as Parameters<typeof chapterReadout>[1];
+  const words = () => chapterReadout(input, narration).words!.map(w => w.typed + "/" + w.remaining);
+  assertEqual(words(), ["/fang", "/fro··"], "the left wolf arrived second but is listed first");
+  assertEqual(input.visibleWords().map(w => w.remaining), ["fro··", "fang"], "the controller's original order is intact");
+  input.handleChar("f");
+  assertEqual(words(), ["f/ang", "f/ro··"], "a shared prefix keeps both lanes and their visible markings");
+  input.handleChar("a");
+  assertEqual(words().length, 1, "only the chosen word remains");
+});
+
 await suite("Phone instructions distinguish a one-letter spell from a locked capital command", () => {
   assertEqual(touchInstructions("Hold Shift on the first letter."), "Tap ⇧ before the first letter.", "spell");
   assertEqual(touchInstructions("Type stand in lowercase, then hold Shift for DOWN."), "Type stand in lowercase, then tap ⇪ for DOWN.", "mixed case");

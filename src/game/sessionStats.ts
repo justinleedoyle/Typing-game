@@ -135,6 +135,11 @@ export class SessionStats {
     return Math.round(this.soul);
   }
 
+  /** A numeric spell prompt must never promise a cast at 49.5 Soul. */
+  getWholeSoul(): number {
+    return Math.floor(this.soul);
+  }
+
   /** Current clean-streak length — consecutive correct keystrokes. */
   getCombo(): number {
     return this.combo;

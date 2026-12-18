@@ -12,9 +12,11 @@ const owner = source.statements.find(ts.isClassDeclaration)!;
 const code = ts.transpileModule(`${declarations}\n${owner.getText(source).replace(/^export /, "")}`, {
   compilerOptions: { target: ts.ScriptTarget.ES2022 },
 }).outputText;
-const Narration = new Function("Phaser", "SERIF", "PALETTE", "UI_CSS", "UI_HEX", "PRESENTATION_CHANGED", "NARRATION_LAYOUT_CHANGED", "chapterPreferences",
+let whispers = 0;
+const Narration = new Function("Phaser", "SERIF", "PALETTE", "UI_CSS", "UI_HEX", "PRESENTATION_CHANGED", "NARRATION_LAYOUT_CHANGED", "chapterPreferences", "playQuietLordIntrusionSting",
   `${code}; return NarrationManager;`)(
-  { Scenes: { Events: { SHUTDOWN: "shutdown", DESTROY: "destroy" } } }, "serif", {}, {}, {}, PRESENTATION_CHANGED, NARRATION_LAYOUT_CHANGED, chapterPreferences);
+  { Scenes: { Events: { SHUTDOWN: "shutdown", DESTROY: "destroy" } } }, "serif", { cream: "cream" }, { ink: "ink" }, {},
+  PRESENTATION_CHANGED, NARRATION_LAYOUT_CHANGED, chapterPreferences, () => whispers++);
 
 class Display {
   visible = true;
@@ -23,6 +25,11 @@ class Display {
   height = 0;
   x = 0;
   y = 0;
+  color = "";
+  depth = 0;
+  scaleX = 1;
+  destroyed = false;
+  parentContainer?: Display;
   fontSize = 17;
   readonly shapes: Array<{ x: number; y: number; width: number; height: number }> = [];
   constructor(readonly style: { wordWrap?: { width: number }; fontSize?: string } = {}) {
@@ -46,7 +53,10 @@ class Display {
   alpha = 1;
   setAlpha(alpha: number) { this.alpha = alpha; return this; }
   fillRect() { return this; }
-  setDepth() { return this; }
+  setDepth(depth: number) { this.depth = depth; return this; }
+  setColor(color: string) { this.color = color; return this; }
+  setScale(x: number) { this.scaleX = x; return this; }
+  lineBetween() { return this; }
   fillStyle() { return this; }
   lineStyle() { return this; }
   strokeRoundedRect() { return this; }
@@ -54,20 +64,23 @@ class Display {
   moveTo() { return this; }
   lineTo() { return this; }
   strokePath() { return this; }
-  add() { return this; }
+  add(child: Display | Display[]) {
+    for (const item of [child].flat()) item.parentContainer = this;
+    return this;
+  }
   bringToTop() { return this; }
-  destroy() {}
+  destroy() { this.destroyed = true; }
 }
 
 function caption(large = false, installedOnly = false) {
   const texts: Display[] = [];
   const graphics: Display[] = [];
-  const preferences = { textScale: large ? "large" : "standard", reducedMotion: true };
+  const preferences = { textScale: large ? "large" : "standard", reducedMotion: true, reducedFlashes: false };
   const store = { get: () => preferences };
   const events = new EventEmitter();
   const animations: Array<{ duration: number }> = [];
   const scene = {
-    scale: { width: 1920 }, events,
+    scale: { width: 1920, height: 1080 }, events,
     data: { get: () => store },
     tweens: { add(config: { duration: number }) { animations.push(config); }, killTweensOf() {} },
     add: {
@@ -146,5 +159,31 @@ await suite("Narration is readable on the first actionable frame, even when the 
     assertEqual(animations.length, reduced ? 0 : 4, "only the two edge accents per line animate");
     manager.clear();
     assertEqual(manager.container.alpha, 0, "dismissal still retires the previous caption");
+  }
+});
+
+await suite("A whispered caption stays legible through replay, text resizing and return to ordinary speech", () => {
+  for (const reduced of ["none", "motion", "flashes"]) {
+    const { manager, body, speaker, events, animations, preferences } = caption();
+    preferences.reducedMotion = reduced === "motion";
+    preferences.reducedFlashes = reduced === "flashes";
+    const before = whispers;
+    const line = "THE BRASS REMEMBERS A DIFFERENT NAME.";
+    manager.sayRaw(line, { speakerName: "The Quiet Lord", whisper: true });
+    const ink = manager.quill, veil = manager.veil;
+    assert(ink.parentContainer === manager.container && veil.depth < manager.container.depth, "the quill follows the card above the dimmed painting");
+    assertEqual([body.color, speaker.text, body.text], ["cream", "The Quiet Lord", line], "cream text remains intact over ink");
+    assertEqual(animations.length, reduced === "none" ? 2 : 0, "a still line has no sweep or drop");
+    if (reduced !== "none") assert(ink.y > body.height / 2, "reduced effects never obscure the letters");
+    manager.replay();
+    assert(manager.isWhisper && manager.quill === ink && manager.veil === veil, "replay reuses the same card and drawing");
+    assertEqual(whispers, before + 1, "Read again never layers the sound");
+    preferences.textScale = "large";
+    events.emit(PRESENTATION_CHANGED);
+    assert(ink.y > body.height / 2 && ink.scaleX === 1, "the nib settles under the measured large line");
+    if (reduced === "motion") manager.clear();
+    manager.sayRaw("The road opens.", { speakerName: "Runa" });
+    assert(!manager.isWhisper && veil.destroyed && ink.destroyed, "the shadow and mark leave with their speaker");
+    assertEqual([body.color, speaker.text], ["ink", "Runa"], "the next speaker returns to normal parchment");
   }
 });

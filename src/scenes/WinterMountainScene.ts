@@ -30,13 +30,13 @@ import { WinterReturnStage } from "../game/winterReturnStage";
 import { ChapterReading } from "../game/ui/chapterReading";
 import { installChapterMenu } from "../game/ui/pauseMenu";
 import { realmExitHint } from "../game/ui/navigationPolicy";
-import { decorativeTween, tuckAwayForStory, reducedMotion, reducedFlashes } from "../game/presentation";
+import { decorativeTween, showInstruments, tuckAwayForStory, reducedMotion, reducedFlashes } from "../game/presentation";
 import { showAlmanacStampCard } from "../game/ui/almanacStamp";
 import { ConsoleBand } from "../game/ui/consoleBand";
 import { preloadSatchelIcons, satchelIconFor } from "../game/ui/satchelIcons";
 import runaPortrait from "../../art/runa/runa-front.png";
 import { PALETTE_HEX, SERIF } from "../game/palette";
-import { flashQuietLordFragment, playQuietLordIntrusion } from "../game/quietLordIntrusion";
+import { flashQuietLordFragment, readRealmWhisper } from "../game/quietLordIntrusion";
 import { isPuristToggleKey, togglePuristMode } from "../game/purist";
 import type { SaveCheckpoint, SaveStore } from "../game/saveState";
 import { SPELL_COST } from "../game/sessionStats";
@@ -350,8 +350,6 @@ export class WinterMountainScene extends Phaser.Scene {
   private fork1Choice: "huntress" | "firefly" | null = null;
   // Fork 2 result
   private fork2Choice: "bury" | "pelt" | null = null;
-  /** True after the Quiet Lord's §5.5.10 intrusion has fired this playthrough. */
-  private quietLordIntruded = false;
 
   private ambientHandle?: SceneSoundscape;
   private revisit = false;
@@ -366,10 +364,10 @@ export class WinterMountainScene extends Phaser.Scene {
     if (display.presentation !== "story" && (this.waveActive || this.coldDecayTimer)) {
       display.status = `${this.candles}\u00a0${this.candles === 1 ? "candle" : "candles"}`;
     }
-    if (display.presentation !== "story" && this.waveActive && this.waveIndex > 0) {
+    if (display.presentation !== "story" && this.waveActive && this.waveIndex === 2) {
       const stats = this.typingInput.getStats();
       // Keep each value beside its label when the phone header wraps.
-      display.status += ` ♥\u00a0${stats.getHeart()}% Soul\u00a0${stats.getSoul()}`;
+      display.status += ` ♥\u00a0${stats.getHeart()}% Soul\u00a0${stats.getWholeSoul()}`;
     }
     display.large = this.store.get().textScale === "large";
     if (display.words?.length) display.guide = this.guide?.cue;
@@ -451,8 +449,6 @@ export class WinterMountainScene extends Phaser.Scene {
     this.fork2Choice = choices?.fork2 === "bury" || choices?.fork2 === "pelt" ? choices.fork2 : null;
     const candleSave = this.resumeCheckpoint?.data.candles;
     if (typeof candleSave === "number") this.candles = Math.max(1, Math.min(WAVE_CANDLES, Math.round(candleSave)));
-    this.quietLordIntruded =
-      this.store.get().realms["winter-mountain"]?.quietLordIntruded ?? false;
   }
 
   preload(): void {
@@ -602,11 +598,11 @@ export class WinterMountainScene extends Phaser.Scene {
     // status. Realm 1 has no satchel, so those dock in the satchel zone.
     this.band = new ConsoleBand(this, {
       quietPanels: true,
-      showMeterShelf: !this.revisit,
-      quietMeterRows: 2,
+      // Heart, Soul and Thunder belong to the full pack only. The candle
+      // count is the single stake on the early trail and between encounters.
+      showMeterShelf: false,
       quietResourcePanels: this.revisit ? [] : [
         { x: 574, y: 62, width: 96, height: 86 },
-        { x: 850, y: 62, width: 104, height: 86 },
       ],
       activity: () => (this.waveActive || this.coldDecayTimer !== null) ? "combat" : "story",
       portraitKey: "band-portrait-runa",
@@ -626,6 +622,7 @@ export class WinterMountainScene extends Phaser.Scene {
     });
 
     const showCombatMeters = !this.revisit;
+    const packActive = () => this.waveIndex === 2 && this.waveActive;
 
     // Candle + thunder meters dock into the band's satchel zone (above the band
     // surface, so depth > the band's DEPTH).
@@ -659,7 +656,8 @@ export class WinterMountainScene extends Phaser.Scene {
       .setDepth(1500)
       .setVisible(showCombatMeters);
     if (showCombatMeters) {
-      tuckAwayForStory(this, candleLabel, this.candleGroup, thunderLabel, this.chargeGroup);
+      tuckAwayForStory(this, candleLabel, this.candleGroup);
+      showInstruments(this, packActive, thunderLabel, this.chargeGroup);
       this.stageWinterMeterObject(candleLabel, 70, { offsetY: 5 });
       this.stageWinterMeterObject(this.candleGroup, 95, { offsetY: 8 });
       this.stageWinterMeterObject(thunderLabel, 115, { offsetY: 5 });
@@ -692,12 +690,16 @@ export class WinterMountainScene extends Phaser.Scene {
       onClaim: () => playClaim(),
     });
     if (!this.revisit) new HeartSoulHud(this, {
+      showWhen: packActive,
       getHeart: () => this.typingInput.getStats().getHeart(),
       getSoul: () => this.typingInput.getStats().getSoul(),
       showSoul: true,
       getCombo: () => this.typingInput.getStats().getCombo(),
       getCastReady: () => this.typingInput.getStats().canCast(SPELL_COST),
-      onCastReady: () => this.waveActive && this.waveIndex > 0 &&
+      // Only another ordinary wolf can be pushed back. The leader's
+      // capitals must never be covered by a spell prompt.
+      onCastReady: () => this.waveActive && this.waveIndex === 2 &&
+        this.wolves.filter(wolf => wolf !== this.boss && !wolf.isDefeated()).length > 1 &&
         showSpellReadyFeedback({
           scene: this,
           band: this.band,
@@ -1548,17 +1550,17 @@ export class WinterMountainScene extends Phaser.Scene {
     this.setNarrator(opts.retry
       ? "Your candles went out. You are back at the start of the same encounter, with one candle lit."
       : idx === 0
-      ? "A wolf is coming. Type the word above it to send it away. If it reaches Wren, a candle goes out."
+      ? "Type the wolf’s word to send it away. If it reaches Wren, a candle goes out."
       : idx === 1
-      ? "Two wolves! Type one word, then the other. Thunder is optional. Correct letters fill Soul. With " + SPELL_COST +
-        " Soul, hold Shift on the first letter. Finish that word to push the other wolf back."
-      : "The whole pack is here. Heart shows how accurately you type. Watch for their leader.");
+      ? "Two wolves! Choose either word. Finish it, then type the other."
+      : "Type one word at a time. Correct letters fill Soul.\n\nThunder is optional. With " + SPELL_COST +
+        " Soul, hold Shift on the first letter. Finish the word to push the other wolves back.");
     this.band.setObjective(opts.retry
       ? "Retry · Press Enter or Space to try this encounter again."
       : idx === 0
       ? "Type the word above the wolf."
-      : idx === 1 ? "Thunder is optional. You can type both words as usual."
-      : "Act III · Clear the pack, then name the leader. Keep a candle lit.");
+      : idx === 1 ? "Finish one word at a time."
+      : "Clear the pack, then name the leader.");
     this.readThen(() => this.spawnWave(idx));
   }
 
@@ -1578,8 +1580,8 @@ export class WinterMountainScene extends Phaser.Scene {
       idx === 0
         ? "Type its word before it reaches Wren."
         : idx === 1
-          ? "Finish one word at a time. Thunder is optional."
-          : "Clear the pack, then name the Pack-Leader.",
+          ? "Finish one word at a time."
+          : "Clear the pack, then name the leader.",
     );
 
     // Wave-start bookend — audio sting + screen shake so each wave feels
@@ -1637,44 +1639,6 @@ export class WinterMountainScene extends Phaser.Scene {
     if (config.hasBoss) {
       this.spawnBoss(config.bossSpawnDelayMs);
     }
-
-    // §5.5.10 — once per playthrough, a wolf's floating word briefly scratches
-    // into the Quiet Lord's text. Fires on Wave 2 (paired alternation) so it
-    // lands when the player is already split-tracking words.
-    if (!this.quietLordIntruded && idx === 1) {
-      this.quietLordIntruded = true;
-      this.store.update((s) => {
-        const realm = s.realms["winter-mountain"];
-        if (realm) realm.quietLordIntruded = true;
-      });
-      this.time.delayedCall(1400, () => {
-        const anchor = this.quietLordIntrusionAnchor();
-        playQuietLordIntrusion(this, {
-          x: anchor.x,
-          y: anchor.y,
-          text: "i have been listening from the cold.",
-        });
-      });
-    }
-  }
-
-  private quietLordIntrusionAnchor(): { x: number; y: number } {
-    let threat: MovingWordEnemy | null = null;
-    for (const wolf of this.wolves) {
-      if (wolf.isDefeated() || !wolf.container.scene) continue;
-      if (!threat || wolf.advanceProgress() > threat.advanceProgress()) {
-        threat = wolf;
-      }
-    }
-
-    // The ink scar may track a threat horizontally, but its sentence belongs
-    // in the empty lane below narration, clear of wolf heads and live words.
-    return {
-      x: threat
-        ? Phaser.Math.Clamp(threat.container.x, 260, this.scale.width - 260)
-        : this.scale.width / 2,
-      y: Math.max(340, this.narration.bottom() + 90),
-    };
   }
 
   /** UI-cohesion: every Winter word target gets the legibility outline by default
@@ -1969,6 +1933,10 @@ export class WinterMountainScene extends Phaser.Scene {
     keepLane = true,
   ): void {
     const facingLeft = startX > this.scale.width / 2;
+    // On a phone the painting can be a fifth of its authored width.
+    // The pair can use more room than the four fixed lanes in the pack.
+    const compact = (this.scale.displaySize?.width ?? this.scale.width) < 800;
+    const fontSize = compact ? (keepLane ? 48 : 56) : 34;
     const container = this.add.container(startX, targetY).setDepth(3).setScale(PACK_SCALE);
     this.drawWolfInto(container, facingLeft);
     addContainerWake(this, container, {
@@ -2002,14 +1970,14 @@ export class WinterMountainScene extends Phaser.Scene {
       dangerRampStart: DANGER_RAMP_START,
       // Follow the ruff during both lessons. In the full pack, two
       // wolves on one side need distinct lanes above the waiting leader.
-      anchorOffsetY: keepLane ? -278 : -212,
+      anchorOffsetY: (keepLane ? -278 : -212) - (fontSize - 34) / 2,
       wordAnchorX: keepLane ? targetX : undefined,
       onProgress: winterWolfResponse(container, facingLeft, false),
       idleBobDy: 6,
       idleBobMs: 900,
       defeatRiseY: -60,
       defeatMs: 500,
-      fontSize: 34,
+      fontSize,
       // Frost burst on completion — wolves go "down in snow," not "down in brass."
       burstColor: PALETTE_HEX.frost,
       defeatImpactKind: "snow",
@@ -2084,7 +2052,7 @@ export class WinterMountainScene extends Phaser.Scene {
       idleBobMs: 900,
       defeatRiseY: -60,
       defeatMs: 500,
-      fontSize: 32,
+      fontSize: (this.scale.displaySize?.width ?? this.scale.width) < 800 ? 42 : 32,
       burstColor: PALETTE_HEX.frost,
       defeatImpactKind: "snow",
       defeatImpactColor: PALETTE_HEX.frost,
@@ -2443,7 +2411,15 @@ export class WinterMountainScene extends Phaser.Scene {
   private startFork1(nextWave: number): void {
     if (this.fork1Choice === "huntress") { this.startHuntressBranch(nextWave); return; }
     if (this.fork1Choice === "firefly") { this.startFireflyBranch(nextWave); return; }
+    // The silence after the paired wolves belongs to the Quiet Lord.
+    // Save here so a pause or reload never brings either wolf back.
     this.checkpoint("fork1");
+    this.band.setObjective("");
+    readRealmWhisper("winter-mountain", this.store, this.narration, this.reading,
+      () => this.showFirstFork(nextWave));
+  }
+
+  private showFirstFork(nextWave: number): void {
     this.narration.say("winter_fork1_intro");
     this.band.setObjective("The huntress offers her horn and friendship. The fireflies offer a lantern.");
     this.fadeInHuntress();

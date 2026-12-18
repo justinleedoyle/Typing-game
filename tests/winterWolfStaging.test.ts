@@ -4,6 +4,9 @@ import { assert, assertClose, assertEqual, suite } from "./_assert";
 import { advanceDurationMs, dangerRamp, splitChildPositions } from "../src/game/movingWordMath";
 import { winterWolfResponse } from "../src/game/winterWolfResponse";
 import { circlerY } from "../src/game/winterMechanics";
+import { WINTER_WORD_BANK, pickAdaptiveWords } from "../src/game/wordBank";
+import { WaveDirector } from "../src/game/waveDirector";
+import { SessionStats } from "../src/game/sessionStats";
 
 function source(path: string) {
   const url = new URL(path, import.meta.url);
@@ -16,7 +19,7 @@ function constants(file: ts.SourceFile, names: readonly string[]): string {
 }
 const winterSource = source("../src/scenes/WinterMountainScene.ts");
 const winterClass = winterSource.statements.find(ts.isClassDeclaration)!;
-const winterMethods = ["spawnWolf", "spawnBoss", "drawBossInto", "makeWolfSnowFooting", "quietLordIntrusionAnchor"].map(name =>
+const winterMethods = ["spawnWave", "spawnWolf", "spawnBoss", "drawBossInto", "makeWolfSnowFooting"].map(name =>
   winterClass.members.find(member => member.name?.getText(winterSource) === name)!.getText(winterSource));
 const wolfSource = source("../src/game/wolf.ts");
 const wolfFunction = wolfSource.statements.find(statement => ts.isFunctionDeclaration(statement) &&
@@ -27,7 +30,7 @@ const wolfCode = ts.transpileModule(`${constants(wolfSource, ["PACK_DISPLAY_HEIG
 }).outputText;
 const makeWolfSprite = new Function("applySceneActorLighting", `${wolfCode}; return makeWolfSprite;`)(() => {});
 const winterCode = ts.transpileModule(`${constants(winterSource, [
-  "BOSS_PHRASE", "BOSS_ADVANCE_MS", "BOSS_SPAWN_X", "BOSS_SPAWN_Y",
+  "WAVES", "BOSS_PHRASE", "BOSS_ADVANCE_MS", "BOSS_SPAWN_X", "BOSS_SPAWN_Y",
   "PACK_REACH", "PACK_SCALE", "LEADER_REACH", "CLOAK_EDGE", "WOLF_KNOCKBACK_PAUSE_MS", "DANGER_RAMP_START", "SPAWN_SLOTS",
 ])}
   class Winter { static spawnSlots = SPAWN_SLOTS; ${winterMethods.join("\n")} }`, {
@@ -36,9 +39,10 @@ const winterCode = ts.transpileModule(`${constants(winterSource, [
 class Enemy {
   constructor(readonly config: Record<string, any>) {}
 }
-const Winter = new Function("winterWolfResponse", "MovingWordEnemy", "circlerY", "makeWolfSprite", "addLocalGroundShadow", "addContainerWake", "PALETTE_HEX", "Phaser",
+const Winter = new Function("winterWolfResponse", "MovingWordEnemy", "circlerY", "makeWolfSprite", "addLocalGroundShadow", "addContainerWake", "PALETTE_HEX",
+  "WINTER_WORD_BANK", "pickAdaptiveWords", "playWaveSting", "reducedMotion", "playSceneEventPulse",
   `${winterCode}; return Winter;`)(() => () => {}, Enemy, circlerY, makeWolfSprite, () => ({}), () => {}, { frost: 0xabcdef },
-    { Math: { Clamp: (value: number, min: number, max: number) => Math.max(min, Math.min(max, value)) } });
+    WINTER_WORD_BANK, pickAdaptiveWords, () => {}, () => true, () => {});
 
 class MarkGraphics {
   ellipses = 0;
@@ -120,28 +124,27 @@ await suite("Winter wolf contact: broken snow grains replace the hard floating s
   }
 });
 
-await suite("Winter intrusion: the transient scar clears narration, wolves and live ward words", () => {
-  const winter = new Winter();
-  const slots = Winter.spawnSlots as Array<{ x: number; y: number }>;
-  const scarHalfHeight = (32 + 58) / 2; // actual shared intrusion defaults
-  const earliestWardTop = Math.min(...slots.map((slot) => slot.y - 278 - 24));
-  for (const captionBottom of [200, 275, 320]) {
-    Object.assign(winter, {
-      scale: { width: 1920, height: 1080 },
-      narration: { bottom: () => captionBottom },
-      wolves: slots.map((slot, index) => ({
-        container: { ...slot, scene: true },
-        isDefeated: () => false, advanceProgress: () => index / slots.length,
-      })),
-    });
-    const anchor = winter.quietLordIntrusionAnchor();
-    assertEqual(anchor.x, slots.at(-1)!.x, "the most advanced live threat still owns the horizontal cue");
-    assert(anchor.y - scarHalfHeight >= captionBottom + 24, "the entire scar leaves a readable gap below the held wave caption");
-    assert(anchor.y + scarHalfHeight + 40 < earliestWardTop, "the scar cannot cross the earliest authored wolf label or its head");
-    winter.wolves = [];
-    const fallback = winter.quietLordIntrusionAnchor();
-    assertEqual(fallback, { x: 960, y: anchor.y }, "without a live threat the same clear lane remains centered");
-  }
+await suite("Winter paired wolves: the live words have the stage to themselves until both are clear", () => {
+  const captions: string[] = [], tasks: string[] = [], timers: number[] = [];
+  const winter = Object.assign(new Winter(), {
+    scale: { width: 1920, height: 1080 }, director: new WaveDirector(new SessionStats()),
+    store: { get: () => ({ keyStats: {} }) },
+    time: { delayedCall(ms: number) { timers.push(ms); } },
+    setNarrator: (line: string) => captions.push(line),
+    band: { setObjective: (line: string) => tasks.push(line) },
+    refreshThunderPips() {}, drawWolfInto() {},
+    add: { container: (x: number, y: number) => ({
+      x, y, setScale() { return this; }, setDepth() { return this; }, setAlpha() { return this; },
+    }) },
+  });
+  winter.spawnWave(1);
+  assertEqual([winter.waveActive, winter.wolves.length, winter.boss], [true, 2, null], "exactly two ordinary wolves arrive");
+  const pair = winter.wolves.map((wolf: Enemy) => wolf.config).sort((a: any, b: any) => a.restX - b.restX);
+  assertEqual(pair.map((w: any) => [w.restX, w.entranceDelayMs, w.advanceMs]),
+    [[320, 0, 12500], [1620, 0, 12500]], "the simultaneous approach from opposite sides keeps its original deadline");
+  assertEqual([captions, tasks], [["Two more wolves break cover."], ["Finish one word at a time."]],
+    "the active fight has one goal and no second lesson");
+  assertEqual(timers, [], "the scene never schedules whispered text over moving targets");
 });
 
 
@@ -174,6 +177,14 @@ await suite("Winter pack labels: all four words stay clear as the wolves approac
   const lesson = winter.wolves.pop().config;
   assertEqual([lesson.wordAnchorX, lesson.anchorOffsetY], [undefined, -212],
     "a lesson word follows its moving wolf without the pack's extra clearance");
+  winter.scale.displaySize = { width: 390 };
+  winter.spawnWolf(-120, 320, 820, "frostbite", 0, 16000, false, false);
+  winter.spawnWolf(2040, 1620, 820, "blizzard", 200, 12500, false, true);
+  const phonePack = winter.wolves.pop().config, phonePair = winter.wolves.pop().config;
+  assertEqual([phonePair.fontSize, phonePair.anchorOffsetY, phonePair.wordAnchorX], [56, -223, undefined],
+    "the phone lesson enlarges the moving word away from the ruff");
+  assertEqual([phonePack.fontSize, phonePack.anchorOffsetY, phonePack.wordAnchorX], [48, -285, 1620],
+    "the phone pack keeps its fixed lanes and space for neighbouring words");
   const movingSource = source("../src/game/movingWordEnemy.ts"), owner = movingSource.statements.find(ts.isClassDeclaration)!;
   const code = ts.transpileModule(owner.getText(movingSource).replace(/^export /, ""), {
     compilerOptions: { target: ts.ScriptTarget.ES2022 },

@@ -3,6 +3,7 @@ import ts from "typescript";
 import { TypingInputController, type WordTarget } from "../src/game/typingInput";
 import { decideBeatGate, isOnBeat, isOffBeat } from "../src/game/beatGate";
 import { advanceDurationMs, splitChildPositions } from "../src/game/movingWordMath";
+import { readRealmWhisper } from "../src/game/quietLordIntrusion";
 import { assert, assertEqual, suite } from "./_assert";
 
 // The real scene handler owns the rhythm decision; the real typing controller
@@ -131,21 +132,22 @@ await suite("Bell story input: exploration, doors and rewards never inherit comb
 
 await suite("Bell wave staging: every authored ghost starts in a clear approach lane", () => {
   const names = ["beginFirstGhostEncounter", "startWave1", "startAntiphon", "startWave2"];
-  const methods = names.map((name) => owner.members.find((member) => member.name?.getText(source) === name)!.getText(source));
+  const methods = [...names, "beginFinalChoir"].map((name) => owner.members.find((member) => member.name?.getText(source) === name)!.getText(source));
   const code = ts.transpileModule(`class Harness { ${methods.join("\n")} }`, {
     compilerOptions: { target: ts.ScriptTarget.ES2022 },
   }).outputText;
   const pools: string[][] = [];
-  const Waves = new Function("playWaveSting", "reducedMotion", "pickAdaptiveWords", "SUNKEN_BELL_WORD_BANK", `${code}; return Harness;`)(
+  const Waves = new Function("playWaveSting", "reducedMotion", "pickAdaptiveWords", "SUNKEN_BELL_WORD_BANK", "readRealmWhisper", `${code}; return Harness;`)(
     () => {}, () => true, (bank: string[], count: number) => { pools.push(bank); return bank.slice(0, count); },
-    ["sink", "ebb", "drift", "brine", "sea", "salt", "tide"],
+    ["sink", "ebb", "drift", "brine", "sea", "salt", "tide"], readRealmWhisper,
   );
   const wave = new Waves();
   const spawns: Array<{ word: string; startX: number; restX: number; advanceMs: number }> = [];
   Object.assign(wave, {
     checkpoint() {},
-    scale: { width: 1920 }, quietLordIntruded: true,
-    store: { get: () => ({ keyStats: {} }) }, narration: { say() {} }, band: { setObjective() {} },
+    scale: { width: 1920 }, setStoryObjective() {},
+    store: { get: () => ({ keyStats: {}, realms: { "sunken-bell": { quietLordIntruded: true } } }) },
+    narration: { say() {} }, band: { setObjective() {} },
     pulseBellWave() {}, dismissOlin() {}, setBandSpeaker() {}, setBreathActive() {}, beginCombatWave() {}, setNarrator() {},
     spawnGhost(startX: number, restX: number, _restY: number, word: string, _delay: number, advanceMs: number) {
       spawns.push({ word, startX, restX, advanceMs });

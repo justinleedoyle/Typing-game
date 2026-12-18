@@ -27,7 +27,7 @@ import { HeartSoulHud } from "../game/heartSoulHud";
 import { showLowHeartFeedback } from "../game/lowHeartFeedback";
 import { NarrationManager } from "../game/narrationManager";
 import { PALETTE, PALETTE_HEX, SERIF } from "../game/palette";
-import { flashQuietLordFragment, playQuietLordIntrusion } from "../game/quietLordIntrusion";
+import { flashQuietLordFragment, readRealmWhisper } from "../game/quietLordIntrusion";
 import { ScrollingPhrase } from "../game/scrollingPhrase";
 import { SkyLibrary } from "../game/skyLibrary";
 import { mothFlight } from "../game/skyMoth";
@@ -299,9 +299,6 @@ export class SkyIslandScene extends Phaser.Scene {
   private readRiddle?: ReturnType<typeof scholarReading>;
   private bossRingTween: Phaser.Tweens.Tween | null = null;
   private quietLordFiredInPhase2 = false;
-  /** True after the realm-level §5.5.10 intrusion has fired this playthrough.
-   *  Separate from `quietLordFiredInPhase2`, which gates a boss-phase moment. */
-  private quietLordIntruded = false;
 
   // Temple state — which temple are we on
   private templeIndex = 0;
@@ -402,8 +399,6 @@ export class SkyIslandScene extends Phaser.Scene {
     this.bossRingTween = null;
     this.quietLordFiredInPhase2 =
       this.store.get().realms["sky-island"]?.quietLordFragmentRevealed ?? false;
-    this.quietLordIntruded =
-      this.store.get().realms["sky-island"]?.quietLordIntruded ?? false;
     this.templeIndex = 0;
   }
 
@@ -1577,6 +1572,13 @@ export class SkyIslandScene extends Phaser.Scene {
     this.terrace?.lamps(0);
     this.checkpoint("temple", { index: idx });
     this.templeIndex = idx;
+    if (idx === 1) {
+      this.band.setObjective("");
+      readRealmWhisper("sky-island", this.store, this.narration, this.reading, () => this.beginTemple(idx));
+    } else this.beginTemple(idx);
+  }
+
+  private beginTemple(idx: number): void {
     const cfg = TEMPLE_PHRASE_CONFIGS[idx];
     if (!cfg) return;
 
@@ -1623,26 +1625,6 @@ export class SkyIslandScene extends Phaser.Scene {
     const settle = (i: number) => {
       if (pending.delete(i) && !pending.size) this.checkpoint("temple-cleared", { index: idx });
     };
-
-    // §5.5.10 — a lantern's inscription flickers between two readings, one
-    // beautiful, one his. Fires on the second temple so the player has just
-    // settled into the scrolling-phrase rhythm before the disruption.
-    if (!this.quietLordIntruded && idx === 1) {
-      this.time.delayedCall(1800, () => {
-        if (this.templeIndex !== idx || this.activePhrases !== group || !pending.size || this.quietLordIntruded) return;
-        this.quietLordIntruded = true;
-        this.store.update(s => {
-          const realm = s.realms["sky-island"] ??= { cleared: false, choices: {} };
-          realm.quietLordIntruded = true;
-        });
-        const anchor = this.quietLordIntrusionAnchor();
-        playQuietLordIntrusion(this, {
-          x: anchor.x,
-          y: anchor.y,
-          text: "every page goes blank.",
-        });
-      });
-    }
 
     phrases.forEach((phrase, i) => {
       let finished = false;
@@ -1724,24 +1706,6 @@ export class SkyIslandScene extends Phaser.Scene {
         spreadY: 150,
       });
     });
-  }
-
-  private quietLordIntrusionAnchor(): { x: number; y: number } {
-    // Gate two's 90px scar fits below both scrolls and above Wren's idle breath.
-    const y = 525;
-    let threat: ScrollingPhrase | null = null;
-    for (const phrase of this.activePhrases) {
-      if (phrase.isResolved()) continue;
-      if (!threat || phrase.getProgress() > threat.getProgress()) {
-        threat = phrase;
-      }
-    }
-
-    if (!threat) return { x: this.scale.width / 2, y };
-    return {
-      x: Phaser.Math.Clamp(threat.getX(), 340, this.scale.width - 340),
-      y,
-    };
   }
 
   /** Called when a scrolling phrase finishes — either typed (`success=true`)

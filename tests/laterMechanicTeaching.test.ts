@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import ts from "typescript";
 import { assert, assertEqual, suite } from "./_assert";
 import { getRunaLine } from "../src/audio/runaLines";
+import { readRealmWhisper } from "../src/game/quietLordIntrusion";
 import { WOOD_DIRECTION_PUNCTUATION, woodWardWord, type WoodDirection } from "../src/game/wordBank";
 import { selectFinalPhrase, FORCE_RELICS, KINDNESS_RELICS } from "../src/game/relicAlignment";
 import { forgePassageIndex } from "../src/game/forgeCheckpoint";
@@ -704,10 +705,15 @@ await suite("Sky crossing beams: hazards leave story scenes and return for movin
   const graphics: Array<{ visible: boolean; setVisible(value: boolean): void }> = [];
   let draws = 0;
   let caption = "";
+  const save = { realms: {} };
+  let continueWhisper: (() => void) | undefined;
   const delayed: Array<() => void> = [];
   Object.assign(s, {
     templeLanterns: graphics, templeBeamsActive: false, activePhrases: [],
     combat: { warmLight: 0.2, gracePool: 0, advanceMult: 1 },
+    store: { get: () => save, update: (change: (state: typeof save) => void) => change(save) },
+    narration: { sayRaw: (text: string) => { caption = text; } },
+    reading: { show: (next: () => void) => { continueWhisper = next; } },
     band: { setObjective: noop }, setNarrator: (text: string) => { caption = text; },
     readThen: noop, showEtta: noop, pulseSkyWave: noop, maybePlayWarmLightCue: noop,
     time: { delayedCall: (_ms: number, next: () => void) => delayed.push(next) },
@@ -724,16 +730,16 @@ await suite("Sky crossing beams: hazards leave story scenes and return for movin
     getX() { return 960; }
     setBlur(value: number) { this.blur = value; }
   }
-  const Gate = actualMethod(sky, "startTemple", {
-    TEMPLE_PHRASE_CONFIGS: Array.from({ length: 5 }, () => ({ count: 1, durationMs: 18000, staggerMs: 0 })),
-    SEALED_SCROLL_TEMPLE_IDX: 2, playWaveSting: noop, reducedMotion: () => true,
-    shuffleArr: (values: string[]) => values, SKY_ISLAND_PHRASE_BANK: ["a moving phrase"],
-    PHRASE_BANNER_Y_SLOTS: [320], ScrollingPhrase: Phrase,
-  });
-  s.startTemple = Gate.prototype.startTemple;
+  const TEMPLE_PHRASE_CONFIGS = Array.from({ length: 5 }, (_, i) => ({ count: i === 1 ? 2 : 1, durationMs: 18000, staggerMs: 0 }));
+  s.startTemple = actualMethod(sky, "startTemple", { readRealmWhisper }).prototype.startTemple;
+  s.beginTemple = actualMethod(sky, "beginTemple", {
+    TEMPLE_PHRASE_CONFIGS, SEALED_SCROLL_TEMPLE_IDX: 2, playWaveSting: noop, reducedMotion: () => true,
+    shuffleArr: (values: string[]) => values, SKY_ISLAND_PHRASE_BANK: ["a moving phrase", "another phrase"],
+    PHRASE_BANNER_Y_SLOTS: [320, 430], ScrollingPhrase: Phrase,
+  }).prototype.beginTemple;
   s.startSealedScrollTemple = actualMethod(sky, "startSealedScrollTemple").prototype.startSealedScrollTemple;
   s.startEttaEncounter = actualMethod(sky, "startEttaEncounter").prototype.startEttaEncounter;
-  s.onTempleCleared = actualMethod(sky, "onTempleCleared", { SEALED_SCROLL_TEMPLE_IDX: 2 }).prototype.onTempleCleared;
+  s.onTempleCleared = actualMethod(sky, "onTempleCleared", { TEMPLE_PHRASE_CONFIGS }).prototype.onTempleCleared;
   s.update = actualMethod(sky, "update", {
     blurAmountAt: () => 0.75, LANTERN_BLUR_XS: [480, 960, 1440], LANTERN_BLUR_RADIUS: 130,
   }).prototype.update;
@@ -744,11 +750,19 @@ await suite("Sky crossing beams: hazards leave story scenes and return for movin
   const phrase = s.activePhrases[0] as Phrase;
   s.update();
   assertEqual(phrase.blur, 0.75 * 0.8, "moving gates retain the original blur and keepsake multiplier");
-  s.templeIndex = 2;
   s.onTempleCleared();
   assert(graphics.every(value => !value.visible), "gate completion hides the columns and orbs before the next story scene");
   assertEqual(phrase.blur, 0, "the completed banner cannot retain its obscured state through the transition");
   assertEqual(s.activePhrases.length, 0, "resolved phrases leave the per-frame combat list");
+  delayed.shift()!();
+  assertEqual([caption, s.templeIndex, s.activePhrases.length, delayed.length], ["every page goes blank.", 1, 0, 0],
+    "the second gate opens to a held whisper before the scrolling trial");
+  assert(!s.templeBeamsActive && graphics.every(value => !value.visible), "the whisper keeps the beams out of the painting");
+  continueWhisper!();
+  assert(s.templeBeamsActive && graphics.every(value => value.visible), "Continue restores the beams with the moving gate");
+  assertEqual(s.activePhrases.length, 2, "both moving phrases arrive after the whisper");
+  s.templeIndex = 2;
+  s.onTempleCleared();
   delayed.shift()!();
   assert(caption.includes("stands holding"), "Etta's arrival agrees with the accepted standing art");
   assert(!s.templeBeamsActive && graphics.every(value => !value.visible), "Etta's held conversation has no crossing hazards");

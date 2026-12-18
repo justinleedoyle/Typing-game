@@ -34,7 +34,7 @@ import {
   showSpellReadyFeedback,
 } from "../game/lowHeartFeedback";
 import { NarrationManager } from "../game/narrationManager";
-import { flashQuietLordFragment, playQuietLordIntrusion } from "../game/quietLordIntrusion";
+import { flashQuietLordFragment, readRealmWhisper } from "../game/quietLordIntrusion";
 import { PALETTE, PALETTE_HEX, SERIF } from "../game/palette";
 import { isPuristToggleKey, togglePuristMode } from "../game/purist";
 import {
@@ -273,8 +273,6 @@ export class ClockworkForgeScene extends Phaser.Scene {
   private bird?: BrassBird;
   private songbirdCompanion: Phaser.GameObjects.Container | null = null;
   private songbirdWordAnchors: WordBodyAnchorHandle[] = [];
-  /** True after the Quiet Lord's §5.5.10 intrusion has fired this playthrough. */
-  private quietLordIntruded = false;
   private soundscape?: SceneSoundscape;
   private revisit = false;
   private resumeCheckpoint: SaveCheckpoint | null = null;
@@ -283,7 +281,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
     const display = chapterReadout(this.typingInput, this.narration, this.reading, this.band);
     if (this.waveActive) {
       const stats = this.typingInput.getStats();
-      display.status = `Heart\u00a0${stats.getHeart()}% Soul\u00a0${stats.getSoul()}`;
+      display.status = `Heart\u00a0${stats.getHeart()}% Soul\u00a0${stats.getWholeSoul()}`;
     }
     display.large = this.store.get().textScale === "large";
     return display;
@@ -345,8 +343,6 @@ export class ClockworkForgeScene extends Phaser.Scene {
     this.songbirdCompanion = null;
     this.bird = undefined;
     this.songbirdWordAnchors = [];
-    this.quietLordIntruded =
-      this.store.get().realms["clockwork-forge"]?.quietLordIntruded ?? false;
   }
 
   preload(): void {
@@ -1234,6 +1230,11 @@ export class ClockworkForgeScene extends Phaser.Scene {
 
   private startWave2(): void {
     this.checkpoint("wave2");
+    this.band.setObjective("");
+    readRealmWhisper("clockwork-forge", this.store, this.narration, this.reading, () => this.beginSecondWave());
+  }
+
+  private beginSecondWave(): void {
     this.waveActive = true;
     this.golems = [];
     playWaveSting();
@@ -1241,25 +1242,6 @@ export class ClockworkForgeScene extends Phaser.Scene {
     this.pulseForgeWave();
     this.narration.say("forge_wave2_intro");
     this.band.setObjective("Hold Shift for the capital letters.", "");
-
-    // §5.5.10 — a golem's CAPITALIZED command comes out as scratched-out caps.
-    // Fires on Wave 2 (the wave that introduces the capitalized golem) so it
-    // lands as part of the realm's signature mechanic.
-    if (!this.quietLordIntruded) {
-      this.quietLordIntruded = true;
-      this.store.update((s) => {
-        const realm = s.realms["clockwork-forge"];
-        if (realm) realm.quietLordIntruded = true;
-      });
-      this.time.delayedCall(1800, () => {
-        const anchor = this.quietLordIntrusionAnchor();
-        playQuietLordIntrusion(this, {
-          x: anchor.x,
-          y: anchor.y,
-          text: "THE BRASS REMEMBERS A DIFFERENT NAME.",
-        });
-      });
-    }
 
     // Every golem is a mixed-case command now — the lone all-caps "VALVE" is
     // retired; Tier 1 makes the whole wave demand the Shift-switch. Speed-axis
@@ -1288,22 +1270,6 @@ export class ClockworkForgeScene extends Phaser.Scene {
 
     this.beginCombatWave();
     this.watchForWaveClear(() => this.startFork1());
-  }
-
-  private quietLordIntrusionAnchor(): { x: number; y: number } {
-    let threat: MovingWordEnemy | null = null;
-    for (const golem of this.golems) {
-      if (golem.isDefeated() || !golem.container.scene) continue;
-      if (!threat || golem.advanceProgress() > threat.advanceProgress()) {
-        threat = golem;
-      }
-    }
-
-    if (!threat) return { x: this.scale.width / 2, y: 360 };
-    return {
-      x: Phaser.Math.Clamp(threat.container.x, 260, this.scale.width - 260),
-      y: Phaser.Math.Clamp(threat.container.y - 170, 280, this.scale.height - 360),
-    };
   }
 
   // ─── Fork 1 ──────────────────────────────────────────────────────────────────

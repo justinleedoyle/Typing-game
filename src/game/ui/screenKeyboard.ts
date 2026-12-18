@@ -165,6 +165,10 @@ function makeReadout(toggle: HTMLButtonElement) {
     panel.classList.toggle("large", Boolean(display.large));
     panel.classList.toggle("book", scene === "AlmanacScene");
     panel.classList.toggle("study", scene === "OpeningScene");
+    panel.classList.toggle("encounter", scene === "WinterMountainScene" || scene === "SunkenBellScene" ||
+      scene === "ClockworkForgeScene" || scene === "SkyIslandScene" || scene === "HauntedWoodScene" ||
+      scene === "GreatBattleScene" || scene === "HomecomingScene");
+    panel.classList.toggle("whisper", !!display.whisper);
     panel.classList.toggle("moving-scrolls", !!display.movingScrolls);
     const browsing = mode === "browse";
     const copyText = touchInstructions(display.caption ?? "", !!display.reading, browsing && scene === "AlmanacScene");
@@ -471,7 +475,7 @@ export function installScreenKeyboard(game: Phaser.Game) {
       readerScene?.events.off("almanac-word-landed", landed);
       if (want) active.events.on("almanac-word-landed", landed);
       readerScene?.events.off("almanac-read-again", readout.replay);
-      if (mode === "story") readerScene?.events.emit("almanac-story-view", false);
+      if (mode === "story" || current === "WinterMountainScene") readerScene?.events.emit("almanac-story-view", false);
       readerScene = want ? active : undefined;
       readerScene?.events.on("almanac-read-again", readout.replay);
       current = name;
@@ -504,12 +508,14 @@ export function installScreenKeyboard(game: Phaser.Game) {
         (document.activeElement as HTMLElement).blur();
       }
       mode = nextMode;
-      active.events.emit("almanac-story-view", mode === "story");
+      // Winter has no usable satchel. Its candles and battle meters are
+      // already beside the words, so let the snow reach the page edge.
+      active.events.emit("almanac-story-view", mode === "story" || name === "WinterMountainScene");
       state.reset();
       if (mode === "keys") delete document.body.dataset.reader;
       else document.body.dataset.reader = mode;
       area.dataset.painting = name;
-      document.body.classList.toggle("still-page", reducedMotion(active));
+      document.body.classList.toggle("still-page", reducedMotion(active) || reducedFlashes(active));
     }
     if (mode === "story" && next.words?.length) next.words = [];
     // OPEN gives way to 'crash', and the duel ends on a capital run.

@@ -26,6 +26,8 @@ export interface ClaimMods {
 export interface VisibleWord {
   typed: string;
   remaining: string;
+  /** Stable left-to-right order for foes, independent of spawn time. */
+  laneX?: number;
   direction?: string;
   relic?: boolean;
   choice?: boolean;

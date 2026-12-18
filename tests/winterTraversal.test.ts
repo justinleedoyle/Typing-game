@@ -129,7 +129,7 @@ function fixture(reduced = false) {
     registerActiveTarget(target: any) { targets.push(target); },
     clearActiveTargets: noop, clearReturnStage: noop,
     fadeInHeldur() { entered.push("heldur"); },
-    typingInput: { getStats: () => ({ canCast: () => false, getHeart: () => 88, getSoul: () => 42 }),
+    typingInput: { getStats: () => ({ canCast: () => false, getHeart: () => 88, getWholeSoul: () => 42 }),
       visibleWords: () => targets.slice(-1).map(({ word }) => ({ typed: "", remaining: word })),
       hasPendingInput: () => false, handleChar(key: string) { typed.push(key); } },
     setShiftHeld: noop, setAltHeld: noop,
@@ -161,6 +161,8 @@ await suite("Winter touch readout keeps candle health distinct from Heart accura
   f.scene.waveIndex = 0;
   assertEqual(f.scene.playReadout().status, "1\u00a0candle", "the lone wolf teaches one stake");
   f.scene.waveIndex = 1;
+  assertEqual(f.scene.playReadout().status, "1\u00a0candle", "the pair adds a second target without introducing Heart or Soul");
+  f.scene.waveIndex = 2;
   assertEqual(f.scene.playReadout().status, "1\u00a0candle ♥\u00a088% Soul\u00a042", "each number stays beside its own label");
   f.scene.waveActive = false;
   assertEqual(f.scene.playReadout().status, undefined, "the status leaves when the danger passes");

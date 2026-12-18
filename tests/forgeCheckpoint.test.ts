@@ -9,6 +9,7 @@ import { TypingInputController } from "../src/game/typingInput";
 import { spellLetter } from "../src/mobileInput";
 import { rememberCompanionDecision, rememberRealmFork, resolveCompanionDecision, resolveRealmFork } from "../src/game/realmChoices";
 import { resolveCombatLoadout } from "../src/game/relicEffects";
+import { readRealmWhisper } from "../src/game/quietLordIntrusion";
 import { OFFENSIVE_ONE_SHOTS, isSingleTargetOneShot, pickHardestEnemy } from "../src/game/oneShotInvocation";
 
 // Execute the real progression, save, restoration and phrase methods. Only the
@@ -19,7 +20,7 @@ const owner = source.statements.find(ts.isClassDeclaration)!;
 const names = ["init", "checkpoint", "settleStep", "savedStageData", "hasSavedPassage", "restoreForgeStage", "resumeForge",
   "startAct1Arrival", "startCatwalkBeats", "showCatwalkAnswer", "startGregorConversation", "gregorStep2",
   "gregorTutorialMove", "showTutorialMoveAnswer", "gregorTutorialCommand", "showTutorialCommandAnswer",
-  "startTutorialGolemFight", "beginTutorialGolemFight", "startAct2", "startWave1", "startFornEncounter", "startWave2",
+  "startTutorialGolemFight", "beginTutorialGolemFight", "startAct2", "startWave1", "startFornEncounter", "startWave2", "beginSecondWave",
   "storyChoice", "settleForgeFork", "onKeyDown", "startFork1", "startFornBranch", "startCabalBranch", "stageValveWork", "afterFork1", "startAct3", "startBossPhase1", "startBossPhase2",
   "startBossPhase3", "bossWord", "bossDefeated", "startFork2", "startFork2PeacefulBranch", "orderGuards", "showPeacefulOrderAnswer",
   "startFork2FightBranch", "showFightAnswer", "afterFork2", "startCompanionGate", "settleSongbird", "answerSongbird", "showSongbirdAnswer",
@@ -47,7 +48,7 @@ const bindings = {
   Phaser: { GameObjects: { Events: { DESTROY: "destroy" } }, Math: { Clamp: (n: number, a: number, b: number) => Math.max(a, Math.min(b, n)) } },
   PALETTE_HEX: { ember: 1, brass: 2 }, playPortalArrivalWake: noop, playWrenFocus: noop, setWrenPose: (sprite: any, pose: string) => { sprite.pose = pose; }, playWrenAction: noop,
   playBodyImpact: noop, playActorAttention: noop, playBodyTypePulse: noop, playClaimLine: noop, playInteraction: noop, playChime: noop, playBrassTrill: () => trills++, addIdleBreath: noop,
-  playWaveSting: noop, playQuietLordIntrusion: noop, flashQuietLordFragment: noop,
+  playWaveSting: noop, readRealmWhisper, flashQuietLordFragment: noop,
   stageTrueNameSeal: () => body(960, 762), dismissTrueNameSeal: noop,
   attachWordBodyAnchor: () => ({ destroy: noop }),
   FORGE_COMMAND_BANK: ["turnTURN", "stepSTEP", "holdHOLD", "standSTAND"],
@@ -98,7 +99,9 @@ function fixture(initial = fresh(), revisit = false, backend?: SaveBackend) {
       createCanvas(key: string, width: number, height: number) { frames.set(key, { width, height }); return { context: { drawImage: noop }, refresh: noop }; } },
     wrenContainer: body(522, 460), wrenSprite: body(),
     tweens: { killTweensOf: noop, add: noop }, cameras: { main: { shake: noop, flash: noop } },
-    band: { setObjective: noop }, narration: { say: (key: string) => captions.push(key), clear: () => captions.push("") },
+    band: { setObjective: noop }, narration: {
+      say: (key: string) => captions.push(key), sayRaw: (text: string) => captions.push(text), clear: () => captions.push(""),
+    },
     setNarrator: (text: string) => captions.push(text),
     readThen(next: () => void) { assert(!gate, "a checkpoint cannot replace an unread response"); gate = next; },
     clearActiveTargets() {
@@ -137,7 +140,7 @@ function fixture(initial = fresh(), revisit = false, backend?: SaveBackend) {
     clearForgeChoiceCues: noop, golemTurnHead: noop, golemCommandFlash: noop,
     announceCombatLoadout: (next: () => void) => next(), playCommandGolemRiseCue: noop, playCommandGolemStagePulse: noop,
     pulseForgeWave: noop, playSoulBankCue: noop, applyAutoEase: noop, applyCompanionTrip: noop,
-    quietLordIntrusionAnchor: () => ({ x: 0, y: 0 }),
+    reading: { show: (next: () => void) => scene.readThen(next) },
   });
   scene.init({ store, revisit });
   scene.commandGolem = { show: (v: number) => props.push("command:" + v) };
@@ -148,7 +151,7 @@ function fixture(initial = fresh(), revisit = false, backend?: SaveBackend) {
   scene.director = { wordLengthBias: () => 0, advanceMs: (value: number) => value, enemyCount: (value: number) => value };
   spent = typeof scene.resumeCheckpoint?.data.spentOneShots === "string" ? scene.resumeCheckpoint.data.spentOneShots.split(",").filter(Boolean) : [];
   scene.oneShotInvoker = { getSpent: () => spent };
-  return { scene, store, stats, props, gifts, captions, words,
+  return { scene, store, stats, props, gifts, captions, words, timers,
     word: () => word, gate: () => gate,
     persisted: () => persisted,
     choose(label: string) {
@@ -477,6 +480,31 @@ await suite("Forge checkpoints: completed repair is durable in real local storag
   } finally {
     globalThis.setTimeout = originalSetTimeout; globalThis.clearTimeout = originalClearTimeout;
   }
+});
+
+await suite("Forge checkpoints: the brass whisper holds the golems and the Soul grant until Continue", async () => {
+  const first = fixture({ ...emptySave(), typewriterAwakened: true, satchel: ["king-aurland"] });
+  first.stats.record(true);
+  first.scene.startWave2();
+  const entry = structuredClone(first.store.get().checkpoint);
+  assertEqual(entry?.step, "wave2", "the foundry is saved before its whisper");
+  const held = await first.reload(); held.scene.resumeForge();
+  for (const f of [first, held]) {
+    assert(f.gate() && !f.store.get().realms["clockwork-forge"]?.quietLordIntruded, "the unread line survives reload");
+    assertEqual([f.captions.at(-1), f.scene.waveActive, f.stats.getSoul(), f.scene.golems, f.timers],
+      ["THE BRASS REMEMBERS A DIFFERENT NAME.", false, entry?.data.statsSoul, [], []],
+      "no golem, deadline or wave grant competes with the capitalized line");
+  }
+  held.continue();
+  assertEqual(held.store.get().checkpoint, entry, "the encounter keeps its original entry resources");
+  const resumed = await held.reload(); resumed.scene.resumeForge();
+  for (const f of [held, resumed]) {
+    assert(f.store.get().realms["clockwork-forge"]?.quietLordIntruded, "acknowledgment also works without a previous realm record");
+    assertEqual([f.gate(), f.captions.at(-1), f.scene.waveActive, f.scene.golems.map((g: any) => g.command), f.timers],
+      [null, "forge_wave2_intro", true, ["turnTURN", "stepSTEP", "holdHOLD"], []], "only the original mixed-case wave goes live");
+  }
+  assert(held.stats.getSoul() > first.stats.getSoul(), "Continue releases the king's grant");
+  assertEqual(resumed.stats.captureCheckpoint(), held.stats.captureCheckpoint(), "restarting grants the banked Soul exactly once");
 });
 
 await suite("Forge checkpoints: spell fuel, per-wave grants, spent relics and entry loadout survive actual checkpoint writes", async () => {

@@ -42,7 +42,9 @@ export async function prepareDesktopSmoke(backend: SaveBackend, phase: DesktopSm
     const state = emptySave("Synthetic Windows review");
     state.wrenGender = "boy";
     state.typewriterAwakened = true;
-    state.realms["winter-mountain"] = { cleared: false, choices: { fox: "spared" } };
+    // This test types into the live choice, after the reader has continued
+    // past the whisper. Both moments deliberately share the fork1 checkpoint.
+    state.realms["winter-mountain"] = { cleared: false, choices: { fox: "spared" }, quietLordIntruded: true };
     state.checkpoint = { scene: "WinterMountainScene", step: "fork1", data: {
       candles: 2, soul: 63, statsHits: "111111111111111100001111", statsSoul: 62.5,
       statsCombo: 8, statsBestCombo: 20, foxDecided: true,

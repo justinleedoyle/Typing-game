@@ -95,6 +95,8 @@ await suite("Desktop smoke preparation: synthetic checkpoints use the actual val
   await prepareDesktopSmoke(backend, "seed");
   const seeded = (await backend.load())!;
   assertEqual([seeded.checkpoint?.step, seeded.checkpoint?.data.statsSoul, seeded.checkpoint?.data.candles], ["fork1", 62.5, 2], "synthetic source has exact checkpoint resources");
+  assertEqual([seeded.realms["winter-mountain"].quietLordIntruded, seeded.realms["winter-mountain"].choices.fork1],
+    [true, undefined], "the native prefix test starts on the playable choice after the whisper, before picking a route");
   const before = JSON.stringify([...values]);
   await prepareDesktopSmoke(backend, "verify");
   assertEqual(JSON.stringify([...values]), before, "normal verification only reads durable data");

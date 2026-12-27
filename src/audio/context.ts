@@ -52,11 +52,10 @@ export function getMasterGain(): GainNode {
  *  level cycles. Short ramp avoids clicks on sudden level changes. */
 export function setAudioLevel(level: AudioLevel): void {
   currentLevel = level;
+  if (!ctx || !masterGain) return;
   const target = LEVEL_TO_GAIN[level];
-  const gain = getMasterGain();
-  const audio = getAudioContext();
-  const now = audio.currentTime;
-  gain.gain.cancelScheduledValues(now);
-  gain.gain.setValueAtTime(gain.gain.value, now);
-  gain.gain.linearRampToValueAtTime(target, now + 0.05);
+  const now = ctx.currentTime;
+  masterGain.gain.cancelScheduledValues(now);
+  masterGain.gain.setValueAtTime(masterGain.gain.value, now);
+  masterGain.gain.linearRampToValueAtTime(target, now + 0.05);
 }

@@ -58,8 +58,13 @@ export class BeatClock {
     this.windowFraction = config.windowFraction ?? DEFAULT_WINDOW_FRACTION;
     this.onBeat = config.onBeat;
     this.audio = config.audio ?? true;
-    scene.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.stop());
-    scene.events.once(Phaser.Scenes.Events.DESTROY, () => this.stop());
+    const onTeardown = (): void => {
+      scene.events.off(Phaser.Scenes.Events.SHUTDOWN, onTeardown);
+      scene.events.off(Phaser.Scenes.Events.DESTROY, onTeardown);
+      this.stop();
+    };
+    scene.events.once(Phaser.Scenes.Events.SHUTDOWN, onTeardown);
+    scene.events.once(Phaser.Scenes.Events.DESTROY, onTeardown);
   }
 
   /** Fire `cb` once, on the next beat. Use to spawn the next thing
@@ -78,6 +83,7 @@ export class BeatClock {
   }
 
   stop(): void {
+    this.oneShotListeners.length = 0;
     if (!this.running) return;
     this.running = false;
     this.timer?.remove();

@@ -4,190 +4,368 @@
 // Three backends ship today:
 // - LocalStorageBackend: device-local cache, works offline, always written.
 // - SupabaseBackend: cross-device cloud sync, requires sign-in.
-// - SyncedBackend: composes the two. Reads cloud when signed in (or pushes
-//   local up on first sign-in), reads local when signed out, and writes to
-//   both on save.
+// - SyncedBackend: composes the two with timestamp-aware union merging,
+//   mirroring cloud wins back to localStorage and serializing cloud writes.
 
 import { supabase } from "./supabaseClient";
 
 export interface RealmProgress {
   cleared: boolean;
   choices: Record<string, string>;
-  /** True once the §5.5.10 Quiet Lord intrusion has fired in this realm.
-   *  Persisted so revisiting a cleared realm does not re-fire the moment. */
+  /** True once the §5.5.10 Quiet Lord intrusion has fired in this realm. */
   quietLordIntruded?: boolean;
-  /** True once the boss-defeat fragment flash has fired for this realm.
-   *  Persisted so re-defeating a boss on revisit does not replay the reveal. */
+  /** True once the boss-defeat fragment flash has fired for this realm. */
   quietLordFragmentRevealed?: boolean;
 }
 
 export interface KeyStat {
   hits: number;
   misses: number;
+  /** Sum of sampled inter-keystroke latencies (ms) for slow-key adaptivity. */
+  totalMs?: number;
+  /** Number of latency samples folded into `totalMs`. */
+  latencySamples?: number;
+}
+
+export interface AudioMix {
+  music: number;    // 0..1
+  sfx: number;      // 0..1
+  voice: number;    // 0..1
+  ambience: number; // 0..1
+}
+
+export interface AccessibilitySettings {
+  slowMode: boolean;
+  typingFont: "serif" | "sans";
+  wordSize: "standard" | "large";
+  highContrastPlates: boolean;
+  reducedMotion: boolean;
+}
+
+export interface CodexState {
+  discoveredRelics: string[];
+  discoveredCompanions: string[];
+  discoveredLore: string[];
+  discoveredPhrases: string[];
+  runsCompleted: number;
 }
 
 export interface SaveState {
-  /** Save-format version. Bump CURRENT_SCHEMA_VERSION and add a migrate()
-   *  ladder step whenever the persisted shape changes. Versionless/legacy
-   *  saves (written before this field existed) are treated as version 0 and
-   *  migrated up. Always equals CURRENT_SCHEMA_VERSION on an in-memory state. */
   schemaVersion: number;
   profileName: string;
+  /** Customizable brass typewriter name (§5.5.12). Defaults to "Bjarn". */
+  typewriterName: string;
   typewriterAwakened: boolean;
-  /** §5.5.2 — Wren is gender-selectable. "boy" → sibling is Saga (girl,
-   *  holds drawing); "girl" → sibling is Magnus (older boy, leans in
-   *  doorway). null until the player picks in OpeningScene; persisted
-   *  through New Game+ so Wren's identity carries across runs. */
+  /** §5.5.2 — Wren is gender-selectable. */
   wrenGender: "girl" | "boy" | null;
+  /** Optional player-assigned names for each companion id. */
+  companionNames: Record<string, string>;
+  /** When true, the player has vowed to enter the Great Battle bare-satchel. */
+  walkAloneVow: boolean;
   realms: Record<string, RealmProgress>;
   satchel: string[];
   keyStats: Record<string, KeyStat>;
   almanacLore: string[];
-  /** Difficulty tier — how harshly a mid-word typo is punished. Default
-   *  "standard". Cycled in-game via Ctrl+Shift+P and set in Settings. */
   difficulty: Difficulty;
-  /** Player-chosen audio level. Stored as a coarse step so the Settings UI
-   *  can cycle through fixed labels; the actual volume scaling is wired
-   *  separately in the audio modules. Defaults to "medium". */
   audioLevel: AudioLevel;
+  audioMix: AudioMix;
+  accessibility: AccessibilitySettings;
+  /** Persistent cross-NG+ discoveries so replays accumulate a full codex. */
+  codex: CodexState;
   updatedAt: number;
 }
 
 export type AudioLevel = "loud" | "medium" | "quiet" | "off";
-
-/** Difficulty tiers — how harshly a mid-word typo is punished.
- *  forgiving: a wrong key is free (the next correct key just advances).
- *  standard:  a wrong key resets the current word's typed progress (default).
- *  purist:    progress resets AND the claim drops — re-acquire under pressure. */
 export type Difficulty = "forgiving" | "standard" | "purist";
 
-/** Current persisted save-format version. Increment by one and add a
- *  matching step to the migrate() ladder below whenever you add or reshape a
- *  persisted field. v1 is the first explicitly-versioned format; it captures
- *  the shape that previously had no version field at all. */
-export const CURRENT_SCHEMA_VERSION = 1;
+const VALID_AUDIO_LEVELS = new Set<AudioLevel>(["loud", "medium", "quiet", "off"]);
+const VALID_DIFFICULTIES = new Set<Difficulty>(["forgiving", "standard", "purist"]);
+
+export const CURRENT_SCHEMA_VERSION = 2;
+
+export function defaultAudioMix(): AudioMix {
+  return { music: 0.75, sfx: 0.85, voice: 0.9, ambience: 0.6 };
+}
+
+export function defaultAccessibility(): AccessibilitySettings {
+  return {
+    slowMode: false,
+    typingFont: "serif",
+    wordSize: "standard",
+    highContrastPlates: false,
+    reducedMotion: false,
+  };
+}
+
+export function emptyCodex(): CodexState {
+  return {
+    discoveredRelics: [],
+    discoveredCompanions: [],
+    discoveredLore: [],
+    discoveredPhrases: [],
+    runsCompleted: 0,
+  };
+}
 
 export function emptySave(profileName = "Wren"): SaveState {
   return {
     schemaVersion: CURRENT_SCHEMA_VERSION,
     profileName,
+    typewriterName: "Bjarn",
     typewriterAwakened: false,
     wrenGender: null,
+    companionNames: {},
+    walkAloneVow: false,
     realms: {},
     satchel: [],
     keyStats: {},
     almanacLore: [],
     difficulty: "standard",
     audioLevel: "medium",
+    audioMix: defaultAudioMix(),
+    accessibility: defaultAccessibility(),
+    codex: emptyCodex(),
     updatedAt: Date.now(),
   };
 }
 
-/** A raw, pre-migration save as it came off disk/cloud: an object of unknown
- *  shape that may be any historical version (including versionless v0). */
 type RawSave = Record<string, unknown>;
 
-/** Read a save's declared schema version, treating any save without a numeric
- *  `schemaVersion` (i.e. everything written before versioning existed) as v0. */
 function readSchemaVersion(raw: RawSave): number {
   const v = raw.schemaVersion;
-  return typeof v === "number" ? v : 0;
+  return typeof v === "number" && Number.isFinite(v) ? v : 0;
 }
 
-/**
- * Bring a raw loaded save up to CURRENT_SCHEMA_VERSION by walking an explicit
- * version ladder (v0 -> v1 -> ...). Each step is responsible only for the delta
- * between two adjacent versions and must set `schemaVersion` to its target.
- *
- * This replaces the previous implicit migration — a `{ ...emptySave, ...loaded }`
- * field-merge plus an ad-hoc `purist` -> `difficulty` fix-up — with the same
- * OUTCOMES, just made explicit and extensible. Behavior is preserved exactly:
- * the v0 -> v1 step reproduces that merge-and-fix-up byte for byte.
- *
- * `raw` must be a non-null parsed object (callers handle the "no save" case by
- * starting from emptySave()). Returns a fully-populated SaveState.
- */
-export function migrate(raw: RawSave): SaveState {
-  let state = raw;
-  // Walk one version at a time so every historical save converges on the
-  // current shape regardless of how old it is.
-  while (readSchemaVersion(state) < CURRENT_SCHEMA_VERSION) {
-    switch (readSchemaVersion(state)) {
-      case 0:
-        // migrateV0ToV1 returns a typed SaveState; bridge it back to the loose
-        // RawSave the ladder walks (an interface has no string index signature,
-        // so the assignment needs the cast — structurally identical at runtime).
-        state = migrateV0ToV1(state) as unknown as RawSave;
-        break;
-      default:
-        // Unknown in-range version (should be unreachable): stop walking
-        // rather than spin forever. The merge below still backfills fields.
-        state = { ...state, schemaVersion: CURRENT_SCHEMA_VERSION };
-        break;
+function isPlainObject(val: unknown): val is Record<string, unknown> {
+  return typeof val === "object" && val !== null && !Array.isArray(val);
+}
+
+function stringArray(val: unknown): string[] {
+  if (!Array.isArray(val)) return [];
+  return [...new Set(val.filter((x): x is string => typeof x === "string"))];
+}
+
+function clamp01(val: unknown, fallback: number): number {
+  if (typeof val !== "number" || !Number.isFinite(val)) return fallback;
+  return Math.max(0, Math.min(1, val));
+}
+
+function sanitizeKeyStats(val: unknown): Record<string, KeyStat> {
+  if (!isPlainObject(val)) return {};
+  const out: Record<string, KeyStat> = {};
+  for (const [k, rawStat] of Object.entries(val)) {
+    if (!isPlainObject(rawStat)) continue;
+    const hits = typeof rawStat.hits === "number" && Number.isFinite(rawStat.hits) ? Math.max(0, Math.floor(rawStat.hits)) : 0;
+    const misses = typeof rawStat.misses === "number" && Number.isFinite(rawStat.misses) ? Math.max(0, Math.floor(rawStat.misses)) : 0;
+    const stat: KeyStat = { hits, misses };
+    if (typeof rawStat.totalMs === "number" && Number.isFinite(rawStat.totalMs) && rawStat.totalMs >= 0) {
+      stat.totalMs = rawStat.totalMs;
     }
+    if (typeof rawStat.latencySamples === "number" && Number.isFinite(rawStat.latencySamples) && rawStat.latencySamples >= 0) {
+      stat.latencySamples = Math.floor(rawStat.latencySamples);
+    }
+    out[k] = stat;
   }
-  // Final safety net, identical in spirit to the old emptySave merge: guarantee
-  // every current field is present (a forward-loaded or hand-edited save could
-  // claim a high version yet still be missing keys). emptySave first so loaded
-  // values win, then stamp the current version.
-  const loaded = state as Partial<SaveState>;
+  return out;
+}
+
+function sanitizeRealms(val: unknown): Record<string, RealmProgress> {
+  if (!isPlainObject(val)) return {};
+  const out: Record<string, RealmProgress> = {};
+  for (const [id, rawRealm] of Object.entries(val)) {
+    if (!isPlainObject(rawRealm)) continue;
+    const choices: Record<string, string> = {};
+    if (isPlainObject(rawRealm.choices)) {
+      for (const [ck, cv] of Object.entries(rawRealm.choices)) {
+        if (typeof cv === "string") choices[ck] = cv;
+      }
+    }
+    out[id] = {
+      cleared: rawRealm.cleared === true,
+      choices,
+      ...(rawRealm.quietLordIntruded === true ? { quietLordIntruded: true } : {}),
+      ...(rawRealm.quietLordFragmentRevealed === true ? { quietLordFragmentRevealed: true } : {}),
+    };
+  }
+  return out;
+}
+
+function sanitizeSave(raw: RawSave): SaveState {
+  const base = emptySave(
+    typeof raw.profileName === "string" && raw.profileName.trim()
+      ? raw.profileName.trim().slice(0, 24)
+      : "Wren",
+  );
+  const rawMix = isPlainObject(raw.audioMix) ? raw.audioMix : {};
+  const defMix = defaultAudioMix();
+  const rawAcc = isPlainObject(raw.accessibility) ? raw.accessibility : {};
+  const rawCodex = isPlainObject(raw.codex) ? raw.codex : {};
+  const rawNames = isPlainObject(raw.companionNames) ? raw.companionNames : {};
+  const companionNames: Record<string, string> = {};
+  for (const [k, v] of Object.entries(rawNames)) {
+    if (typeof v === "string" && v.trim()) companionNames[k] = v.trim().slice(0, 20);
+  }
+  const difficulty = VALID_DIFFICULTIES.has(raw.difficulty as Difficulty)
+    ? (raw.difficulty as Difficulty)
+    : base.difficulty;
+  const audioLevel = VALID_AUDIO_LEVELS.has(raw.audioLevel as AudioLevel)
+    ? (raw.audioLevel as AudioLevel)
+    : base.audioLevel;
+  const wrenGender = raw.wrenGender === "boy" || raw.wrenGender === "girl" ? raw.wrenGender : null;
+
   return {
-    ...emptySave(loaded.profileName),
-    ...loaded,
     schemaVersion: CURRENT_SCHEMA_VERSION,
+    profileName: base.profileName,
+    typewriterName:
+      typeof raw.typewriterName === "string" && raw.typewriterName.trim()
+        ? raw.typewriterName.trim().slice(0, 20)
+        : "Bjarn",
+    typewriterAwakened: raw.typewriterAwakened === true,
+    wrenGender,
+    companionNames,
+    walkAloneVow: raw.walkAloneVow === true,
+    realms: sanitizeRealms(raw.realms),
+    satchel: stringArray(raw.satchel),
+    keyStats: sanitizeKeyStats(raw.keyStats),
+    almanacLore: stringArray(raw.almanacLore),
+    difficulty,
+    audioLevel,
+    audioMix: {
+      music: clamp01(rawMix.music, defMix.music),
+      sfx: clamp01(rawMix.sfx, defMix.sfx),
+      voice: clamp01(rawMix.voice, defMix.voice),
+      ambience: clamp01(rawMix.ambience, defMix.ambience),
+    },
+    accessibility: {
+      slowMode: rawAcc.slowMode === true,
+      typingFont: rawAcc.typingFont === "sans" ? "sans" : "serif",
+      wordSize: rawAcc.wordSize === "large" ? "large" : "standard",
+      highContrastPlates: rawAcc.highContrastPlates === true,
+      reducedMotion: rawAcc.reducedMotion === true,
+    },
+    codex: {
+      discoveredRelics: stringArray(rawCodex.discoveredRelics),
+      discoveredCompanions: stringArray(rawCodex.discoveredCompanions),
+      discoveredLore: stringArray(rawCodex.discoveredLore),
+      discoveredPhrases: stringArray(rawCodex.discoveredPhrases),
+      runsCompleted:
+        typeof rawCodex.runsCompleted === "number" && Number.isFinite(rawCodex.runsCompleted)
+          ? Math.max(0, Math.floor(rawCodex.runsCompleted))
+          : 0,
+    },
+    updatedAt:
+      typeof raw.updatedAt === "number" && Number.isFinite(raw.updatedAt)
+        ? raw.updatedAt
+        : Date.now(),
   };
 }
 
 /**
- * v0 (versionless legacy) -> v1.
- *
- * Reproduces the original load-time migration outcomes exactly:
- *  1. `{ ...emptySave(loaded.profileName), ...loaded }` — backfill any field a
- *     pre-versioning save was missing (e.g. satchel) with sane defaults while
- *     letting saved values win.
- *  2. Legacy `purist: boolean` -> `difficulty` tier: true -> "purist";
- *     the old kid-friendly default (false) becomes "standard", raising the
- *     floor for existing saves. Then the dead `purist` field is dropped.
- *  3. Stamp schemaVersion = 1.
+ * Bring a raw loaded save up to CURRENT_SCHEMA_VERSION by walking an explicit
+ * version ladder (v0 -> v1 -> v2). Defensive against corrupt/null fields.
  */
-function migrateV0ToV1(raw: RawSave): SaveState {
-  const loaded = raw as Partial<SaveState>;
-  const state: SaveState = { ...emptySave(loaded.profileName), ...loaded };
-  const legacy = state as SaveState & { purist?: boolean };
-  if (typeof legacy.purist === "boolean") {
-    state.difficulty = legacy.purist ? "purist" : "standard";
-    delete legacy.purist;
+export function migrate(raw: RawSave): SaveState {
+  if (!isPlainObject(raw)) return emptySave();
+  let state: RawSave = { ...raw };
+  while (readSchemaVersion(state) < CURRENT_SCHEMA_VERSION) {
+    switch (readSchemaVersion(state)) {
+      case 0:
+        state = migrateV0ToV1(state);
+        break;
+      case 1:
+        state = migrateV1ToV2(state);
+        break;
+      default:
+        state = { ...state, schemaVersion: CURRENT_SCHEMA_VERSION };
+        break;
+    }
   }
-  state.schemaVersion = 1;
-  return state;
+  return sanitizeSave(state);
+}
+
+function migrateV0ToV1(raw: RawSave): RawSave {
+  const next: RawSave = { ...raw };
+  if (typeof next.purist === "boolean") {
+    next.difficulty = next.purist ? "purist" : "standard";
+    delete next.purist;
+  }
+  next.schemaVersion = 1;
+  return next;
+}
+
+function migrateV1ToV2(raw: RawSave): RawSave {
+  const existingLore = stringArray(raw.almanacLore);
+  const existingSatchel = stringArray(raw.satchel);
+  const rawCodex = isPlainObject(raw.codex) ? raw.codex : {};
+  const next: RawSave = {
+    ...raw,
+    typewriterName: typeof raw.typewriterName === "string" ? raw.typewriterName : "Bjarn",
+    companionNames: isPlainObject(raw.companionNames) ? raw.companionNames : {},
+    walkAloneVow: raw.walkAloneVow === true,
+    audioMix: isPlainObject(raw.audioMix) ? raw.audioMix : defaultAudioMix(),
+    accessibility: isPlainObject(raw.accessibility) ? raw.accessibility : defaultAccessibility(),
+    codex: {
+      discoveredRelics: [...new Set([...stringArray(rawCodex.discoveredRelics), ...existingSatchel])],
+      discoveredCompanions: stringArray(rawCodex.discoveredCompanions),
+      discoveredLore: [...new Set([...stringArray(rawCodex.discoveredLore), ...existingLore])],
+      discoveredPhrases: stringArray(rawCodex.discoveredPhrases),
+      runsCompleted: typeof rawCodex.runsCompleted === "number" ? rawCodex.runsCompleted : 0,
+    },
+    schemaVersion: 2,
+  };
+  return next;
+}
+
+/** Merge two SaveStates preferring the newer `updatedAt` for scalar/run fields
+ *  while union-merging cumulative collections (`almanacLore`, `codex`) and
+ *  keeping the higher-count `keyStats` per key so offline play is never lost. */
+export function mergeSaves(localRaw: SaveState, cloudRaw: SaveState): SaveState {
+  const local = migrate(localRaw as unknown as RawSave);
+  const cloud = migrate(cloudRaw as unknown as RawSave);
+  const winner = local.updatedAt > cloud.updatedAt ? local : cloud;
+  const loser = winner === local ? cloud : local;
+
+  const keyStats: Record<string, KeyStat> = { ...loser.keyStats };
+  for (const [k, wStat] of Object.entries(winner.keyStats)) {
+    const lStat = keyStats[k];
+    if (!lStat) {
+      keyStats[k] = { ...wStat };
+      continue;
+    }
+    keyStats[k] = {
+      hits: Math.max(wStat.hits, lStat.hits),
+      misses: Math.max(wStat.misses, lStat.misses),
+      totalMs: Math.max(wStat.totalMs ?? 0, lStat.totalMs ?? 0),
+      latencySamples: Math.max(wStat.latencySamples ?? 0, lStat.latencySamples ?? 0),
+    };
+  }
+
+  return {
+    ...winner,
+    almanacLore: [...new Set([...winner.almanacLore, ...loser.almanacLore])],
+    keyStats,
+    codex: {
+      discoveredRelics: [...new Set([...winner.codex.discoveredRelics, ...loser.codex.discoveredRelics])],
+      discoveredCompanions: [...new Set([...winner.codex.discoveredCompanions, ...loser.codex.discoveredCompanions])],
+      discoveredLore: [...new Set([...winner.codex.discoveredLore, ...loser.codex.discoveredLore])],
+      discoveredPhrases: [...new Set([...winner.codex.discoveredPhrases, ...loser.codex.discoveredPhrases])],
+      runsCompleted: Math.max(winner.codex.runsCompleted, loser.codex.runsCompleted),
+    },
+    updatedAt: Math.max(local.updatedAt, cloud.updatedAt),
+  };
 }
 
 export interface SaveBackend {
   load(): Promise<SaveState | null>;
   save(state: SaveState): Promise<void>;
+  /** Optional immediate cloud push (used on realm clear / reset / pagehide). */
+  flush?(state: SaveState): Promise<void>;
 }
 
 const STORAGE_KEY = "portalwrights-almanac.save.v1";
 const SUPABASE_TABLE = "player_saves";
-
-// A separate, device-local "last known good" snapshot. We copy the prior raw
-// save here right before we overwrite it on a persisted write, and right
-// before we run a migration. If a write is interrupted/corrupted or a future
-// migration mangles a real child's save, this key still holds the previous
-// good bytes, so recovery is possible without touching the live save slot.
-// Intentionally dependency-free and best-effort: snapshotting must never throw
-// into the save path, so every access is wrapped and failures are swallowed.
 const LAST_KNOWN_GOOD_KEY = "portalwrights-almanac.save.v1.lkg";
 
-/**
- * Copy whatever raw save currently lives at STORAGE_KEY into the last-known-good
- * slot. Call this *before* mutating STORAGE_KEY (a persisted write) or before
- * running a migration, so the pre-change bytes survive a bad outcome. No-op when
- * there is nothing to back up. Never throws — snapshotting is pure safety and
- * must not break the save it is protecting (e.g. localStorage unavailable or
- * over quota). Stores the raw string verbatim; no parse/serialize round-trip,
- * so it cannot itself corrupt the payload.
- */
 export function snapshotLastKnownGood(): void {
   try {
     const current = localStorage.getItem(STORAGE_KEY);
@@ -199,13 +377,6 @@ export function snapshotLastKnownGood(): void {
   }
 }
 
-/**
- * Read back the last-known-good snapshot as a parsed SaveState, or null if none
- * exists / it cannot be parsed. The returned value is intentionally *not*
- * migrated here — callers that want a usable state should pass it through
- * migrate(). Provided for recovery tooling; the normal load path does not need
- * it. Never throws.
- */
 export function loadLastKnownGood(): SaveState | null {
   try {
     const raw = localStorage.getItem(LAST_KNOWN_GOOD_KEY);
@@ -215,96 +386,118 @@ export function loadLastKnownGood(): SaveState | null {
   }
 }
 
-// The cloud save-load is best-effort: if Supabase is slow, paused, unreachable,
-// or the stored session token is stale, the boot must still proceed. After this
-// long, SyncedBackend.load() gives up on the cloud and boots from the local
-// save (guest/offline). Generous enough that a healthy cloud load wins easily.
 const CLOUD_LOAD_TIMEOUT_MS = 4000;
+const LOCAL_FLUSH_MS = 500;
+const CLOUD_FLUSH_MS = 5000;
 
 export class LocalStorageBackend implements SaveBackend {
   async load(): Promise<SaveState | null> {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
-      return raw ? (JSON.parse(raw) as SaveState) : null;
+      if (!raw) return null;
+      const parsed: unknown = JSON.parse(raw);
+      return isPlainObject(parsed) ? (parsed as unknown as SaveState) : null;
     } catch {
       return null;
     }
   }
 
   async save(state: SaveState): Promise<void> {
-    // Preserve the previous good bytes before we overwrite the live slot, so an
-    // interrupted/corrupted write leaves a recoverable snapshot behind.
-    snapshotLastKnownGood();
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    try {
+      snapshotLastKnownGood();
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch {
+      // Private mode / quota exceeded — keep running in memory without throwing.
+    }
   }
 }
 
 export class SupabaseBackend implements SaveBackend {
-  async load(): Promise<SaveState | null> {
-    const { data: sessionData } = await supabase.auth.getSession();
-    const userId = sessionData.session?.user.id;
+  private writeChain: Promise<void> = Promise.resolve();
+
+  async load(userIdOverride?: string): Promise<SaveState | null> {
+    const userId = userIdOverride ?? (await this.getUserId());
     if (!userId) return null;
     const { data, error } = await supabase
       .from(SUPABASE_TABLE)
       .select("state")
       .eq("user_id", userId)
       .maybeSingle();
-    if (error || !data) return null;
-    return data.state as SaveState;
+    if (error || !data || !isPlainObject(data.state)) return null;
+    return data.state as unknown as SaveState;
   }
 
   async save(state: SaveState): Promise<void> {
+    const snapshot = JSON.parse(JSON.stringify(state)) as SaveState;
+    // Serialize cloud writes so an older slow upsert cannot overwrite a newer one.
+    this.writeChain = this.writeChain
+      .then(async () => {
+        const userId = await this.getUserId();
+        if (!userId) return;
+        const { error } = await supabase
+          .from(SUPABASE_TABLE)
+          .upsert({ user_id: userId, state: snapshot }, { onConflict: "user_id" });
+        if (error) {
+          console.warn("[saveState] cloud upsert failed:", error.message);
+        }
+      })
+      .catch((err) => {
+        console.warn("[saveState] cloud write error:", err);
+      });
+    return this.writeChain;
+  }
+
+  private async getUserId(): Promise<string | undefined> {
     const { data: sessionData } = await supabase.auth.getSession();
-    const userId = sessionData.session?.user.id;
-    if (!userId) return;
-    await supabase
-      .from(SUPABASE_TABLE)
-      .upsert({ user_id: userId, state }, { onConflict: "user_id" });
+    return sessionData.session?.user.id;
   }
 }
 
-/**
- * Local-first sync. The local cache is always written so the game stays
- * responsive offline; the cloud copy is the source of truth once Aiden
- * signs in, so the same save follows him across devices.
- *
- * First-sign-in upgrade path: if a signed-in user has no cloud row yet but
- * has a local save (he played as a guest before signing in), the local
- * save is pushed up to the cloud before being returned.
- */
 export class SyncedBackend implements SaveBackend {
+  private cloudTimer: number | null = null;
+  private latestPending: SaveState | null = null;
+
   constructor(
     private readonly local: LocalStorageBackend = new LocalStorageBackend(),
     private readonly cloud: SupabaseBackend = new SupabaseBackend(),
   ) {}
 
   async load(): Promise<SaveState | null> {
-    // The cloud path must never hang the boot. supabase.auth.getSession() has no
-    // internal timeout — it can stall or throw when the project is paused/
-    // unreachable or the stored token is stale — and TitleScene awaits this
-    // before it shows anything. Race the cloud path against a timeout; on either
-    // a timeout OR an error, fall back to the local save so the game always
-    // boots, online or off. (The `.catch` also keeps a late cloud rejection,
-    // after the timeout already won, from surfacing as an unhandled rejection.)
     const FALLBACK = Symbol("local-fallback");
-    const cloud = this.loadViaCloud().catch(() => FALLBACK);
+    let timedOut = false;
+    const cloudPromise = this.loadViaCloud(() => timedOut).catch(() => FALLBACK);
     const timeout = new Promise<typeof FALLBACK>((resolve) =>
-      window.setTimeout(() => resolve(FALLBACK), CLOUD_LOAD_TIMEOUT_MS),
+      window.setTimeout(() => {
+        timedOut = true;
+        resolve(FALLBACK);
+      }, CLOUD_LOAD_TIMEOUT_MS),
     );
-    const result = await Promise.race([cloud, timeout]);
-    // typeof guard (not `=== FALLBACK`) so TS narrows the symbol out of the union.
+    const result = await Promise.race([cloudPromise, timeout]);
     return typeof result === "symbol" ? this.local.load() : result;
   }
 
-  private async loadViaCloud(): Promise<SaveState | null> {
+  private async loadViaCloud(isTimedOut: () => boolean): Promise<SaveState | null> {
     const { data: sessionData } = await supabase.auth.getSession();
-    const signedIn = !!sessionData.session?.user;
-    if (!signedIn) return this.local.load();
-
-    const cloudState = await this.cloud.load();
-    if (cloudState) return cloudState;
-
+    const userId = sessionData.session?.user.id;
     const localState = await this.local.load();
+    if (!userId) return localState;
+
+    const cloudState = await this.cloud.load(userId);
+    if (isTimedOut()) return localState;
+
+    if (cloudState && localState) {
+      const merged = mergeSaves(localState, cloudState);
+      await this.local.save(merged);
+      if (localState.updatedAt > cloudState.updatedAt) {
+        void this.cloud.save(merged);
+      }
+      return merged;
+    }
+    if (cloudState) {
+      const migrated = migrate(cloudState as unknown as RawSave);
+      await this.local.save(migrated);
+      return migrated;
+    }
     if (localState) {
       await this.cloud.save(localState);
     }
@@ -313,34 +506,64 @@ export class SyncedBackend implements SaveBackend {
 
   async save(state: SaveState): Promise<void> {
     await this.local.save(state);
-    // Fire-and-forget cloud save; failures are not fatal since local has
-    // the data and the next flush will retry implicitly.
-    void this.cloud.save(state).catch(() => {});
+    this.latestPending = state;
+    if (this.cloudTimer === null) {
+      this.cloudTimer = window.setTimeout(() => {
+        this.cloudTimer = null;
+        if (this.latestPending) {
+          const toSend = this.latestPending;
+          this.latestPending = null;
+          void this.cloud.save(toSend);
+        }
+      }, CLOUD_FLUSH_MS);
+    }
+  }
+
+  async flush(state: SaveState): Promise<void> {
+    if (this.cloudTimer !== null) {
+      window.clearTimeout(this.cloudTimer);
+      this.cloudTimer = null;
+    }
+    this.latestPending = null;
+    await this.local.save(state);
+    await this.cloud.save(state);
   }
 }
 
-// A small in-memory cache + autosave debouncer, so scene code can mutate
-// state freely without thinking about persistence calls on every keystroke.
 export class SaveStore {
   private state: SaveState;
   private flushTimer: number | null = null;
+  private static unloadBound = false;
+  private static activeStore: SaveStore | null = null;
 
   constructor(
     private readonly backend: SaveBackend,
     initial: SaveState,
   ) {
     this.state = initial;
+    SaveStore.activeStore = this;
+    SaveStore.bindUnloadFlush();
+  }
+
+  private static bindUnloadFlush(): void {
+    if (SaveStore.unloadBound || typeof window === "undefined") return;
+    SaveStore.unloadBound = true;
+    const flushActive = (): void => {
+      const store = SaveStore.activeStore;
+      if (store) void store.flushNow();
+    };
+    window.addEventListener("pagehide", flushActive);
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "hidden") flushActive();
+      });
+    }
   }
 
   static async load(backend: SaveBackend): Promise<SaveStore> {
     const loaded = await backend.load();
-    // No save yet → fresh state. With a save, run it up the version ladder so
-    // older saves missing newer fields (e.g. satchel) get sane defaults and the
-    // legacy `purist` → difficulty fix-up still applies — see migrate().
     let state: SaveState;
     if (loaded) {
-      // Snapshot the pre-migration bytes before transforming them, so a bad
-      // migration of a real save stays recoverable from the last-known-good key.
       snapshotLastKnownGood();
       state = migrate(loaded as unknown as RawSave);
     } else {
@@ -359,13 +582,34 @@ export class SaveStore {
     this.scheduleFlush();
   }
 
-  recordKeystroke(key: string, hit: boolean): void {
+  recordKeystroke(key: string, hit: boolean, latencyMs?: number): void {
     this.update((s) => {
       const stat = s.keyStats[key] ?? { hits: 0, misses: 0 };
-      if (hit) stat.hits += 1;
-      else stat.misses += 1;
+      if (hit) {
+        stat.hits += 1;
+        if (latencyMs !== undefined && Number.isFinite(latencyMs) && latencyMs > 0) {
+          stat.totalMs = (stat.totalMs ?? 0) + latencyMs;
+          stat.latencySamples = (stat.latencySamples ?? 0) + 1;
+        }
+      } else {
+        stat.misses += 1;
+      }
       s.keyStats[key] = stat;
     });
+  }
+
+  /** Immediately flush pending local + cloud writes. Use on realm clear,
+   *  save reset, and tab hide/unload so progress is never dropped. */
+  async flushNow(): Promise<void> {
+    if (this.flushTimer !== null) {
+      window.clearTimeout(this.flushTimer);
+      this.flushTimer = null;
+    }
+    if (this.backend.flush) {
+      await this.backend.flush(this.state);
+    } else {
+      await this.backend.save(this.state);
+    }
   }
 
   private scheduleFlush(): void {
@@ -373,6 +617,6 @@ export class SaveStore {
     this.flushTimer = window.setTimeout(() => {
       this.flushTimer = null;
       void this.backend.save(this.state);
-    }, 250);
+    }, LOCAL_FLUSH_MS);
   }
 }

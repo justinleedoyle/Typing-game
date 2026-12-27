@@ -65,7 +65,8 @@ import {
   dismissTrueNameSeal,
   type WordBodyAnchorHandle,
 } from "../game/livingScene";
-import { pickAdaptiveWords, FORGE_COMMAND_BANK } from "../game/wordBank";
+import { decodeKeyboardEvent } from "../game/keyboardRouter";
+import { pickPrefixFreeWords, FORGE_COMMAND_BANK } from "../game/wordBank";
 import { TextWordTarget, type TextWordTargetOptions } from "../game/wordTarget";
 import {
   bobWrenSprite,
@@ -199,8 +200,6 @@ export class ClockworkForgeScene extends Phaser.Scene {
   /** Smith Forn's standing portrait — only on screen during the Fork 1 beat. */
   private fornSprite?: Phaser.GameObjects.Image;
 
-  private shiftHeld = false;
-  private altHeld = false;
   private waveActive = false;
 
   // Tier 4 — relics from earlier realms shape this realm's combat. The Forge is
@@ -259,8 +258,9 @@ export class ClockworkForgeScene extends Phaser.Scene {
     this.standDownCue = null;
     this.fightCue = null;
     this.oneShotInvoker = null;
-    this.shiftHeld = false;
     this.waveActive = false;
+    this.waveForgivenessReady = false;
+    this.fornSprite = undefined;
     this.snowFoxTripNoticed = false;
     this.shrineForgivenessNoticed = false;
     this.fork1Choice = null;
@@ -457,13 +457,11 @@ export class ClockworkForgeScene extends Phaser.Scene {
     });
 
     this.input.keyboard?.on("keydown", this.onKeyDown, this);
-    this.input.keyboard?.on("keyup", this.onKeyUp, this);
-    this.events.on(Phaser.Scenes.Events.SHUTDOWN, () => {
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.typingInput.reset();
       this.oneShotInvoker?.destroy();
       this.oneShotInvoker = null;
       this.input.keyboard?.off("keydown", this.onKeyDown, this);
-      this.input.keyboard?.off("keyup", this.onKeyUp, this);
       this.ambientHandle?.stop();
       this.releaseCatwalkCueWordAnchor();
       this.catwalkCue?.destroy();
@@ -975,11 +973,12 @@ export class ClockworkForgeScene extends Phaser.Scene {
     // narrated three ("Three golems stir."), concurrency is applied on wave 2.
     const minLength = this.director.wordLengthBias();
     const advanceMs = this.director.advanceMs(GOLEM_ADVANCE_MS);
-    const words = pickAdaptiveWords(
+    const words = pickPrefixFreeWords(
       FORGE_COMMAND_BANK,
       3,
       this.store.get().keyStats,
       minLength,
+      ["toll", "jam", "bind"],
     );
     const slots = shuffle(FLOOR_SLOTS).slice(0, 3);
     slots.forEach((slot, i) => {
@@ -1018,8 +1017,9 @@ export class ClockworkForgeScene extends Phaser.Scene {
     if (!this.quietLordIntruded) {
       this.quietLordIntruded = true;
       this.store.update((s) => {
-        const realm = s.realms["clockwork-forge"];
-        if (realm) realm.quietLordIntruded = true;
+        const realm = s.realms["clockwork-forge"] ?? { cleared: false, choices: {} };
+        realm.quietLordIntruded = true;
+        s.realms["clockwork-forge"] = realm;
       });
       this.time.delayedCall(1800, () => {
         const anchor = this.quietLordIntrusionAnchor();
@@ -1038,11 +1038,12 @@ export class ClockworkForgeScene extends Phaser.Scene {
     const minLength = this.director.wordLengthBias();
     const advanceMs = this.director.advanceMs(GOLEM_ADVANCE_MS * 0.85);
     const count = Math.min(this.director.enemyCount(3), FLOOR_SLOTS.length);
-    const words = pickAdaptiveWords(
+    const words = pickPrefixFreeWords(
       FORGE_COMMAND_BANK,
       count,
       this.store.get().keyStats,
       minLength,
+      ["toll", "jam", "bind"],
     );
     const slots = shuffle(FLOOR_SLOTS).slice(0, count);
     for (let i = 0; i < count; i++) {
@@ -1667,8 +1668,9 @@ export class ClockworkForgeScene extends Phaser.Scene {
       this.store.get().realms["clockwork-forge"]?.quietLordFragmentRevealed ?? false;
     if (!alreadyRevealedForge) {
       this.store.update((s) => {
-        const realm = s.realms["clockwork-forge"];
-        if (realm) realm.quietLordFragmentRevealed = true;
+        const realm = s.realms["clockwork-forge"] ?? { cleared: false, choices: {} };
+        realm.quietLordFragmentRevealed = true;
+        s.realms["clockwork-forge"] = realm;
       });
       flashQuietLordFragment(this, {
         text: "Aga",
@@ -1788,11 +1790,12 @@ export class ClockworkForgeScene extends Phaser.Scene {
     // count stays at the narrated two ("Two more golems rise…").
     const minLength = this.director.wordLengthBias();
     const advanceMs = this.director.advanceMs(GOLEM_ADVANCE_MS * 0.75);
-    const words = pickAdaptiveWords(
+    const words = pickPrefixFreeWords(
       FORGE_COMMAND_BANK,
       2,
       this.store.get().keyStats,
       minLength,
+      ["toll", "jam", "bind"],
     );
     const slots = shuffle(FLOOR_SLOTS).slice(0, 2);
     this.golems = [];
@@ -2160,17 +2163,20 @@ export class ClockworkForgeScene extends Phaser.Scene {
    *  the shared enemy; the spark arcs to the nearest live golem and fells it too.
    *  If no other golems are alive, the spell is still a defeat — just no arc. */
   private chainSpark(self: MovingWordEnemy): void {
-    // Spend the Soul this chain was armed against (canCast was checked when the
-    // Alt-claim landed). The guard in spendSoul makes a stale arm a no-op.
-    // spellCost folds in soul-thrift (bellows-hammer) so arm + spend agree.
+    const nearest = this.findNearestLiveGolem(self);
+    if (!nearest) {
+      this.band.showNotice("No other golem to spark — Soul spared.", {
+        label: "spell",
+        durationMs: 1300,
+      });
+      return;
+    }
     this.typingInput.getStats().spendSoul(this.spellCost);
     this.band.showNotice("Chain-spark fires.", {
       label: "spell",
       durationMs: 1300,
     });
     playSparkZap();
-    const nearest = this.findNearestLiveGolem(self);
-    if (!nearest) return;
     playChainSpark(
       this,
       self.container.x,
@@ -2983,35 +2989,19 @@ export class ClockworkForgeScene extends Phaser.Scene {
       togglePuristMode(this, this.store);
       return;
     }
-    if (event.key === "Shift") {
-      this.shiftHeld = true;
-      return;
-    }
     if (event.key === "Alt") {
-      this.altHeld = true;
-      // Browser default for Alt is to focus the menu bar — preventDefault
-      // so Alt doesn't steal focus mid-spell.
       event.preventDefault();
       return;
     }
-    if (event.key.length === 1 || event.key === " ") {
+    const decoded = decodeKeyboardEvent(event, { allowEnter: true });
+    if (!decoded) return;
+    if (decoded.key.length === 1) {
       playClack();
     }
-    this.typingInput.handleChar(event.key, {
-      // Shift stays free: capitalized command golems are caseSensitive, so
-      // holding Shift is *required typing*, not a bonus — gating it on Soul
-      // could soft-lock a required golem when the meter is empty.
-      spell: this.shiftHeld,
-      // Alt is the chain-spark (a 2-for-1 bonus), so it costs Soul. When the
-      // meter is dry the Alt-claim falls through to a normal defeat — no chain,
-      // never a block. spellCost folds in soul-thrift (bellows-hammer).
-      alt: this.altHeld && this.typingInput.getStats().canCast(this.spellCost),
+    this.typingInput.handleChar(decoded.key, {
+      spell: decoded.spell,
+      alt: decoded.alt && this.typingInput.getStats().canCast(this.spellCost),
     });
-  }
-
-  private onKeyUp(event: KeyboardEvent): void {
-    if (event.key === "Shift") this.shiftHeld = false;
-    if (event.key === "Alt") this.altHeld = false;
   }
 
   // ─── Helpers ──────────────────────────────────────────────────────────────────

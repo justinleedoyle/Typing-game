@@ -229,8 +229,13 @@ export class ConsoleBand {
       this.oneShotSlots.push({ x: ONESHOT_X0 + i * ONESHOT_DX, y: top + ONESHOT_Y });
     }
 
-    scene.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.destroy());
-    scene.events.once(Phaser.Scenes.Events.DESTROY, () => this.destroy());
+    const onTeardown = (): void => {
+      scene.events.off(Phaser.Scenes.Events.SHUTDOWN, onTeardown);
+      scene.events.off(Phaser.Scenes.Events.DESTROY, onTeardown);
+      this.destroy();
+    };
+    scene.events.once(Phaser.Scenes.Events.SHUTDOWN, onTeardown);
+    scene.events.once(Phaser.Scenes.Events.DESTROY, onTeardown);
   }
 
   /** Small persistent "what now" line inside the console band. It keeps wave,
@@ -262,6 +267,15 @@ export class ConsoleBand {
       this.clearAnsweringKeepsake();
       this.renderObjective("task", this.objectiveValue);
     });
+  }
+
+  /** Immediately clear any active temporary notice (e.g. after removeAllEvents). */
+  clearNotice(): void {
+    this.noticeTimer?.remove(false);
+    this.noticeTimer = null;
+    this.noticeActive = false;
+    this.clearAnsweringKeepsake();
+    this.renderObjective("task", this.objectiveValue);
   }
 
   private renderObjective(

@@ -53,7 +53,7 @@ import {
   dismissStagedCue,
   type WordBodyAnchorHandle,
 } from "../game/livingScene";
-import { pickAdaptiveWords, SUNKEN_BELL_WORD_BANK } from "../game/wordBank";
+import { pickPrefixFreeWords, SUNKEN_BELL_WORD_BANK } from "../game/wordBank";
 import { TextWordTarget, type TextWordTargetOptions } from "../game/wordTarget";
 import {
   bobWrenSprite,
@@ -237,7 +237,11 @@ export class SunkenBellScene extends Phaser.Scene {
     this.beatPhase = "on";
     this.beatLocked = false;
     this.breath.reset();
+    this.drawnBreathFraction = -1;
+    this.breathMeterWakeToken = 0;
     this.breathActive = false;
+    this.graceSaves = 0;
+    this.waveForgivenessReady = false;
     this.snowFoxTripNoticed = false;
     this.shrineForgivenessNoticed = false;
     this.graceSaveNoticed = false;
@@ -456,7 +460,7 @@ export class SunkenBellScene extends Phaser.Scene {
     });
 
     this.input.keyboard?.on("keydown", this.onKeyDown, this);
-    this.events.on(Phaser.Scenes.Events.SHUTDOWN, () => {
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.typingInput.reset();
       this.beatClock.stop();
       this.input.keyboard?.off("keydown", this.onKeyDown, this);
@@ -1716,7 +1720,7 @@ export class SunkenBellScene extends Phaser.Scene {
     this.onWaveCleared = () => this.onWave1Cleared();
     this.narration.say("sunken_choir_wave1");
     this.band.setObjective("Type each word on the toll; watch the air meter.");
-    const words = pickAdaptiveWords(
+    const words = pickPrefixFreeWords(
       SUNKEN_BELL_WORD_BANK,
       4,
       this.store.get().keyStats,
@@ -1754,7 +1758,7 @@ export class SunkenBellScene extends Phaser.Scene {
     this.band.setObjective("Answer between tolls when the ember ring opens.");
     // Short, non-hyphenated words — the demand is the syncopation, not mid-word
     // metering. The half-beat ember ring (onBeatTick) shows the answer window.
-    const words = pickAdaptiveWords(
+    const words = pickPrefixFreeWords(
       SUNKEN_BELL_WORD_BANK,
       3,
       this.store.get().keyStats,
@@ -1806,10 +1810,12 @@ export class SunkenBellScene extends Phaser.Scene {
     }
     // Pick 4 adaptive words for the regular ghosts; the 5th (splitting) ghost
     // always gets "sink" from the bank for thematic weight.
-    const adaptiveWords = pickAdaptiveWords(
+    const adaptiveWords = pickPrefixFreeWords(
       SUNKEN_BELL_WORD_BANK,
       4,
       this.store.get().keyStats,
+      0,
+      ["sink"],
     );
     const words = [...adaptiveWords, "sink"];
     const positions = [
@@ -2283,8 +2289,9 @@ export class SunkenBellScene extends Phaser.Scene {
                 this.store.get().realms["sunken-bell"]?.quietLordFragmentRevealed ?? false;
               if (!alreadyRevealedBell) {
                 this.store.update((s) => {
-                  const realm = s.realms["sunken-bell"];
-                  if (realm) realm.quietLordFragmentRevealed = true;
+                  const realm = s.realms["sunken-bell"] ?? { cleared: false, choices: {} };
+                  realm.quietLordFragmentRevealed = true;
+                  s.realms["sunken-bell"] = realm;
                 });
                 flashQuietLordFragment(this, {
                   text: "Ag",
@@ -2319,17 +2326,18 @@ export class SunkenBellScene extends Phaser.Scene {
     // progress; it advances whenever Wren completes the last word of a sentence.
     const SENTENCE_STARTS = [0, 4]; // word indices that begin each sentence
     let sentenceCheckpoint = 0;
+    let wordEpoch = 0;
 
     const advanceWord = (): void => {
       if (wordIndex >= words.length) {
-        // All done — defeat
         this.onWardenDefeated();
         return;
       }
       const word = words[wordIndex];
       if (word === undefined) return;
 
-      let completed = false;
+      const epoch = ++wordEpoch;
+      let resolved = false;
       const pos = this.wardenWordPosition(wardenSprite, word);
       const target = this.makeWardenWord(wardenSprite, {
         scene: this,
@@ -2338,29 +2346,34 @@ export class SunkenBellScene extends Phaser.Scene {
         y: pos.y,
         fontSize: 40,
         onComplete: () => {
-          completed = true;
+          if (resolved || epoch !== wordEpoch) return;
+          resolved = true;
+          wordEpoch += 1;
           playChime();
           wordIndex += 1;
-          // Advance sentenceCheckpoint when a sentence boundary is passed.
           const nextSentence = SENTENCE_STARTS.find((s) => s > sentenceCheckpoint);
           if (nextSentence !== undefined && wordIndex >= nextSentence) {
             sentenceCheckpoint = nextSentence;
           }
           this.clearActiveTargets();
-          // §5.5.7 Phase 3: each word claims on a toll.
           this.beatClock.onNextBeat(advanceWord);
         },
       });
       this.registerActiveTarget(target);
 
-      // On the next toll, if this word wasn't finished — stumble.
-      // Reset to the checkpoint (start of current sentence).
+      // Give 2 beats (~2s) per word so human reaction time + beat gate stay fair,
+      // and guard against stale callbacks with `epoch !== wordEpoch`.
       this.beatClock.onNextBeat(() => {
-        if (completed) return; // already done, no stumble
-        this.clearActiveTargets();
-        wordIndex = sentenceCheckpoint;
-        this.cameras.main.flash(200, 0, 0, 0, false);
-        this.beatClock.onNextBeat(advanceWord);
+        if (resolved || epoch !== wordEpoch) return;
+        this.beatClock.onNextBeat(() => {
+          if (resolved || epoch !== wordEpoch) return;
+          resolved = true;
+          wordEpoch += 1;
+          this.clearActiveTargets();
+          wordIndex = sentenceCheckpoint;
+          this.cameras.main.flash(200, 0, 0, 0, false);
+          this.beatClock.onNextBeat(advanceWord);
+        });
       });
     };
 
@@ -2756,6 +2769,7 @@ export class SunkenBellScene extends Phaser.Scene {
   private startEnding(): void {
     this.store.update((s) => {
       s.realms["sunken-bell"] = {
+        ...s.realms["sunken-bell"],
         cleared: true,
         choices: {
           fork1: this.fork1Choice ?? "chant",

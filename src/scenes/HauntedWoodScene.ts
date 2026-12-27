@@ -32,7 +32,7 @@ import { TypingInputController } from "../game/typingInput";
 import { MovingWordEnemy } from "../game/movingWordEnemy";
 import {
   HAUNTED_WOOD_BASE_BANK,
-  pickAdaptiveWords,
+  pickPrefixFreeWords,
   type WoodDirection,
   WOOD_DIRECTION_PUNCTUATION,
   woodWardWord,
@@ -1303,10 +1303,12 @@ export class HauntedWoodScene extends Phaser.Scene {
     // each full warded word unique — two identical words could never narrow to
     // a single claim (an unclaimable wave), and two identical masked "ho·wl"
     // would be impossible to tell apart anyway.
-    const bases = pickAdaptiveWords(
+    const bases = pickPrefixFreeWords(
       HAUNTED_WOOD_BASE_BANK,
       directions.length,
       this.store.get().keyStats,
+      0,
+      ["toll", "jam", "bind"],
     );
     directions.forEach((dir, i) => {
       const slot = slotCounts[dir];
@@ -1748,8 +1750,9 @@ export class HauntedWoodScene extends Phaser.Scene {
         this.store.get().realms["haunted-wood"]?.quietLordFragmentRevealed ?? false;
       if (!alreadyRevealedWood) {
         this.store.update((s) => {
-          const realm = s.realms["haunted-wood"];
-          if (realm) realm.quietLordFragmentRevealed = true;
+          const realm = s.realms["haunted-wood"] ?? { cleared: false, choices: {} };
+          realm.quietLordFragmentRevealed = true;
+          s.realms["haunted-wood"] = realm;
         });
         flashQuietLordFragment(this, {
           text: "Again",
@@ -1874,6 +1877,7 @@ export class HauntedWoodScene extends Phaser.Scene {
 
     this.store.update((s) => {
       s.realms["haunted-wood"] = {
+        ...s.realms["haunted-wood"],
         cleared: true,
         choices: {
           fork1: this.fork1Choice ?? "offering",
@@ -2074,15 +2078,24 @@ export class HauntedWoodScene extends Phaser.Scene {
       { dir: "west", x: WREN_X - RADIUS_X, y: compassCenterY },
     ];
     for (const p of positions) {
+      const medallion = this.add.graphics().setDepth(1.5).setAlpha(0.92);
+      medallion.fillStyle(0x161c18, 0.88);
+      medallion.fillCircle(p.x, p.y, 26);
+      medallion.lineStyle(2, 0xd4a448, 0.78);
+      medallion.strokeCircle(p.x, p.y, 26);
+      medallion.lineStyle(1, 0xd8e4d8, 0.25);
+      medallion.strokeCircle(p.x, p.y, 21);
+      this.compassGlyphs.push(medallion as unknown as Phaser.GameObjects.Text);
       const glyph = this.add
-        .text(p.x, p.y, WOOD_DIRECTION_PUNCTUATION[p.dir], {
+        .text(p.x, p.y - 3, WOOD_DIRECTION_PUNCTUATION[p.dir], {
           fontFamily: SERIF,
-          fontSize: "44px",
+          fontSize: "40px",
           color: PALETTE.cream,
-          fontStyle: "italic",
+          stroke: "#0b0a0f",
+          strokeThickness: 3,
         })
         .setOrigin(0.5)
-        .setAlpha(0.50)
+        .setAlpha(0.96)
         .setDepth(2);
       this.compassGlyphs.push(glyph);
     }
@@ -2146,9 +2159,9 @@ export class HauntedWoodScene extends Phaser.Scene {
     const blindMs = 800 * (1 - this.combat.warmLight);
 
     const mist = this.add.graphics();
-    mist.fillStyle(0xe8eee8, 0);
+    mist.fillStyle(0xe8eee8, 1);
     mist.fillRect(0, 0, this.scale.width, this.scale.height);
-    mist.setDepth(100);
+    mist.setAlpha(0).setDepth(100);
 
     this.tweens.add({
       targets: mist,

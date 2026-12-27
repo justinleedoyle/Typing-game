@@ -135,6 +135,9 @@ export class AlmanacScene extends Phaser.Scene {
     this.pageStack = [];
     this.navAnchorReleases = [];
     this.navTypingPulseTimes.clear();
+    this.nextTarget = undefined;
+    this.prevTarget = undefined;
+    this.closeTarget = undefined;
     this.pageWakeIndex = 0;
     this.closing = false;
   }
@@ -229,7 +232,7 @@ export class AlmanacScene extends Phaser.Scene {
 
     this.typingInput = new TypingInputController(this.store);
     this.input.keyboard?.on("keydown", this.onKeyDown, this);
-    this.events.on(Phaser.Scenes.Events.SHUTDOWN, () => {
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.typingInput.reset();
       this.input.keyboard?.off("keydown", this.onKeyDown, this);
     });

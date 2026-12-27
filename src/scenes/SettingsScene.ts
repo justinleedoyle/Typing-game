@@ -206,7 +206,7 @@ export class SettingsScene extends Phaser.Scene {
     });
 
     this.input.keyboard?.on("keydown", this.onKeyDown, this);
-    this.events.on(Phaser.Scenes.Events.SHUTDOWN, () => {
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.typingInput.reset();
       this.input.keyboard?.off("keydown", this.onKeyDown, this);
     });
@@ -993,28 +993,33 @@ export class SettingsScene extends Phaser.Scene {
   }
 
   private performReset(): void {
-    // Replace state entirely with a fresh default save — same shape the game
-    // sees on a brand-new install. Use the SaveStore mutator so the autosave
-    // debouncer schedules a flush like any other update.
     const fresh = emptySave();
     this.store.update((s) => {
       s.profileName = fresh.profileName;
+      s.typewriterName = fresh.typewriterName;
       s.typewriterAwakened = fresh.typewriterAwakened;
+      s.wrenGender = fresh.wrenGender;
+      s.companionNames = fresh.companionNames;
+      s.walkAloneVow = fresh.walkAloneVow;
       s.realms = fresh.realms;
       s.satchel = fresh.satchel;
       s.keyStats = fresh.keyStats;
       s.almanacLore = fresh.almanacLore;
       s.difficulty = fresh.difficulty;
       s.audioLevel = fresh.audioLevel;
+      s.audioMix = fresh.audioMix;
+      s.accessibility = fresh.accessibility;
+      s.codex = fresh.codex;
     });
+    setAudioLevel(fresh.audioLevel);
     playChime();
-    // Land in the Title scene so the player sees the world re-introduce
-    // itself rather than dropping back into a now-empty Hub. TitleScene
-    // re-loads the SaveStore from the backend, which now reflects the wipe.
+    const flushed = this.store.flushNow();
     this.cameras.main.fadeOut(600, 11, 10, 15);
     this.cameras.main.once(
       Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE,
-      () => this.scene.start("TitleScene"),
+      () => {
+        void flushed.finally(() => this.scene.start("TitleScene"));
+      },
     );
   }
 

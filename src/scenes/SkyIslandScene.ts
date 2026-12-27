@@ -323,6 +323,7 @@ export class SkyIslandScene extends Phaser.Scene {
     this.quietLordIntruded =
       this.store.get().realms["sky-island"]?.quietLordIntruded ?? false;
     this.templeIndex = 0;
+    this.templePhrasesRemaining = 0;
   }
 
   preload(): void {
@@ -1389,8 +1390,9 @@ export class SkyIslandScene extends Phaser.Scene {
     if (!this.quietLordIntruded && idx === 1) {
       this.quietLordIntruded = true;
       this.store.update((s) => {
-        const realm = s.realms["sky-island"];
-        if (realm) realm.quietLordIntruded = true;
+        const realm = s.realms["sky-island"] ?? { cleared: false, choices: {} };
+        realm.quietLordIntruded = true;
+        s.realms["sky-island"] = realm;
       });
       this.time.delayedCall(1800, () => {
         const anchor = this.quietLordIntrusionAnchor();
@@ -1590,6 +1592,8 @@ export class SkyIslandScene extends Phaser.Scene {
         x: cx,
         y: cy,
         fontSize: 32,
+        theme: "parchment",
+        outline: false,
         burstColor: 0xf5c842,
         resetOnMiss: true,
         onMiss: () => this.flashScrollReseal(seal),
@@ -2310,8 +2314,9 @@ export class SkyIslandScene extends Phaser.Scene {
             if (!this.quietLordFiredInPhase2) {
               this.quietLordFiredInPhase2 = true;
               this.store.update((s) => {
-                const realm = s.realms["sky-island"];
-                if (realm) realm.quietLordFragmentRevealed = true;
+                const realm = s.realms["sky-island"] ?? { cleared: false, choices: {} };
+                realm.quietLordFragmentRevealed = true;
+                s.realms["sky-island"] = realm;
               });
               flashQuietLordFragment(this, {
                 text: "Agai",
@@ -2416,8 +2421,9 @@ export class SkyIslandScene extends Phaser.Scene {
     if (!this.quietLordFiredInPhase2) {
       this.quietLordFiredInPhase2 = true;
       this.store.update((s) => {
-        const realm = s.realms["sky-island"];
-        if (realm) realm.quietLordFragmentRevealed = true;
+        const realm = s.realms["sky-island"] ?? { cleared: false, choices: {} };
+        realm.quietLordFragmentRevealed = true;
+        s.realms["sky-island"] = realm;
       });
       flashQuietLordFragment(this, {
         text: "Agai",
@@ -2743,6 +2749,7 @@ export class SkyIslandScene extends Phaser.Scene {
 
     this.store.update((s) => {
       s.realms["sky-island"] = {
+        ...s.realms["sky-island"],
         cleared: true,
         choices: {
           fork1: this.fork1Choice ?? "none",

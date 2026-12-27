@@ -22,6 +22,34 @@ const SOURCE: Record<string, string> = {
   "wren-hurt": wrenHurt,
 };
 const HURT_TIMER_KEY = "wrenHurtTimer";
+const BASE_POSE_KEY = "wrenBasePose";
+const BASE_FACE_LEFT_KEY = "wrenBaseFaceLeft";
+const BASE_X_KEY = "wrenBaseX";
+const BASE_Y_KEY = "wrenBaseY";
+
+function saveBaseState(
+  img: Phaser.GameObjects.Image,
+  pose: WrenPose,
+  faceLeft: boolean,
+): void {
+  img.setData(BASE_POSE_KEY, pose);
+  img.setData(BASE_FACE_LEFT_KEY, faceLeft);
+  img.setData(BASE_X_KEY, img.x);
+  img.setData(BASE_Y_KEY, img.y);
+}
+
+function restoreBaseState(img: Phaser.GameObjects.Image): void {
+  if (!img.scene) return;
+  const pose = (img.getData(BASE_POSE_KEY) as WrenPose | undefined) ?? "front";
+  const faceLeft = Boolean(img.getData(BASE_FACE_LEFT_KEY));
+  const baseX = (img.getData(BASE_X_KEY) as number | undefined) ?? 0;
+  const baseY = (img.getData(BASE_Y_KEY) as number | undefined) ?? 0;
+  img.setTexture(TEXTURE[pose]);
+  const scale = WREN_DISPLAY_HEIGHT / img.height;
+  img.setScale(scale);
+  img.scaleX = faceLeft ? -scale : scale;
+  img.setPosition(baseX, baseY);
+}
 
 /** Loads every Wren pose texture. Call from a scene's preload(). */
 export function preloadWren(scene: Phaser.Scene): void {
@@ -40,6 +68,7 @@ export function makeWrenSprite(
 ): Phaser.GameObjects.Image {
   const img = scene.add.image(0, 0, TEXTURE[pose]).setOrigin(0.5, 1);
   img.setScale(WREN_DISPLAY_HEIGHT / img.height);
+  saveBaseState(img, pose, false);
   return img;
 }
 
@@ -56,6 +85,7 @@ export function setWrenPose(
   const scale = WREN_DISPLAY_HEIGHT / img.height;
   img.setScale(scale);
   img.scaleX = faceLeft ? -scale : scale;
+  saveBaseState(img, pose, faceLeft);
 }
 
 /**
@@ -69,6 +99,8 @@ export function setWrenPose(
  * through the bob.
  */
 export function bobWrenSprite(img: Phaser.GameObjects.Image): void {
+  if (!img.scene || isWrenHurtPlaying(img)) return;
+  restoreBaseState(img);
   const baseScale = WREN_DISPLAY_HEIGHT / img.height;
   const facingLeft = img.scaleX < 0;
   const baseScaleX = facingLeft ? -baseScale : baseScale;
@@ -81,8 +113,8 @@ export function bobWrenSprite(img: Phaser.GameObjects.Image): void {
     yoyo: true,
     ease: "Sine.out",
     onComplete: () => {
-      img.scaleY = baseScale;
-      img.scaleX = baseScaleX;
+      if (!img.scene) return;
+      restoreBaseState(img);
     },
   });
 }
@@ -90,31 +122,31 @@ export function bobWrenSprite(img: Phaser.GameObjects.Image): void {
 /**
  * A readable completion flourish for non-combat typed actions. Keystrokes already
  * bob Wren; this switches to the cast/action pose for the completed verb, lifts
- * slightly from the feet anchor, then restores the exact previous texture/scale.
+ * slightly from the feet anchor, then restores the exact canonical pose/scale.
  */
 export function playWrenAction(
   img: Phaser.GameObjects.Image,
   opts: { faceLeft?: boolean; durationMs?: number } = {},
 ): void {
-  const originalKey = img.texture.key;
-  const originalScaleX = img.scaleX;
-  const originalScaleY = img.scaleY;
-  const originalY = img.y;
+  if (!img.scene || isWrenHurtPlaying(img)) return;
+  const baseFaceLeft = Boolean(img.getData(BASE_FACE_LEFT_KEY));
+  const baseY = (img.getData(BASE_Y_KEY) as number | undefined) ?? img.y;
   const scene = img.scene;
   scene.tweens.killTweensOf(img);
-  setWrenPose(img, "cast", opts.faceLeft ?? originalScaleX < 0);
+  img.setTexture(TEXTURE.cast);
+  const scale = WREN_DISPLAY_HEIGHT / img.height;
+  const faceLeft = opts.faceLeft ?? baseFaceLeft;
+  img.setScale(scale);
+  img.scaleX = faceLeft ? -scale : scale;
   scene.tweens.add({
     targets: img,
-    y: originalY - 8,
+    y: baseY - 8,
     duration: opts.durationMs ?? 180,
     yoyo: true,
     ease: "Sine.easeOut",
     onComplete: () => {
-      if (!img.scene) return;
-      img.setTexture(originalKey);
-      img.scaleX = originalScaleX;
-      img.scaleY = originalScaleY;
-      img.y = originalY;
+      if (!img.scene || isWrenHurtPlaying(img)) return;
+      restoreBaseState(img);
     },
   });
 }
@@ -125,30 +157,27 @@ export function playWrenFocus(
   img: Phaser.GameObjects.Image,
   opts: { faceLeft?: boolean; durationMs?: number } = {},
 ): void {
-  if (img.getData(HURT_TIMER_KEY)) return;
-  const originalKey = img.texture.key;
-  const originalScaleX = img.scaleX;
-  const originalScaleY = img.scaleY;
-  const originalX = img.x;
-  const originalY = img.y;
+  if (!img.scene || isWrenHurtPlaying(img)) return;
+  const baseFaceLeft = Boolean(img.getData(BASE_FACE_LEFT_KEY));
+  const baseX = (img.getData(BASE_X_KEY) as number | undefined) ?? img.x;
+  const baseY = (img.getData(BASE_Y_KEY) as number | undefined) ?? img.y;
   const scene = img.scene;
   scene.tweens.killTweensOf(img);
-  const faceLeft = opts.faceLeft ?? originalScaleX < 0;
-  setWrenPose(img, "walk", faceLeft);
+  const faceLeft = opts.faceLeft ?? baseFaceLeft;
+  img.setTexture(TEXTURE.walk);
+  const scale = WREN_DISPLAY_HEIGHT / img.height;
+  img.setScale(scale);
+  img.scaleX = faceLeft ? -scale : scale;
   scene.tweens.add({
     targets: img,
-    x: originalX + (faceLeft ? -5 : 5),
-    y: originalY - 3,
+    x: baseX + (faceLeft ? -5 : 5),
+    y: baseY - 3,
     duration: opts.durationMs ?? 120,
     yoyo: true,
     ease: "Sine.easeOut",
     onComplete: () => {
-      if (!img.scene) return;
-      img.setTexture(originalKey);
-      img.scaleX = originalScaleX;
-      img.scaleY = originalScaleY;
-      img.x = originalX;
-      img.y = originalY;
+      if (!img.scene || isWrenHurtPlaying(img)) return;
+      restoreBaseState(img);
     },
   });
 }
@@ -160,9 +189,8 @@ export function isWrenHurtPlaying(img: Phaser.GameObjects.Image): boolean {
 
 /**
  * A readable enemy-hit reaction for combat stakes: switch into the painted hurt
- * pose, tint briefly, and jolt from the feet anchor before restoring whatever
- * pose/scale the scene had before. Distinct from flashWrenMiss(), which is only
- * per-keystroke typo feedback.
+ * pose, tint briefly, and jolt from the feet anchor before restoring the canonical
+ * pose/scale. Distinct from flashWrenMiss(), which is only per-keystroke typo feedback.
  */
 export function playWrenHurt(
   img: Phaser.GameObjects.Image,
@@ -182,21 +210,22 @@ export function playWrenHurt(
     | undefined;
   priorTimer?.remove();
 
-  const originalKey = img.texture.key;
-  const originalScaleX = img.scaleX;
-  const originalScaleY = img.scaleY;
-  const originalX = img.x;
-  const originalY = img.y;
-  const facingLeft = opts.faceLeft ?? originalScaleX < 0;
+  const baseFaceLeft = Boolean(img.getData(BASE_FACE_LEFT_KEY));
+  const baseX = (img.getData(BASE_X_KEY) as number | undefined) ?? 0;
+  const baseY = (img.getData(BASE_Y_KEY) as number | undefined) ?? 0;
+  const facingLeft = opts.faceLeft ?? baseFaceLeft;
 
   scene.tweens.killTweensOf(img);
-  setWrenPose(img, "hurt", facingLeft);
+  img.setTexture(TEXTURE.hurt);
+  const scale = WREN_DISPLAY_HEIGHT / img.height;
+  img.setScale(scale);
+  img.scaleX = facingLeft ? -scale : scale;
   img.setTintFill(0x8a3a2a);
 
   scene.tweens.add({
     targets: img,
-    x: originalX + (opts.knockX ?? (facingLeft ? -10 : 10)),
-    y: originalY + (opts.knockY ?? 6),
+    x: baseX + (opts.knockX ?? (facingLeft ? -10 : 10)),
+    y: baseY + (opts.knockY ?? 6),
     duration: 95,
     yoyo: true,
     ease: "Sine.easeOut",
@@ -205,12 +234,8 @@ export function playWrenHurt(
   const timer = scene.time.delayedCall(opts.durationMs ?? 420, () => {
     if (!img.scene) return;
     img.clearTint();
-    img.setTexture(originalKey);
-    img.scaleX = originalScaleX;
-    img.scaleY = originalScaleY;
-    img.x = originalX;
-    img.y = originalY;
     img.setData(HURT_TIMER_KEY, undefined);
+    restoreBaseState(img);
     opts.onComplete?.();
   });
   img.setData(HURT_TIMER_KEY, timer);
@@ -219,10 +244,13 @@ export function playWrenHurt(
 /**
  * Per-mistyped-keystroke feedback. A brief red-ember tint flash on Wren
  * (80ms) — visible enough that the player feels the typo land without
- * being punishing. Composes safely with the hurt-pose system; the tint
- * clears on its own timer and doesn't disturb the underlying texture.
+ * being punishing. Composes safely with the hurt-pose system.
  */
 export function flashWrenMiss(img: Phaser.GameObjects.Image): void {
+  if (!img.scene) return;
   img.setTintFill(0x8a3a2a);
-  img.scene.time.delayedCall(80, () => img.clearTint());
+  img.scene.time.delayedCall(80, () => {
+    if (!img.scene || isWrenHurtPlaying(img)) return;
+    img.clearTint();
+  });
 }

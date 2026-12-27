@@ -129,8 +129,13 @@ export class NarrationManager {
     }
 
     const root = this.container ?? this.text;
-    scene.events.once(Phaser.Scenes.Events.SHUTDOWN, () => root.destroy());
-    scene.events.once(Phaser.Scenes.Events.DESTROY, () => root.destroy());
+    const onTeardown = (): void => {
+      scene.events.off(Phaser.Scenes.Events.SHUTDOWN, onTeardown);
+      scene.events.off(Phaser.Scenes.Events.DESTROY, onTeardown);
+      root.destroy();
+    };
+    scene.events.once(Phaser.Scenes.Events.SHUTDOWN, onTeardown);
+    scene.events.once(Phaser.Scenes.Events.DESTROY, onTeardown);
   }
 
   /** Resize the parchment plate + corner brackets to wrap the current text,

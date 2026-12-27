@@ -81,6 +81,11 @@ export interface TextWordTargetOptions {
   /** UI-cohesion pass: draw a framed dark plate behind the word — used for choice
    *  "banners" so a fork reads as a pickable option, not bare floating text. */
   frame?: "banner";
+  /** Visual ink theme. Use `"parchment"` on cream scrolls/cards so untyped text
+   *  renders in deep ink instead of cream-on-cream. Defaults to `"dark"`. */
+  theme?: "dark" | "parchment";
+  /** Draw a compact dark pill behind the glyphs for high-contrast legibility. */
+  highContrastPlate?: boolean;
   /** Optional low-emphasis resting alpha. The word brightens while claimed or
    *  candidate-matched, then settles back to this value. */
   idleAlpha?: number;
@@ -105,6 +110,13 @@ const BANNER_TEXT_MAX_W = 520;
 const BANNER_MIN_FONT_SIZE = 34;
 const BANNER_PAD_X = 44;
 const BANNER_PAD_Y = 22;
+const PARCHMENT_INK = "#2a1f12";
+const PARCHMENT_TYPED = "#9e4a1c";
+const PARCHMENT_CANDIDATE = "#215a78";
+const SPELL_TYPED = "#fff4cc";
+const SPELL_EMBER = "#ff8b5a";
+const SPELL_WILD = "#7be3ff";
+const DIMMED_ALPHA = 0.4;
 
 /** State for the Tier 4 forgive-reset (unseal) machine. `tokens` = pardons
  *  left; `pending` collapses the TWO resetCursor() calls a single miss triggers
@@ -117,7 +129,7 @@ export interface ForgiveResetState {
 
 /** Pure decision for one resetCursor() call: pardon (keep progress) while a
  *  token is available or a pardon is already in flight this miss, else reset.
- *  Exported so the subtle double-call guard is unit-testable without Phaser. */
+ *  Exported so the subtle double-call guard is unit-tested without Phaser. */
 export function applyForgiveReset(s: ForgiveResetState): {
   didReset: boolean;
   next: ForgiveResetState;
@@ -134,10 +146,12 @@ export function applyForgiveReset(s: ForgiveResetState): {
 export class TextWordTarget implements WordTarget {
   private readonly typedText: Phaser.GameObjects.Text;
   private readonly remainingText: Phaser.GameObjects.Text;
+  private readonly caretBar: Phaser.GameObjects.Rectangle;
   private readonly container: Phaser.GameObjects.Container;
   private readonly word: string;
   private readonly caseWord: string;
   private readonly displayWord: string;
+  private readonly isParchment: boolean;
   private cursor = 0;
   private complete = false;
   private claimed = false;
@@ -150,6 +164,8 @@ export class TextWordTarget implements WordTarget {
   private bannerW = 0;
   private bannerH = 0;
   private idleFloatTween: Phaser.Tweens.Tween | null = null;
+  private shakeOffsetX = 0;
+  private shakeTween: Phaser.Tweens.Tween | null = null;
   // Tier 4 `unseal`: number of cursor-resets to PARDON (keep progress) before
   // the target resets for real. `resetForgivenPending` collapses the two
   // resetCursor() calls a single miss triggers (the target's own resetOnMiss +
@@ -161,37 +177,54 @@ export class TextWordTarget implements WordTarget {
 
   constructor(private readonly opts: TextWordTargetOptions) {
     const fontSize = opts.fontSize ?? 56;
+    this.isParchment = opts.theme === "parchment";
     const style: Phaser.Types.GameObjects.Text.TextStyle = {
       fontFamily: SERIF,
       fontSize: `${fontSize}px`,
     };
 
-    // Two views: `displayWord` keeps the original case for the UI; `word`
-    // is lowercase so the typing controller's lowercased input compares
-    // directly. Typed words can now be capitalized as proper nouns.
-    // `caseWord` mirrors displayWord and is consumed by case-sensitive
-    // matching via rawRemaining() — it's the preserved-case equivalent of
-    // `word`.
     this.displayWord = opts.word;
     this.word = opts.word.toLowerCase();
     this.caseWord = opts.word;
     this.priority = opts.priority ?? 0;
     this.typedText = opts.scene.add
-      .text(0, 0, "", { ...style, color: PALETTE.brass })
+      .text(0, 0, "", {
+        ...style,
+        color: this.isParchment ? PARCHMENT_TYPED : PALETTE.brass,
+      })
       .setOrigin(0, 0.5);
     this.remainingText = opts.scene.add
-      .text(0, 0, this.displayWord, { ...style, color: PALETTE.cream })
+      .text(0, 0, this.displayWord, {
+        ...style,
+        color: this.isParchment ? PARCHMENT_INK : PALETTE.cream,
+      })
       .setOrigin(0, 0.5);
+    this.caretBar = opts.scene.add
+      .rectangle(0, Math.round(fontSize * 0.44), Math.max(10, Math.round(fontSize * 0.42)), 3, this.isParchment ? 0x9e4a1c : PALETTE_HEX.brass)
+      .setOrigin(0, 0.5)
+      .setVisible(false);
 
     this.container = opts.scene.add
-      .container(opts.x, opts.y, [this.typedText, this.remainingText])
+      .container(opts.x, opts.y, [this.typedText, this.remainingText, this.caretBar])
       .setSize(this.remainingText.width, this.remainingText.height);
     if (opts.depth !== undefined) this.container.setDepth(opts.depth);
 
     // UI-cohesion: a dark stroke makes the word legible on busy painted art.
-    if (opts.outline) {
+    // Parchment-theme ink omits the heavy dark halo so it reads as clean ink.
+    if (opts.outline && !this.isParchment) {
       this.typedText.setStroke("#0b0a0f", 5);
       this.remainingText.setStroke("#0b0a0f", 5);
+    }
+    // Optional high-contrast backing plate behind standalone combat words.
+    if (opts.highContrastPlate && opts.frame !== "banner" && !this.isParchment) {
+      const pw = this.remainingText.width + 24;
+      const ph = this.remainingText.height + 12;
+      const plate = opts.scene.add.graphics();
+      plate.fillStyle(0x0b0a0f, 0.84);
+      plate.fillRoundedRect(-pw / 2, -ph / 2, pw, ph, 7);
+      plate.lineStyle(1.5, UI_HEX.brass, 0.7);
+      plate.strokeRoundedRect(-pw / 2, -ph / 2, pw, ph, 7);
+      this.container.addAt(plate, 0);
     }
     // UI-cohesion: a framed plate behind the word turns a fork into a clear,
     // pickable banner. Sized to the full word (measured at construction) and
@@ -282,11 +315,6 @@ export class TextWordTarget implements WordTarget {
 
   resetCursor(): void {
     if (this.cursor === 0) return;
-    // A pardon spends ONE token per miss even though a miss can call this twice
-    // (the target's resetOnMiss path + the controller's difficulty path).
-    // `resetForgivenPending` (cleared at the top of miss()) lets the second call
-    // skip free; with no token left, the reset proceeds for real. The decision
-    // is the pure applyForgiveReset() so the guard is unit-tested.
     const { didReset, next } = applyForgiveReset({
       tokens: this.forgiveResets,
       pending: this.resetForgivenPending,
@@ -299,9 +327,31 @@ export class TextWordTarget implements WordTarget {
     this.relayout();
   }
 
+  /** Reset only the current word inside a multi-word phrase (so a Standard-mode
+   *  typo on a 45-char banner doesn't wipe the entire sentence). Falls back to
+   *  full resetCursor() on single words or `resetOnMiss` sealed scrolls. */
+  resetWordCursor(): void {
+    if (this.cursor === 0) return;
+    if (this.opts.resetOnMiss || !this.word.includes(" ")) {
+      this.resetCursor();
+      return;
+    }
+    const { didReset, next } = applyForgiveReset({
+      tokens: this.forgiveResets,
+      pending: this.resetForgivenPending,
+    });
+    this.forgiveResets = next.tokens;
+    this.resetForgivenPending = next.pending;
+    if (!didReset) return;
+    const lastSpace = this.word.lastIndexOf(" ", Math.max(0, this.cursor - 1));
+    this.cursor = lastSpace >= 0 ? lastSpace + 1 : 0;
+    this.complete = false;
+    this.relayout();
+  }
+
   /**
    * Drive the word's color toward "danger" as a wolf advances on Wren.
-   * `level` is 0..1 — at 0 the word stays cream, at 1 it's full ember-red.
+   * `level` is 0..1 — at 0 the word stays cream/ink, at 1 it's full ember-red.
    * Plays cleanly with the dim/candidate/spell color rules in applyDim().
    */
   setDanger(level: number): void {
@@ -315,13 +365,33 @@ export class TextWordTarget implements WordTarget {
     const anchor = this.opts.anchor;
     if (anchor?.setTint) {
       anchor.setTint(0xff7766);
-      this.opts.scene.time.delayedCall(120, () => anchor.clearTint?.());
+      this.opts.scene.time.delayedCall(120, () => {
+        if ((anchor as { active?: boolean }).active !== false && anchor.scene) {
+          anchor.clearTint?.();
+        }
+      });
     }
-    this.opts.scene.tweens.add({
-      targets: this.container,
-      x: { from: this.container.x - 6, to: this.container.x },
-      duration: 80,
+    // Shake inner glyph offset rather than container.x so rapid typos never
+    // drift the anchor or fight MovingWordEnemy.setAnchorX().
+    this.shakeTween?.stop();
+    const state = { x: -6 };
+    this.shakeOffsetX = -6;
+    this.relayout();
+    this.shakeTween = this.opts.scene.tweens.add({
+      targets: state,
+      x: 0,
+      duration: 90,
       ease: "Sine.easeOut",
+      onUpdate: () => {
+        if (!this.container.scene) return;
+        this.shakeOffsetX = state.x;
+        this.relayout();
+      },
+      onComplete: () => {
+        this.shakeTween = null;
+        this.shakeOffsetX = 0;
+        if (this.container.scene) this.relayout();
+      },
     });
     // Sealed-scroll no-miss: snap back to the start regardless of difficulty,
     // then let the scene flash the reseal — UNLESS a forgive-reset token pardons
@@ -355,13 +425,19 @@ export class TextWordTarget implements WordTarget {
     this.playClaimPulse();
     this.playBannerWake(false);
     if (mods.alt) {
-      // Alt = wild — brass tint reads as electric, distinct from ember spell.
-      this.typedText.setColor(PALETTE.brass);
-      this.remainingText.setColor(PALETTE.brass);
+      // High-contrast typed vs untyped split so the player always sees cursor position.
+      this.typedText.setColor(SPELL_TYPED);
+      this.remainingText.setColor(SPELL_WILD);
+      this.caretBar.setFillStyle(0x7be3ff, 1);
     } else if (mods.spell) {
-      this.typedText.setColor(PALETTE.ember);
-      this.remainingText.setColor(PALETTE.ember);
+      this.typedText.setColor(SPELL_TYPED);
+      this.remainingText.setColor(SPELL_EMBER);
+      this.caretBar.setFillStyle(0xff8b5a, 1);
+    } else {
+      this.typedText.setColor(this.isParchment ? PARCHMENT_TYPED : PALETTE.brass);
+      this.caretBar.setFillStyle(this.isParchment ? 0x9e4a1c : PALETTE_HEX.brass, 1);
     }
+    this.relayout();
     this.applyDim();
     this.opts.onClaim?.(mods);
   }
@@ -374,8 +450,8 @@ export class TextWordTarget implements WordTarget {
     this.spellClaimed = false;
     this.altClaimed = false;
     this.candidate = false;
-    this.typedText.setColor(PALETTE.brass);
-    this.remainingText.setColor(PALETTE.cream);
+    this.typedText.setColor(this.isParchment ? PARCHMENT_TYPED : PALETTE.brass);
+    this.remainingText.setColor(this.isParchment ? PARCHMENT_INK : PALETTE.cream);
     this.relayout();
     this.opts.onRelease?.();
   }
@@ -383,9 +459,10 @@ export class TextWordTarget implements WordTarget {
   onComplete(): void {
     const spell = this.spellClaimed;
     const alt = this.altClaimed;
+    this.complete = true;
+    this.caretBar.setVisible(false);
 
     // Burst on completion — turns "text fades" into "you hit the thing."
-    // Default brass; scenes pass frost for wolves, etc. `null` opts out.
     const burstColor = this.opts.burstColor;
     if (burstColor !== null) {
       playWordCompleteBurst(
@@ -397,24 +474,28 @@ export class TextWordTarget implements WordTarget {
     }
     this.playBannerWake(true);
 
+    // Animate fade-out asynchronously FIRST, then fire gameplay callback
+    // synchronously so kills/spells have zero artificial 320ms latency.
+    const fadeContainer = this.container;
     this.opts.scene.tweens.add({
-      targets: this.container,
+      targets: fadeContainer,
       alpha: { from: 1, to: 0 },
-      y: { from: this.container.y, to: this.container.y - 30 },
-      duration: 320,
+      y: { from: fadeContainer.y, to: fadeContainer.y - 30 },
+      duration: 240,
       ease: "Sine.easeOut",
       onComplete: () => {
-        // Alt has priority over Shift when both were held.
-        if (alt && this.opts.onAltSpellComplete) {
-          this.opts.onAltSpellComplete();
-        } else if (spell && this.opts.onSpellComplete) {
-          this.opts.onSpellComplete();
-        } else {
-          this.opts.onComplete();
-        }
-        this.destroy();
+        if (fadeContainer.scene) this.destroy();
       },
     });
+
+    // Alt has priority over Shift when both were held.
+    if (alt && this.opts.onAltSpellComplete) {
+      this.opts.onAltSpellComplete();
+    } else if (spell && this.opts.onSpellComplete) {
+      this.opts.onSpellComplete();
+    } else {
+      this.opts.onComplete();
+    }
   }
 
   setDimmed(dimmed: boolean): void {
@@ -426,7 +507,7 @@ export class TextWordTarget implements WordTarget {
    *  roll). Restoring goes back to the dimmed-state alpha so this composes
    *  with setDimmed. Typing input is unaffected — the word is just hidden. */
   setHidden(hidden: boolean, durationMs = 220): void {
-    const targetAlpha = hidden ? 0 : this.dimmed ? 0.12 : this.restingAlpha();
+    const targetAlpha = hidden ? 0 : this.dimmed ? DIMMED_ALPHA : this.restingAlpha();
     this.opts.scene.tweens.add({
       targets: this.container,
       alpha: targetAlpha,
@@ -525,6 +606,8 @@ export class TextWordTarget implements WordTarget {
   destroy(): void {
     this.idleFloatTween?.stop();
     this.idleFloatTween = null;
+    this.shakeTween?.stop();
+    this.shakeTween = null;
     this.container.destroy();
   }
 
@@ -576,12 +659,8 @@ export class TextWordTarget implements WordTarget {
   }
 
   private relayout(): void {
-    // Display uses the original case; matching uses the lowercased word.
     const typed = this.displayWord.slice(0, this.cursor);
     const remaining = this.displayWord.slice(this.cursor);
-    // Typed text always shows real glyphs (so correctly-typed letters appear as
-    // confirmation); only the UNtyped remainder is masked. suffixMasked (the
-    // Sky-Island blur) eats the whole remainder and wins over maskMarks.
     this.typedText.setText(typed);
     const displayRemaining = this.suffixMasked
       ? maskSuffix(remaining)
@@ -589,29 +668,43 @@ export class TextWordTarget implements WordTarget {
         ? maskWardMarks(remaining)
         : remaining;
     this.remainingText.setText(displayRemaining);
-    this.remainingText.x = this.typedText.width;
 
     const totalWidth = this.typedText.width + this.remainingText.width;
-    this.typedText.x = -totalWidth / 2;
+    this.typedText.x = -totalWidth / 2 + this.shakeOffsetX;
     this.remainingText.x = this.typedText.x + this.typedText.width;
+
+    const showCaret = this.claimed && !this.complete && remaining.length > 0;
+    this.caretBar.setVisible(showCaret);
+    if (showCaret) {
+      const approxCharW = Math.max(
+        10,
+        displayRemaining.length > 0
+          ? Math.round(this.remainingText.width / displayRemaining.length)
+          : 14,
+      );
+      this.caretBar.setSize(approxCharW, 3);
+      this.caretBar.x = this.remainingText.x;
+    }
   }
 
   private applyDim(): void {
-    const alpha = this.dimmed ? 0.12 : this.restingAlpha();
+    const alpha = this.dimmed ? DIMMED_ALPHA : this.restingAlpha();
     this.container.setAlpha(alpha);
     if (this.dimmed) return;
     // Color priority: alt > spell > candidate > danger > default.
-    if (this.altClaimed) return; // brass, set in onClaim
-    if (this.spellClaimed) return; // ember, set in onClaim
+    if (this.altClaimed) return;
+    if (this.spellClaimed) return;
     if (this.candidate) {
-      this.remainingText.setColor(PALETTE.frost ?? PALETTE.cream);
+      this.remainingText.setColor(
+        this.isParchment ? PARCHMENT_CANDIDATE : (PALETTE.frost ?? PALETTE.cream),
+      );
       return;
     }
     if (this.danger > 0) {
       this.remainingText.setColor(this.dangerColor());
       return;
     }
-    this.remainingText.setColor(PALETTE.cream);
+    this.remainingText.setColor(this.isParchment ? PARCHMENT_INK : PALETTE.cream);
   }
 
   private restingAlpha(): number {
@@ -619,15 +712,14 @@ export class TextWordTarget implements WordTarget {
     return Math.max(0, Math.min(1, this.opts.idleAlpha ?? 1));
   }
 
-  /** Linear interpolation between cream and ember by the current danger level.
-   *  Returns a CSS hex string suitable for Phaser Text.setColor. */
+  /** Linear interpolation between cream/ink and ember/crimson by the current danger level. */
   private dangerColor(): string {
     const t = this.danger;
     const lerp = (a: number, b: number): number =>
       Math.round(a + (b - a) * t);
-    const r = lerp(0xf3, 0xd6);
-    const g = lerp(0xea, 0x75);
-    const b = lerp(0xd2, 0x4a);
+    const r = this.isParchment ? lerp(0x2a, 0xa8) : lerp(0xf3, 0xd6);
+    const g = this.isParchment ? lerp(0x1f, 0x22) : lerp(0xea, 0x75);
+    const b = this.isParchment ? lerp(0x12, 0x18) : lerp(0xd2, 0x4a);
     const hex = (n: number): string => n.toString(16).padStart(2, "0");
     return `#${hex(r)}${hex(g)}${hex(b)}`;
   }

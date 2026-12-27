@@ -57,7 +57,8 @@ import {
   dismissStagedCue,
   type WordBodyAnchorHandle,
 } from "../game/livingScene";
-import { pickAdaptiveWords, WINTER_WORD_BANK } from "../game/wordBank";
+import { decodeKeyboardEvent } from "../game/keyboardRouter";
+import { pickPrefixFreeWords, WINTER_WORD_BANK } from "../game/wordBank";
 import { TextWordTarget, type TextWordTargetOptions } from "../game/wordTarget";
 import {
   makeHeldurSprite,
@@ -318,6 +319,8 @@ export class WinterMountainScene extends Phaser.Scene {
     this.bossBodySprite = null;
     this.activeTargets = [];
     this.candles = WAVE_CANDLES;
+    this.drawnCandles = -1;
+    this.drawnThunderCharges = -1;
     this.castableThunder = 0;
     this.shiftHeld = false;
     this.altHeld = false;
@@ -552,7 +555,7 @@ export class WinterMountainScene extends Phaser.Scene {
     });
     this.input.keyboard?.on("keydown", this.onKeyDown, this);
     this.input.keyboard?.on("keyup", this.onKeyUp, this);
-    this.events.on(Phaser.Scenes.Events.SHUTDOWN, () => {
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.typingInput.reset();
       this.coldDecayTimer?.remove();
       if (this.wrenContainer?.scene) this.tweens.killTweensOf(this.wrenContainer);
@@ -1490,7 +1493,7 @@ export class WinterMountainScene extends Phaser.Scene {
       : config.wolfCount;
 
     const slots = shuffle(SPAWN_SLOTS).slice(0, wolfCount);
-    const words = pickAdaptiveWords(
+    const words = pickPrefixFreeWords(
       WINTER_WORD_BANK,
       wolfCount,
       this.store.get().keyStats,
@@ -1520,8 +1523,9 @@ export class WinterMountainScene extends Phaser.Scene {
     if (!this.quietLordIntruded && idx === 1) {
       this.quietLordIntruded = true;
       this.store.update((s) => {
-        const realm = s.realms["winter-mountain"];
-        if (realm) realm.quietLordIntruded = true;
+        const realm = s.realms["winter-mountain"] ?? { cleared: false, choices: {} };
+        realm.quietLordIntruded = true;
+        s.realms["winter-mountain"] = realm;
       });
       this.time.delayedCall(1400, () => {
         const anchor = this.quietLordIntrusionAnchor();
@@ -1986,6 +1990,7 @@ export class WinterMountainScene extends Phaser.Scene {
       // Warded: the boss advances mute until the pack falls; releaseBossWard()
       // attaches its true name then.
       manualAttach: true,
+      holdUntilAttached: true,
       // The Old One's true name is SPOKEN with its capitals — caseSensitive, so the
       // caps demand Shift (required typing, free). No spell routes — you name it,
       // you can't thunderclap or shatter it away.
@@ -2124,7 +2129,7 @@ export class WinterMountainScene extends Phaser.Scene {
         this.redrawCandles();
         this.flashCandleRelight();
       }
-      if (self === this.boss) {
+      if (self === this.boss || (this.boss && this.wolves.includes(this.boss))) {
         this.narration.say("winter_boss_defeated");
         this.time.delayedCall(2200, () => this.onBossDefeated());
       } else {
@@ -2467,6 +2472,14 @@ export class WinterMountainScene extends Phaser.Scene {
   // ─── Thunderclap (Shift spell) ────────────────────────────────────────────
 
   private castThunderclap(source: MovingWordEnemy): void {
+    const others = this.wolves.filter((w) => !w.isDefeated() && w !== source);
+    if (others.length === 0) {
+      this.band.showNotice("No other wolves to drive back — Soul spared.", {
+        label: "spell",
+        durationMs: 1300,
+      });
+      return;
+    }
     this.typingInput.getStats().spendSoul(SPELL_COST);
     this.refreshThunderPips();
     this.band.showNotice("Thunder rolls from Wren.", {
@@ -2477,10 +2490,7 @@ export class WinterMountainScene extends Phaser.Scene {
     playChime();
     this.playWrenTrailAction();
 
-    // Shove the rest of the pack back to their rest points and pause before they
-    // re-advance — breathing room, words intact (no kill, no candle cost).
-    for (const w of this.wolves) {
-      if (w.isDefeated() || w === source) continue;
+    for (const w of others) {
       this.playWinterSpellLine(
         this.wrenContainer.x,
         this.wrenContainer.y - 116,
@@ -2498,19 +2508,25 @@ export class WinterMountainScene extends Phaser.Scene {
    *  taking it too (a 2-for-1, distinct from the thunderclap's knock-back). Costs
    *  Soul; the warded boss is never a target (no live target until the pack falls). */
   private frostShatter(source: MovingWordEnemy): void {
+    const others = this.wolves.filter(
+      (w) => !w.isDefeated() && w !== source && w.target,
+    );
+    if (others.length === 0) {
+      this.band.showNotice("No nearby target for frost-shatter — Soul spared.", {
+        label: "spell",
+        durationMs: 1300,
+      });
+      return;
+    }
     this.typingInput.getStats().spendSoul(SPELL_COST);
     this.refreshThunderPips();
     this.band.showNotice("Frost shatters through the pack.", {
       label: "spell",
       durationMs: 1300,
     });
-    this.cameras.main.flash(220, 150, 200, 240); // icy blue, vs thunderclap white
+    this.cameras.main.flash(220, 150, 200, 240);
     playChime();
 
-    const others = this.wolves.filter(
-      (w) => !w.isDefeated() && w !== source && w.target,
-    );
-    if (others.length === 0) return;
     let nearest = others[0]!;
     let best = Infinity;
     for (const w of others) {
@@ -2572,8 +2588,9 @@ export class WinterMountainScene extends Phaser.Scene {
       this.store.get().realms["winter-mountain"]?.quietLordFragmentRevealed ?? false;
     if (!alreadyRevealed) {
       this.store.update((s) => {
-        const realm = s.realms["winter-mountain"];
-        if (realm) realm.quietLordFragmentRevealed = true;
+        const realm = s.realms["winter-mountain"] ?? { cleared: false, choices: {} };
+        realm.quietLordFragmentRevealed = true;
+        s.realms["winter-mountain"] = realm;
       });
       const boss = this.boss;
       flashQuietLordFragment(this, {
@@ -2900,6 +2917,7 @@ export class WinterMountainScene extends Phaser.Scene {
 
     this.store.update((s) => {
       s.realms["winter-mountain"] = {
+        ...s.realms["winter-mountain"],
         cleared: true,
         choices: {
           fox: this.foxSpared ? "spared" : "ignored",
@@ -3144,24 +3162,21 @@ export class WinterMountainScene extends Phaser.Scene {
     }
     if (event.key === "Alt") {
       this.setAltHeld(true);
-      // Browser default for Alt focuses the menu bar — preventDefault so it
-      // doesn't steal focus mid-spell.
       event.preventDefault();
       return;
     }
-    if (event.key.length === 1 || event.key === " ") {
+    const decoded = decodeKeyboardEvent(event, { allowEnter: true });
+    if (!decoded) return;
+    this.setShiftHeld(decoded.spell);
+    this.setAltHeld(decoded.alt);
+    if (decoded.key.length === 1) {
       playClack();
     }
     const canCast =
       this.typingInput.getStats().canCast(SPELL_COST) && this.waveActive;
-    // Shift = thunderclap (knock the pack back), Alt = frost-shatter (kill the
-    // nearest too). Both cost Soul; an empty meter falls through to a normal
-    // defeat, never a block. Alt wins if both held (the controller prioritises
-    // Alt). caseSensitive boss capitals still need Shift, but the boss claims
-    // lowercase-first so that Shift is free required typing, not a spell.
-    this.typingInput.handleChar(event.key, {
-      spell: this.shiftHeld && canCast,
-      alt: this.altHeld && canCast,
+    this.typingInput.handleChar(decoded.key, {
+      spell: decoded.spell && canCast,
+      alt: decoded.alt && canCast,
     });
   }
 

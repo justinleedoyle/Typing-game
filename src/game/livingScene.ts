@@ -1320,15 +1320,26 @@ export function playActorAttention(
   opts: ActorAttentionOptions = {},
 ): void {
   if (!target?.active) return;
-  const baseScaleX = target.scaleX;
-  const baseScaleY = target.scaleY;
+  const dataTarget = target as ActorAttentionTarget & {
+    getData?: (key: string) => unknown;
+    setData?: (key: string, val: unknown) => unknown;
+  };
+  let baseScaleX = dataTarget.getData?.("attnBaseScaleX") as number | undefined;
+  let baseScaleY = dataTarget.getData?.("attnBaseScaleY") as number | undefined;
+  if (baseScaleX === undefined || baseScaleY === undefined) {
+    baseScaleX = target.scaleX;
+    baseScaleY = target.scaleY;
+    dataTarget.setData?.("attnBaseScaleX", baseScaleX);
+    dataTarget.setData?.("attnBaseScaleY", baseScaleY);
+  }
   const scale = opts.scale ?? 1.025;
+  scene.tweens.killTweensOf(target);
   target.setScale(baseScaleX * scale, baseScaleY * scale);
   if (opts.tint !== undefined) {
     target.setTintFill?.(opts.tint);
-    scene.time.delayedCall(Math.min(140, opts.durationMs ?? 180), () =>
-      target.clearTint?.(),
-    );
+    scene.time.delayedCall(Math.min(140, opts.durationMs ?? 180), () => {
+      if (target.active) target.clearTint?.();
+    });
   }
   scene.tweens.add({
     targets: target,
@@ -1379,6 +1390,9 @@ export function addContainerWake(
     if (!alive) return;
     alive = false;
     scene.events.off(Phaser.Scenes.Events.UPDATE, emitWake);
+    target.off(Phaser.GameObjects.Events.DESTROY, cleanup);
+    scene.events.off(Phaser.Scenes.Events.SHUTDOWN, cleanup);
+    scene.events.off(Phaser.Scenes.Events.DESTROY, cleanup);
   };
 
   const emitWake = (_time: number, delta: number): void => {
@@ -1461,6 +1475,8 @@ export function addAmbientDrift(
   const stop = (): void => {
     if (!alive) return;
     alive = false;
+    scene.events.off(Phaser.Scenes.Events.SHUTDOWN, stop);
+    scene.events.off(Phaser.Scenes.Events.DESTROY, stop);
     container.destroy();
   };
   scene.events.once(Phaser.Scenes.Events.SHUTDOWN, stop);

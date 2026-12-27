@@ -78,6 +78,10 @@ export interface MovingWordEnemyConfig {
    *  the realm calls attachWord() (the Winter boss's ward, released when the pack
    *  falls). A knock-back still re-attaches, matching the inline behaviour. */
   manualAttach?: boolean;
+  /** When paired with `manualAttach: true`, hold the enemy motionless at its
+   *  rest point until `attachWord()` is called — preventing warded bosses from
+   *  advancing into Wren while untargetable. */
+  holdUntilAttached?: boolean;
   /** Knock-back retreat duration. Default 600 (Wood uses 700). */
   knockbackMs?: number;
   /** Pause at the rest point after a knock-back before re-advancing. Default
@@ -188,6 +192,8 @@ export class MovingWordEnemy {
   private frozen = false;
   private freezeTimer: Phaser.Time.TimerEvent | null = null;
   private frostOverlay: Phaser.GameObjects.Graphics | null = null;
+  private delayedActionTimer: Phaser.Time.TimerEvent | null = null;
+  private holdingForAttach = false;
 
   // resolved feel constants
   private readonly entranceMs: number;
@@ -232,6 +238,7 @@ export class MovingWordEnemy {
     this.bodyBreathScale = config.bodyBreathScale ?? 0.018;
     this.wordAttachDelayMs = config.wordAttachDelayMs ?? 140;
     this.arrivalSettleScale = config.arrivalSettleScale ?? 0.026;
+    this.holdingForAttach = Boolean(config.manualAttach && config.holdUntilAttached);
 
     // Entrance: sweep in from off-screen, fade to rest alpha, then come alive.
     config.scene.tweens.add({
@@ -295,6 +302,10 @@ export class MovingWordEnemy {
   attachWord(): void {
     if (this.defeated || this.wordTarget) return;
     this.attachTarget();
+    if (this.holdingForAttach) {
+      this.holdingForAttach = false;
+      this.startAdvance();
+    }
   }
 
   /** Shove the body back to its rest point and re-advance after a pause, KEEPING
@@ -302,6 +313,7 @@ export class MovingWordEnemy {
    *  a kill, no candle cost, unlike reaching Wren). No-op once defeated. */
   knockBack(retreatMs: number, pauseMs: number): void {
     if (this.defeated) return;
+    this.clearDelayedAction();
     this.advanceTween?.stop();
     this.advanceTween = null;
     const c = this.cfg.container;
@@ -319,8 +331,10 @@ export class MovingWordEnemy {
       onComplete: () => {
         this.wordTarget?.setAnchorX(c.x);
         this.wordTarget?.setAnchorY(c.y + this.anchorOffsetY);
-        this.cfg.scene.time.delayedCall(pauseMs, () => {
-          if (this.defeated || !this.waveActive()) return;
+        this.clearDelayedAction();
+        this.delayedActionTimer = this.cfg.scene.time.delayedCall(pauseMs, () => {
+          this.delayedActionTimer = null;
+          if (this.defeated || this.frozen || this.holdingForAttach || !this.waveActive()) return;
           this.idleBob();
           this.startAdvance();
         });
@@ -336,6 +350,7 @@ export class MovingWordEnemy {
     this.defeated = true;
     this.clearFreeze();
     this.clearArrivalTimer();
+    this.clearDelayedAction();
     this.dropTarget(true);
     this.advanceTween?.stop();
     this.advanceTween = null;
@@ -373,6 +388,7 @@ export class MovingWordEnemy {
     if (this.defeated) return;
     this.frozen = true;
     this.clearArrivalTimer();
+    this.clearDelayedAction();
     this.advanceTween?.stop();
     this.advanceTween = null;
     const c = this.cfg.container;
@@ -670,6 +686,7 @@ export class MovingWordEnemy {
     this.defeated = true;
     this.clearFreeze();
     this.clearArrivalTimer();
+    this.clearDelayedAction();
     this.cfg.onDefeated?.(this);
     // On a player completion the TextWordTarget animates and destroys ITSELF, so
     // we only drop the reference; a programmatic defeat (the word was never
@@ -744,8 +761,10 @@ export class MovingWordEnemy {
       ease: "Sine.easeOut",
       onComplete: () => {
         if (this.defeated || !this.waveActive()) return;
-        this.cfg.scene.time.delayedCall(this.knockbackPauseMs, () => {
-          if (this.defeated || !this.waveActive()) return;
+        this.clearDelayedAction();
+        this.delayedActionTimer = this.cfg.scene.time.delayedCall(this.knockbackPauseMs, () => {
+          this.delayedActionTimer = null;
+          if (this.defeated || this.frozen || !this.waveActive()) return;
           this.idleBob();
           this.attachTarget();
           this.startAdvance();
@@ -768,6 +787,11 @@ export class MovingWordEnemy {
   private clearArrivalTimer(): void {
     this.arrivalTimer?.remove(false);
     this.arrivalTimer = null;
+  }
+
+  private clearDelayedAction(): void {
+    this.delayedActionTimer?.remove(false);
+    this.delayedActionTimer = null;
   }
 
   private waveActive(): boolean {

@@ -36,15 +36,10 @@ export function pickAdaptiveWords(
   const struggleLetters = findStruggleLetters(stats);
   const shuffled = shuffle(bank);
 
-  // Fast path: no adaptivity requested at all.
   if (struggleLetters.size === 0 && minLength <= 0) {
     return shuffled.slice(0, count);
   }
 
-  // Score each word, then take the top `count`. A struggle letter is worth more
-  // than meeting the length target, so the curriculum bias ranks above the
-  // speed-axis nudge; a word doing both ranks highest. V8's sort is stable, so
-  // equal-scored words keep their shuffled order and selection stays varied.
   const scored = shuffled.map((word) => {
     let score = 0;
     if (struggleLetters.size > 0 && containsAny(word, struggleLetters)) score += 2;
@@ -55,26 +50,77 @@ export function pickAdaptiveWords(
   return scored.slice(0, count).map((entry) => entry.word);
 }
 
-function findStruggleLetters(
+/** True if either string is a (case-insensitive) prefix of the other — meaning
+ *  both cannot cleanly auto-claim by prefix narrowing alone. */
+export function hasPrefixConflict(a: string, b: string): boolean {
+  const la = a.toLowerCase();
+  const lb = b.toLowerCase();
+  return la.startsWith(lb) || lb.startsWith(la);
+}
+
+/**
+ * Pick up to `count` distinct words from `bank` using adaptive scoring while
+ * guaranteeing NO two selected words share a prefix or collide with any word
+ * in `forbidden` (e.g., active one-shot words like "toll", "jam", "bind", or
+ * a reserved split enemy like "sink").
+ */
+export function pickPrefixFreeWords(
+  bank: readonly string[],
+  count: number,
+  stats: Readonly<Record<string, KeyStat>>,
+  minLength = 0,
+  forbidden: readonly string[] = [],
+): string[] {
+  const candidates = pickAdaptiveWords(bank, bank.length, stats, minLength);
+  const picked: string[] = [];
+  for (const word of candidates) {
+    if (picked.length >= count) break;
+    if (forbidden.some((f) => hasPrefixConflict(word, f))) continue;
+    if (picked.some((p) => hasPrefixConflict(word, p))) continue;
+    picked.push(word);
+  }
+  return picked;
+}
+
+/** Find up to STRUGGLE_LETTER_COUNT keys to practice: prioritizes inaccurate
+ *  keys (<95% accuracy) AND slow keys (>1.25x the player's median latency) so
+ *  fluent touch-typists still get targeted curriculum practice. Includes
+ *  letters and punctuation marks. */
+export function findStruggleLetters(
   stats: Readonly<Record<string, KeyStat>>,
 ): Set<string> {
-  const ranked = Object.entries(stats)
-    .filter(([letter, s]) => /^[a-z]$/.test(letter) && s.hits + s.misses >= MIN_SAMPLES)
-    .map(([letter, s]) => ({ letter, accuracy: s.hits / (s.hits + s.misses) }))
-    .sort((a, b) => a.accuracy - b.accuracy)
-    .slice(0, STRUGGLE_LETTER_COUNT)
-    // Only treat as "struggle" if accuracy is actually imperfect — a player
-    // with 100% on every letter shouldn't have arbitrary letters pinned as
-    // struggle just because they appear first in the sort.
-    .filter((entry) => entry.accuracy < 0.95)
-    .map((entry) => entry.letter);
-  return new Set(ranked);
+  const eligible = Object.entries(stats).filter(
+    ([key, s]) => /^[a-z.,?!;:]$/.test(key) && s.hits + s.misses >= MIN_SAMPLES,
+  );
+  if (eligible.length === 0) return new Set();
+
+  const avgLatencies = eligible
+    .filter(([, s]) => (s.latencySamples ?? 0) >= MIN_SAMPLES && (s.totalMs ?? 0) > 0)
+    .map(([, s]) => (s.totalMs ?? 0) / (s.latencySamples ?? 1))
+    .sort((a, b) => a - b);
+  const medianLatency =
+    avgLatencies.length >= 3
+      ? avgLatencies[Math.floor(avgLatencies.length / 2)]!
+      : 0;
+
+  const scored: Array<{ key: string; priority: number }> = [];
+  for (const [key, s] of eligible) {
+    const accuracy = s.hits / (s.hits + s.misses);
+    const hasLatency = (s.latencySamples ?? 0) >= MIN_SAMPLES && (s.totalMs ?? 0) > 0;
+    const avgMs = hasLatency ? (s.totalMs ?? 0) / (s.latencySamples ?? 1) : 0;
+    const slowRatio = medianLatency > 0 && hasLatency ? avgMs / medianLatency : 0;
+
+    let priority = 0;
+    if (accuracy < 0.95) priority += (0.95 - accuracy) * 100;
+    if (slowRatio > 1.25) priority += (slowRatio - 1.25) * 20;
+    if (priority > 0) scored.push({ key, priority });
+  }
+
+  scored.sort((a, b) => b.priority - a.priority);
+  return new Set(scored.slice(0, STRUGGLE_LETTER_COUNT).map((e) => e.key));
 }
 
 function containsAny(word: string, letters: ReadonlySet<string>): boolean {
-  // Struggle letters are tracked lowercase, so compare case-insensitively —
-  // otherwise the capitalized half of a mixed-case command word (e.g. the
-  // "FORGE" in "reFORGE") would never match a struggle letter.
   for (const ch of word) {
     if (letters.has(ch.toLowerCase())) return true;
   }
@@ -123,28 +169,30 @@ export const SUNKEN_BELL_WORD_BANK = [
  *  the 5 Temple encounters. The first encounter (Act 1) still uses
  *  short SKY_ISLAND_WORD_BANK words as a gentle ramp into phrase typing. */
 export const SKY_ISLAND_PHRASE_BANK = [
-  "the lantern remembers every page that ever lit",
-  "soft light travels farther than loud thunder",
-  "every book is a window to the sky",
-  "the scholar's lamp burns long after dawn",
+  "lantern light outlasts thunder",
   "paper holds what stone forgets",
-  "a quiet word can warm a cold tower",
-  "the beacon waits for those still reading",
-  "ink dries but the meaning stays",
-  "old scrolls remember every reader's hand",
-  "the wind carries names of those who listened",
-  "kindness lights more lanterns than fire",
-  "a page turned slowly outlasts a page burned fast",
-  "the sky holds a lantern for every lost reader",
-  "every lantern began as one small spark",
-  "a single candle can light a thousand pages",
-  "the brightest beacon was once a quiet flame",
-  "wisdom drifts upward like warm lantern smoke",
-  "the open book floats higher than the closed one",
-  "a gentle reader keeps the whole tower aglow",
-  "light spills from the pages of a patient mind",
-  "the highest island holds the oldest stories",
-  "a borrowed lantern still lights the long stair",
+  "soft flame warms a cold tower",
+  "ink dries yet meaning stays",
+  "old scrolls recall every hand",
+  "kindness lights more lanterns",
+  "wisdom drifts like warm smoke",
+  "open books rise above ash",
+  "borrowed light guides the stair",
+  "beacon fires wait for readers",
+  "quiet words mend tired minds",
+  "every spark starts one lantern",
+  "clouds keep secrets of old ink",
+  "gentle hands turn brittle pages",
+  "amber glow crosses high bridges",
+  "dawn wakes the floating library",
+  "wind carries names of listeners",
+  "bright stories refuse to vanish",
+  "silver threads bind sky towers",
+  "patience reads past fading haze",
+  "gold dust settles on open maps",
+  "moonlit eaves shelter small sparks",
+  "feathers drift near warm glass",
+  "calm breath steadies the quill",
 ] as const;
 
 export const SKY_ISLAND_WORD_BANK = [
@@ -389,6 +437,38 @@ export const FORGE_COMMAND_BANK = [
   "reCAST",
   "unSEAL",
   "grIND",
+  "unBOLT",
+  "deCLOG",
+  "upHOLD",
+  "inLAY",
+  "unLOCK",
+  "reWIND",
+  "upLIFT",
+  "reTURN",
+  "reBUILD",
+  "inVOKE",
+  "unBEND",
+  "reMOLD",
+  "reSEAL",
+  "reHEAT",
+  "reWELD",
+  "unCOIL",
+  "unCLAMP",
+  "unHINGE",
+  "unLATCH",
+  "deSPARK",
+  "enGRAVE",
+  "inVERT",
+  "outBURN",
+  "overCAST",
+  "brassHEART",
+  "ironGRIP",
+  "coalFIRE",
+  "ventSTEAM",
+  "turnGEAR",
+  "spinWHEEL",
+  "holdSTILL",
+  "coolDOWN",
 ] as const;
 
 /** Haunted Wood word bank — words with punctuation marks, atmospheric and eerie.

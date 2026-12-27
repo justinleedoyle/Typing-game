@@ -44,6 +44,10 @@ export interface WordTarget {
    *  Used by purist mode — wipes typing progress without releasing the
    *  claim. */
   resetCursor?(): void;
+  /** Snap the cursor back to the start of the current word inside a multi-word
+   *  phrase (so Standard-mode typos on a 45-char sentence don't wipe the whole
+   *  sentence). Optional — falls back to resetCursor(). */
+  resetWordCursor?(): void;
   /** Called when the user types a wrong character mid-claim. */
   miss(): void;
   /** Called when this target is claimed. `mods.spell` is true if Shift was
@@ -65,12 +69,15 @@ export interface WordTarget {
    */
   setCandidate?(candidate: boolean): void;
   /**
-   * Tiebreaker when two targets share a first letter. Higher wins. Default
-   * 0; chrome/UI targets (the almanac, settings, etc.) should sit below
-   * gameplay targets (a wolf, a portal, a choice).
+   * Tiebreaker when two targets share an exact prefix/match. Higher wins.
+   * Default 0; chrome/UI targets (the almanac, settings, etc.) sit below
+   * gameplay targets, and one-shot invocations sit above normal enemies.
    */
   priority?: number;
 }
+
+const MIN_LATENCY_MS = 40;
+const MAX_LATENCY_MS = 3000;
 
 export class TypingInputController {
   private targets: WordTarget[] = [];
@@ -80,7 +87,13 @@ export class TypingInputController {
    *  case-sensitive targets via rawRemaining(). Always kept in sync with
    *  typingBuffer length. */
   private rawTypingBuffer = "";
-  private onCorrectChar?: () => void;
+  /** Spell/Alt modifiers captured on the FIRST keystroke of a pre-claim buffer,
+   *  so holding Shift on letter 1 still fires the spell even if disambiguation
+   *  resolves on letter 2 or 3. */
+  private pendingMods: ClaimMods | null = null;
+  /** Timestamp (ms) of the prior keystroke for per-key latency telemetry. */
+  private lastKeyAt: number | null = null;
+  private onCorrectChar?: (char: string) => void;
   private onMissChar?: () => void;
   private onClaimChar?: (spell: boolean) => void;
   private readonly stats = new SessionStats();
@@ -95,12 +108,12 @@ export class TypingInputController {
 
   /** Wire per-keystroke feedback hooks.
    *  - `onCorrect` fires for every keystroke that lands a matching character
-   *    (mid-claim or pre-claim narrowing).
+   *    (mid-claim or pre-claim narrowing), receiving the matched char.
    *  - `onMiss` fires for every keystroke that does not.
    *  - `onClaim` fires once when the prefix uniquely identifies a target and
    *    the controller locks onto it. Use for the "lock-on" sting. */
   setKeystrokeHooks(hooks: {
-    onCorrect?: () => void;
+    onCorrect?: (char: string) => void;
     onMiss?: () => void;
     onClaim?: (spell: boolean) => void;
   }): void {
@@ -125,6 +138,8 @@ export class TypingInputController {
     this.targets = [];
     this.typingBuffer = "";
     this.rawTypingBuffer = "";
+    this.pendingMods = null;
+    this.lastKeyAt = null;
     this.stats.reset();
   }
 
@@ -155,9 +170,13 @@ export class TypingInputController {
 
   /**
    * Process a single key from the keyboard. Handles printable characters,
-   * space, Backspace, and Escape. Returns true if consumed.
+   * space, Enter (for exact-match prefix disambiguation), Backspace, and Escape.
+   * Returns true if consumed.
    */
   handleChar(char: string, mods?: { spell?: boolean; alt?: boolean }): boolean {
+    const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+    const latencyMs = this.sampleLatency(now);
+
     // Backspace: reverse one character if mid-claim; otherwise trim the
     // pre-claim buffer. Falls through to a full release only when the
     // claimed target is already at its start.
@@ -166,16 +185,17 @@ export class TypingInputController {
         if (this.claimed.reverse?.()) {
           return true;
         }
-        // At the start of the claimed word — release entirely.
         this.releaseClaim();
         this.typingBuffer = "";
         this.rawTypingBuffer = "";
+        this.pendingMods = null;
         this.refreshCandidateDisplay();
         return true;
       }
       if (this.typingBuffer.length > 0) {
         this.typingBuffer = this.typingBuffer.slice(0, -1);
         this.rawTypingBuffer = this.rawTypingBuffer.slice(0, -1);
+        if (this.typingBuffer.length === 0) this.pendingMods = null;
         this.refreshCandidateDisplay();
         return true;
       }
@@ -188,14 +208,29 @@ export class TypingInputController {
         this.releaseClaim();
         this.typingBuffer = "";
         this.rawTypingBuffer = "";
+        this.pendingMods = null;
         this.refreshCandidateDisplay();
         return true;
       }
       if (this.typingBuffer.length > 0) {
         this.typingBuffer = "";
         this.rawTypingBuffer = "";
+        this.pendingMods = null;
         this.refreshCandidateDisplay();
         return true;
+      }
+      return false;
+    }
+
+    // Enter confirms an exact-match target when prefix narrowing is still
+    // ambiguous (e.g., "toll" vs "tolling").
+    if (char === "Enter") {
+      if (!this.claimed && this.typingBuffer.length > 0) {
+        const exact = this.findExactMatches(this.typingBuffer, this.rawTypingBuffer);
+        if (exact.length > 0) {
+          this.claimAndAdvance(pickBest(exact), this.typingBuffer, this.pendingMods ?? { spell: false, alt: false });
+          return true;
+        }
       }
       return false;
     }
@@ -205,40 +240,44 @@ export class TypingInputController {
 
     // ── Mid-claim: validate against the claimed target ───────────────────────
     if (this.claimed) {
-      // Case-sensitive targets compare the RAW keystroke against the raw
-      // expected char (preserves case). Non-case-sensitive targets compare
-      // the lowercased forms (existing behavior; default for all targets
-      // that don't opt in).
       const isCaseSensitive =
         this.claimed.caseSensitive?.() === true && !!this.claimed.rawRemaining;
-      const expected = isCaseSensitive
+      const expectedRaw = isCaseSensitive
         ? this.claimed.rawRemaining!()[0]
         : this.claimed.remaining()[0];
+      const expected = expectedRaw ?? ch;
       const inputChar = isCaseSensitive ? char : ch;
 
-      if (inputChar === expected) {
+      if (inputChar === expectedRaw) {
         this.claimed.advance();
-        this.store?.recordKeystroke(ch, true);
+        this.lastKeyAt = now;
+        this.store?.recordKeystroke(expected.toLowerCase(), true, latencyMs);
         this.stats.record(true);
-        this.onCorrectChar?.();
+        this.onCorrectChar?.(ch);
         if (this.claimed.isComplete()) {
           this.completeClaimed();
         }
         return true;
       }
       this.claimed.miss();
-      this.store?.recordKeystroke(ch, false);
+      // Record the INTENDED key as missed so adaptive banks drill the key the
+      // player actually struggled on, not the neighbor key they accidentally hit.
+      this.store?.recordKeystroke(expected.toLowerCase(), false);
       this.stats.record(false);
       this.onMissChar?.();
-      // Difficulty: standard+ wipes the word's typed progress; purist also
-      // drops the claim, so the enemy keeps coming and you must re-acquire it.
       if (this.store && missResetsProgress(this.store)) {
-        this.claimed.resetCursor?.();
         if (missReleasesClaim(this.store)) {
+          this.claimed.resetCursor?.();
           this.releaseClaim();
           this.typingBuffer = "";
           this.rawTypingBuffer = "";
+          this.pendingMods = null;
           this.refreshCandidateDisplay();
+        } else if (this.claimed.resetWordCursor) {
+          // Standard mode on multi-word phrases resets only the current word.
+          this.claimed.resetWordCursor();
+        } else {
+          this.claimed.resetCursor?.();
         }
       }
       return true;
@@ -250,43 +289,57 @@ export class TypingInputController {
     const candidates = this.findCandidates(newBuffer, newRawBuffer);
 
     if (candidates.length === 0) {
-      // No target starts with this prefix.
+      // Pressing Space on an exact prefix-shadowed match (e.g. "toll" when
+      // "tolling" is also live) claims and completes the exact match cleanly.
+      if (ch === " " && this.typingBuffer.length > 0) {
+        const exact = this.findExactMatches(this.typingBuffer, this.rawTypingBuffer);
+        if (exact.length > 0) {
+          this.lastKeyAt = now;
+          this.claimAndAdvance(pickBest(exact), this.typingBuffer, this.pendingMods ?? { spell: false, alt: false });
+          return true;
+        }
+      }
       this.store?.recordKeystroke(ch, false);
       this.stats.record(false);
       this.onMissChar?.();
       return false;
     }
 
-    // Record the char as correct — it narrowed the field.
-    this.store?.recordKeystroke(ch, true);
+    // Capture Shift/Alt on the VERY FIRST keystroke of the claim buffer so
+    // holding Shift while typing letter #1 is never lost during narrowing.
+    if (this.typingBuffer.length === 0) {
+      this.pendingMods = {
+        spell: mods?.spell === true,
+        alt: mods?.alt === true,
+      };
+    }
+
+    this.lastKeyAt = now;
+    this.store?.recordKeystroke(ch, true, latencyMs);
     this.stats.record(true);
-    this.onCorrectChar?.();
+    this.onCorrectChar?.(ch);
     this.typingBuffer = newBuffer;
     this.rawTypingBuffer = newRawBuffer;
 
     if (candidates.length === 1) {
-      // Unique match — claim it and fast-forward the cursor to buffer length.
-      const target = pickBest(candidates);
-      const claimMods: ClaimMods = {
-        spell: mods?.spell === true,
-        alt: mods?.alt === true,
-      };
-      this.claimed = target;
-      target.onClaim(claimMods);
-      // The onClaim hook only fires when a spell-variant lock-on happens —
-      // the audio sting cue. Alt also counts here so the spark zap can
-      // play on Alt-claims too.
-      this.onClaimChar?.(claimMods.spell || claimMods.alt);
-      for (let i = 0; i < newBuffer.length; i++) {
-        target.advance();
-      }
-      this.typingBuffer = "";
-      this.rawTypingBuffer = "";
-      for (const t of this.targets) t.setCandidate?.(false);
-      this.dimOthers(true);
-      if (target.isComplete()) {
-        this.completeClaimed();
-      }
+      this.claimAndAdvance(
+        candidates[0],
+        newBuffer,
+        this.pendingMods ?? { spell: mods?.spell === true, alt: mods?.alt === true },
+      );
+      return true;
+    }
+
+    // If all remaining candidates are exact matches of identical length (e.g.
+    // two identical words or a high-priority one-shot colliding with a word),
+    // pick the highest-priority target immediately instead of deadlocking!
+    const exact = this.findExactMatches(newBuffer, newRawBuffer);
+    if (exact.length === candidates.length) {
+      this.claimAndAdvance(
+        pickBest(exact),
+        newBuffer,
+        this.pendingMods ?? { spell: mods?.spell === true, alt: mods?.alt === true },
+      );
       return true;
     }
 
@@ -296,6 +349,36 @@ export class TypingInputController {
   }
 
   // ── Private ─────────────────────────────────────────────────────────────────
+
+  private sampleLatency(now: number): number | undefined {
+    if (this.lastKeyAt === null) return undefined;
+    const delta = now - this.lastKeyAt;
+    if (!Number.isFinite(delta) || delta < MIN_LATENCY_MS || delta > MAX_LATENCY_MS) {
+      return undefined;
+    }
+    return Math.round(delta);
+  }
+
+  private claimAndAdvance(
+    target: WordTarget,
+    buffer: string,
+    claimMods: ClaimMods,
+  ): void {
+    this.claimed = target;
+    this.pendingMods = null;
+    this.typingBuffer = "";
+    this.rawTypingBuffer = "";
+    target.onClaim(claimMods);
+    this.onClaimChar?.(claimMods.spell || claimMods.alt);
+    for (let i = 0; i < buffer.length; i++) {
+      target.advance();
+    }
+    for (const t of this.targets) t.setCandidate?.(false);
+    this.dimOthers(true);
+    if (target.isComplete()) {
+      this.completeClaimed();
+    }
+  }
 
   /** Narrow the live targets to those whose remaining string starts with
    *  the current buffer. Case-sensitive targets are matched against the
@@ -310,6 +393,19 @@ export class TypingInputController {
         return t.rawRemaining().startsWith(rawBuffer);
       }
       return t.remaining().startsWith(normBuffer);
+    });
+  }
+
+  private findExactMatches(
+    normBuffer: string,
+    rawBuffer: string,
+  ): WordTarget[] {
+    return this.targets.filter((t) => {
+      if (t.isComplete()) return false;
+      if (t.caseSensitive?.() === true && t.rawRemaining) {
+        return t.rawRemaining() === rawBuffer;
+      }
+      return t.remaining() === normBuffer;
     });
   }
 
@@ -330,6 +426,7 @@ export class TypingInputController {
     if (!this.claimed) return;
     const completed = this.claimed;
     this.claimed = null;
+    this.lastKeyAt = null;
     this.dimOthers(false);
     this.unregister(completed);
     completed.onComplete();
@@ -339,6 +436,7 @@ export class TypingInputController {
     if (!this.claimed) return;
     const released = this.claimed;
     this.claimed = null;
+    this.lastKeyAt = null;
     released.onRelease();
     this.dimOthers(false);
   }

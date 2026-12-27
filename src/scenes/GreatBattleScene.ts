@@ -22,10 +22,13 @@ import {
   resolveFacets,
 } from "../game/finaleFacets";
 import type { SaveStore } from "../game/saveState";
+import { decodeKeyboardEvent } from "../game/keyboardRouter";
+import { isPuristToggleKey, togglePuristMode } from "../game/purist";
 import { TypingInputController } from "../game/typingInput";
 import { makeQuietLordSprite, preloadQuietLord } from "../game/quietLord";
 import {
   pickAdaptiveWords,
+  pickPrefixFreeWords,
   WINTER_WORD_BANK,
   SUNKEN_BELL_WORD_BANK,
   FORGE_WORD_BANK,
@@ -586,6 +589,7 @@ export class GreatBattleScene extends Phaser.Scene {
     this.waveQueue = [];
     this.currentWaveIdx = -1;
     this.candles = WAVE_CANDLES;
+    this.drawnCandles = -1;
     this.wallWard = undefined;
     this.wallWardFlames = [];
     this.wrenDefender = undefined;
@@ -597,6 +601,7 @@ export class GreatBattleScene extends Phaser.Scene {
 
     // Ally modifier state
     this.shrineTokenForgivenThisWave = false;
+    this.sabotageWrenchWaveNoticed = false;
     this.untetheredWindSlowMult = 1.0;
     this.lastMissFeedbackAt = 0;
 
@@ -615,6 +620,7 @@ export class GreatBattleScene extends Phaser.Scene {
     this.brassSongbirdActiveTarget = null;
     this.facetSigil = null;
     this.facetChannel = null;
+    this.creditsKeyListenerAdded = false;
   }
 
   preload(): void {
@@ -845,13 +851,20 @@ export class GreatBattleScene extends Phaser.Scene {
   // ─── Input ──────────────────────────────────────────────────────────────────
 
   private onKeyDown(event: KeyboardEvent): void {
+    if (isPuristToggleKey(event)) {
+      event.preventDefault();
+      togglePuristMode(this, this.store);
+      return;
+    }
+    const decoded = decodeKeyboardEvent(event, { allowEnter: true });
+    if (!decoded) return;
     // The finale's Phase-2 climax is mixed-case caseSensitive (unMAKE): the
     // browser already encodes Shift into the keystroke's case, so no spell/Shift
-    // tracking is needed here. (The old bellows-hammer Shift-spell cooldown was
-    // inert — no finale target consumes the spell variant — and has been removed.)
-    if (!event.key || (event.key.length !== 1 && event.key !== " ")) return;
-    playClack();
-    this.typingInput.handleChar(event.key);
+    // tracking is needed here.
+    if (decoded.key.length === 1) {
+      playClack();
+    }
+    this.typingInput.handleChar(decoded.key);
   }
 
   // ─── Helpers ────────────────────────────────────────────────────────────────
@@ -2132,6 +2145,7 @@ export class GreatBattleScene extends Phaser.Scene {
     // Sever the in-flight phase flow: cancel every pending timer, drop all live
     // targets, and stop listening for keystrokes.
     this.time.removeAllEvents();
+    this.band.clearNotice();
     this.clearActiveTargets();
     this.dismissWallWard(760);
     this.input.keyboard?.off("keydown", this.onKeyDown, this);
@@ -2272,7 +2286,7 @@ export class GreatBattleScene extends Phaser.Scene {
     });
     this.playWallWardPulse("wave");
 
-    let words = pickAdaptiveWords(
+    let words = pickPrefixFreeWords(
       waveDef.bank as readonly string[],
       3,
       this.store.get().keyStats,
@@ -4756,11 +4770,9 @@ export class GreatBattleScene extends Phaser.Scene {
 
   private showCredits(): void {
     this.clearActiveTargets();
-
-    // Destroy all existing game objects
-    this.children.each((child) => {
-      child.destroy();
-    });
+    this.input.keyboard?.off("keydown", this.onKeyDown, this);
+    this.tweens.killAll();
+    this.children.removeAll(true);
 
     // Rebuild
     this.cameras.main.setBackgroundColor(0x0b0a0f);

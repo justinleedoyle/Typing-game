@@ -41,6 +41,15 @@ export class TitleScene extends Phaser.Scene {
     super("TitleScene");
   }
 
+  init(): void {
+    this.hasTyped = false;
+    this.transitioning = false;
+    this.promptTween?.stop();
+    this.promptTween = undefined;
+    this.store = undefined;
+    this.storePromise = undefined;
+  }
+
   preload(): void {
     this.load.image("title-backdrop", openingBackdrop);
   }
@@ -145,7 +154,7 @@ export class TitleScene extends Phaser.Scene {
     void this.storePromise.then((s) => setAudioLevel(s.get().audioLevel));
 
     this.input.keyboard?.on("keydown", this.onKeyDown, this);
-    this.events.on(Phaser.Scenes.Events.SHUTDOWN, () => {
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.input.keyboard?.off("keydown", this.onKeyDown, this);
     });
   }
@@ -426,21 +435,19 @@ export class TitleScene extends Phaser.Scene {
     const dev = parseDevTarget(
       typeof location !== "undefined" ? location.search : "",
     );
-    // Dev unlock (opt-in via ?dev) — unlock every realm + fill the satchel, and
-    // with ?dev=<target> jump straight into a realm or the finale. For art +
-    // feel-tuning; a no-op in normal play. The standard unlock persists to the
-    // cloud save; temporary loadouts (`loadout=bare` or `satchel=id,id`) use an
-    // in-memory store so they cannot wipe the player's real saved satchel.
+    const forceTransientDev = !import.meta.env.DEV;
     const temporarySatchel = dev.loadout === "bare" ? [] : dev.satchelOverride;
+    const useTransientDev =
+      dev.unlock && (forceTransientDev || temporarySatchel !== undefined);
     const immediateTemporaryDevJump =
-      dev.unlock && temporarySatchel !== undefined && !!dev.realmSceneKey;
+      useTransientDev && !!dev.realmSceneKey;
     if (immediateTemporaryDevJump) {
       this.store = this.createTemporaryDevStore(undefined, temporarySatchel);
     } else {
       this.store = await this.storePromise;
     }
     if (dev.unlock && this.store && !immediateTemporaryDevJump) {
-      if (temporarySatchel !== undefined) {
+      if (useTransientDev) {
         this.store = this.createTemporaryDevStore(this.store, temporarySatchel);
       } else {
         this.store.update(applyDevUnlock);
@@ -469,12 +476,12 @@ export class TitleScene extends Phaser.Scene {
 
   private createTemporaryDevStore(
     source: SaveStore | undefined,
-    satchel: readonly string[],
+    satchel?: readonly string[],
   ): SaveStore {
     const state = source
       ? (JSON.parse(JSON.stringify(source.get())) as SaveState)
       : emptySave();
-    applyDevUnlock(state, { satchel });
+    applyDevUnlock(state, satchel !== undefined ? { satchel } : undefined);
     const backend: SaveBackend = {
       load: async () => state,
       save: async () => {

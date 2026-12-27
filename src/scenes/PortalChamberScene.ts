@@ -206,6 +206,7 @@ export class PortalChamberScene extends Phaser.Scene {
   private deskDisplayObjects: Phaser.GameObjects.GameObject[] = [];
   private shelfDisplayObjects: Phaser.GameObjects.GameObject[] = [];
   private accountDisplayObjects: Phaser.GameObjects.GameObject[] = [];
+  private accountRequestGen = 0;
   private difficultyNotice?: Phaser.GameObjects.Container;
   private portalFloorCallGlow?: Phaser.GameObjects.Container;
   private portalFloorCallWakeTimer?: Phaser.Time.TimerEvent;
@@ -1500,10 +1501,10 @@ export class PortalChamberScene extends Phaser.Scene {
     this.stageHubTarget(target, 110);
   }
 
-  private async renderAccountStatus(): Promise<void> {
-    const zoneAtRequest = this.activeZone;
-    const name = await currentUserDisplayName();
-    if (zoneAtRequest !== "account" || this.activeZone !== "account") return;
+  private async renderAccountStatus(requestGen: number, name: string | null): Promise<void> {
+    if (!this.scene.isActive() || requestGen !== this.accountRequestGen || this.activeZone !== "account") {
+      return;
+    }
 
     const status = this.add
       .text(ACCOUNT_PANEL.x, ACCOUNT_PANEL.statusY, name ? `signed in as ${name}` : "local save", {
@@ -1521,6 +1522,7 @@ export class PortalChamberScene extends Phaser.Scene {
   }
 
   private clearAccountDisplay(): void {
+    this.accountRequestGen += 1;
     for (const obj of this.accountDisplayObjects) {
       this.tweens.killTweensOf(obj);
       obj.destroy();
@@ -1532,7 +1534,7 @@ export class PortalChamberScene extends Phaser.Scene {
     this.narration.clear();
     this.drawAccountStationPanel();
     this.playAccountPanelWake();
-    void this.renderAccountStatus();
+    const requestGen = ++this.accountRequestGen;
     this.registerNavTarget(
       "settings",
       ACCOUNT_PANEL.x,
@@ -1547,13 +1549,17 @@ export class PortalChamberScene extends Phaser.Scene {
       },
     );
     this.registerPortalReturnTarget(130);
-    void this.addAccountAuthTarget();
+    void currentUserDisplayName().then((name) => {
+      if (!this.scene.isActive() || requestGen !== this.accountRequestGen || this.activeZone !== "account") {
+        return;
+      }
+      void this.renderAccountStatus(requestGen, name);
+      this.addAccountAuthTarget(name);
+    });
   }
 
-  private async addAccountAuthTarget(): Promise<void> {
-    const zoneAtRequest = this.activeZone;
-    const name = await currentUserDisplayName();
-    if (zoneAtRequest !== "account" || this.activeZone !== "account") return;
+  private addAccountAuthTarget(name: string | null): void {
+    if (!this.scene.isActive() || this.activeZone !== "account") return;
 
     let releaseAnchor = (): void => {};
     const target = new TextWordTarget({

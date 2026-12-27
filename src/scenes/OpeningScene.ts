@@ -186,7 +186,7 @@ export class OpeningScene extends Phaser.Scene {
       onClaim: () => playClaim(),
     });
     this.input.keyboard?.on("keydown", this.onKeyDown, this);
-    this.events.on(Phaser.Scenes.Events.SHUTDOWN, () => {
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.typingInput.reset();
       this.input.keyboard?.off("keydown", this.onKeyDown, this);
       this.clearStudyWordAnchors();
@@ -697,7 +697,8 @@ export class OpeningScene extends Phaser.Scene {
       x: opts.x,
       y: opts.y,
       fontSize: opts.fontSize,
-      outline: true,
+      theme: opts.frame === null ? "parchment" : "dark",
+      outline: opts.frame !== null,
       frame: opts.frame === null ? undefined : opts.frame ?? "banner",
       onClaim: () => {
         this.playStudyClaimLine(opts.response, target);

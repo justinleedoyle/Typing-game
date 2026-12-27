@@ -198,8 +198,13 @@ export class HeartSoulHud {
 
     this.updateHandler = (_t: number, delta: number) => this.tick(delta);
     scene.events.on(Phaser.Scenes.Events.UPDATE, this.updateHandler);
-    scene.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.destroy());
-    scene.events.once(Phaser.Scenes.Events.DESTROY, () => this.destroy());
+    const onTeardown = (): void => {
+      scene.events.off(Phaser.Scenes.Events.SHUTDOWN, onTeardown);
+      scene.events.off(Phaser.Scenes.Events.DESTROY, onTeardown);
+      this.destroy();
+    };
+    scene.events.once(Phaser.Scenes.Events.SHUTDOWN, onTeardown);
+    scene.events.once(Phaser.Scenes.Events.DESTROY, onTeardown);
   }
 
   destroy(): void {
@@ -222,7 +227,7 @@ export class HeartSoulHud {
       this.tickCombo();
       this.tickCastReady();
     }
-    this.tickLowHeartWatcher(heart);
+    this.tickLowHeartWatcher(heart, deltaMs);
   }
 
   private maybePulseRow(kind: "heart" | "soul", value: number): void {
@@ -337,9 +342,9 @@ export class HeartSoulHud {
     }
   }
 
-  private tickLowHeartWatcher(heartTarget: number): void {
+  private tickLowHeartWatcher(heartTarget: number, deltaMs: number): void {
     if (!this.opts.onSustainedLowHeart) return;
-    const now = performance.now();
+    const now = this.pulseMs;
     if (heartTarget >= LOW_HEART_THRESHOLD) {
       this.lowHeartSinceMs = null;
       return;
@@ -357,6 +362,7 @@ export class HeartSoulHud {
       this.pulseRow(this.heartPips, PALETTE_HEX.ember);
       this.opts.onSustainedLowHeart();
     }
+    void deltaMs;
   }
 }
 

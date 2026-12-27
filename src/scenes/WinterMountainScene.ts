@@ -16,6 +16,7 @@ import {
 import { NarrationManager } from "../game/narrationManager";
 import { showAlmanacStampCard } from "../game/ui/almanacStamp";
 import { ConsoleBand } from "../game/ui/consoleBand";
+import { PauseOverlay } from "../game/ui/pauseOverlay";
 import runaPortrait from "../../art/runa/runa-front.png";
 import { PALETTE_HEX, SERIF } from "../game/palette";
 import { flashQuietLordFragment, playQuietLordIntrusion } from "../game/quietLordIntrusion";
@@ -517,6 +518,10 @@ export class WinterMountainScene extends Phaser.Scene {
 
     this.typingInput = new TypingInputController(this.store);
     this.director = new WaveDirector(this.typingInput.getStats());
+    new PauseOverlay(this, {
+      store: this.store,
+      hasActiveClaim: () => this.typingInput.hasClaim(),
+    });
     this.typingInput.setKeystrokeHooks({
       onCorrect: (char) => {
         if (char === " ") playSpaceClack();
@@ -2242,15 +2247,42 @@ export class WinterMountainScene extends Phaser.Scene {
     this.fadeInHuntress();
     const fireflies = this.showFireflyCue();
 
+    const huntressPos = this.winterPassageWordPosition(this.huntressSprite, -150, "save the huntress", {
+      long: true,
+    });
+    const fireflyPos = this.winterPassageWordPosition(fireflies, -34, "follow the fireflies", {
+      long: true,
+    });
+    const hintTags: Phaser.GameObjects.Text[] = [];
+    const clearHints = (): void => {
+      for (const h of hintTags) if (h.scene) h.destroy();
+      hintTags.length = 0;
+    };
+    const makeHint = (x: number, y: number, label: string, color: string): void => {
+      const t = this.add
+        .text(x, y + 36, label, {
+          fontFamily: SERIF,
+          fontSize: "17px",
+          fontStyle: "italic",
+          color,
+        })
+        .setOrigin(0.5)
+        .setDepth(62);
+      t.setStroke("#0b0a0f", 3);
+      hintTags.push(t);
+    };
+    makeHint(huntressPos.x, huntressPos.y, "Kindness · Ally", "#c7e6a8");
+    makeHint(fireflyPos.x, fireflyPos.y, "Force · Tool", "#f0c878");
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, clearHints);
+
     const huntress = this.makeWinterForkWord(this.huntressSprite, {
       scene: this,
       word: "save the huntress",
-      ...this.winterPassageWordPosition(this.huntressSprite, -150, "save the huntress", {
-        long: true,
-      }),
+      ...huntressPos,
       frame: "banner",
       fontSize: 32,
       onComplete: () => {
+        clearHints();
         this.fork1Choice = "huntress";
         this.startHuntressBranch(nextWave);
       },
@@ -2258,12 +2290,11 @@ export class WinterMountainScene extends Phaser.Scene {
     const firefly = this.makeWinterForkWord(fireflies, {
       scene: this,
       word: "follow the fireflies",
-      ...this.winterPassageWordPosition(fireflies, -34, "follow the fireflies", {
-        long: true,
-      }),
+      ...fireflyPos,
       frame: "banner",
       fontSize: 32,
       onComplete: () => {
+        clearHints();
         this.fork1Choice = "firefly";
         this.startFireflyBranch(nextWave);
       },

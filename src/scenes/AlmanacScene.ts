@@ -8,6 +8,7 @@ import {
 } from "../game/almanacLorePages";
 import { PALETTE, PALETTE_HEX, SERIF } from "../game/palette";
 import { UI_CSS, UI_HEX } from "../game/ui/uiTheme";
+import { attachRelicTooltip } from "../game/ui/relicTooltips";
 import { formatWrenText } from "../game/pronouns";
 import { REALM_LORE, REALM_ORDER } from "../game/realmLore";
 import { RELICS } from "../game/relics";
@@ -22,11 +23,12 @@ import {
   type WordBodyAnchorHandle,
 } from "../game/livingScene";
 
-/** Page-stack entry. The Almanac walks: overview → for each cleared realm,
- *  the realm summary page then each of that realm's stamped lore pages, in
- *  spec sequence. Index 0 is always the overview. */
+/** Page-stack entry. The Almanac walks: overview → progress (Cartographer's
+ *  Notes) → for each cleared realm, the realm summary page then each of that
+ *  realm's stamped lore pages, in spec sequence. */
 type AlmanacPageEntry =
   | { kind: "overview" }
+  | { kind: "progress" }
   | { kind: "realm"; realmId: string }
   | { kind: "lore"; loreId: string; realmId: string };
 
@@ -35,6 +37,8 @@ interface AlmanacSceneData {
   /** When opened at Runa's desk, the chamber stays paused and visible beneath
    *  this book. The fallback remains for isolated scene use. */
   overlay?: boolean;
+  /** Optionally jump straight to the Cartographer's Notes progress spread. */
+  startPage?: "progress";
 }
 
 const PAGE_INK = UI_CSS.ink; // "#2a1f12" — shared with the dialogue-card ink
@@ -132,7 +136,7 @@ export class AlmanacScene extends Phaser.Scene {
   init(data: AlmanacSceneData): void {
     this.store = data.store;
     this.overlay = data.overlay === true;
-    this.currentPage = 0;
+    this.currentPage = data.startPage === "progress" ? 1 : 0;
     this.pageTexts = [];
     this.pageStack = [];
     this.navAnchorReleases = [];
@@ -281,7 +285,7 @@ export class AlmanacScene extends Phaser.Scene {
    *  almanacLorePages.ts. Hidden / unknown IDs in saveState.almanacLore are
    *  ignored so a stale save can't crash the reader. */
   private buildPageStack(stampedLoreIds: string[]): AlmanacPageEntry[] {
-    const stack: AlmanacPageEntry[] = [{ kind: "overview" }];
+    const stack: AlmanacPageEntry[] = [{ kind: "overview" }, { kind: "progress" }];
     const stamped = new Set(stampedLoreIds);
     for (const realmId of this.clearedRealms) {
       stack.push({ kind: "realm", realmId });
@@ -302,6 +306,10 @@ export class AlmanacScene extends Phaser.Scene {
     const entry = this.pageStack[this.currentPage];
     if (!entry || entry.kind === "overview") {
       this.renderOverviewPage();
+      return;
+    }
+    if (entry.kind === "progress") {
+      this.renderProgressPage();
       return;
     }
     if (entry.kind === "lore") {
@@ -600,6 +608,175 @@ export class AlmanacScene extends Phaser.Scene {
     }
   }
 
+  private renderProgressPage(): void {
+    const state = this.store.get();
+    const ks = state.keyStats;
+
+    this.addPageText(LEFT_PAGE_X, TOP_TEXT_Y, "Cartographer's Notes", {
+      fontSize: "40px",
+      color: PAGE_INK,
+    });
+    this.addPageText(LEFT_PAGE_X, TOP_TEXT_Y + 52, "Keystroke Accuracy & Speed Heatmap", {
+      fontSize: "20px",
+      fontStyle: "italic",
+      color: PAGE_INK_DIM,
+    });
+
+    const rows = ["QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM"];
+    const keyW = 50;
+    const keyH = 48;
+    const gap = 6;
+    let totalSealed = 0;
+    let sumMs = 0;
+    let sumSamples = 0;
+    const practiced: Array<{ key: string; acc: number; avgMs: number; total: number }> = [];
+
+    const kbContainer = this.add.container(LEFT_PAGE_X + 20, TOP_TEXT_Y + 126).setDepth(10);
+    rows.forEach((rowStr, rIdx) => {
+      const rowOffsetX = rIdx === 1 ? 22 : rIdx === 2 ? 52 : 0;
+      const ry = rIdx * (keyH + gap);
+      for (let c = 0; c < rowStr.length; c++) {
+        const letter = rowStr[c]!;
+        const lower = letter.toLowerCase();
+        const st = ks[lower];
+        const hits = st?.hits ?? 0;
+        const misses = st?.misses ?? 0;
+        const total = hits + misses;
+        const avgMs = st?.latencySamples ? (st.totalMs ?? 0) / st.latencySamples : 0;
+        totalSealed += hits;
+        if (st?.latencySamples) {
+          sumMs += st.totalMs ?? 0;
+          sumSamples += st.latencySamples;
+        }
+        let fill = 0x463d34;
+        if (total > 0) {
+          const acc = hits / total;
+          practiced.push({ key: letter, acc, avgMs, total });
+          if (acc < 0.84) fill = 0xa83a32;
+          else if (acc < 0.94 || (avgMs > 380 && st?.latencySamples)) fill = 0xc9922c;
+          else fill = 0x3e8c5c;
+        }
+        const kx = rowOffsetX + c * (keyW + gap);
+        const tile = this.add.graphics();
+        tile.fillStyle(fill, 0.92);
+        tile.fillRoundedRect(kx, ry, keyW, keyH, 7);
+        tile.lineStyle(1.4, 0x241c14, 0.72);
+        tile.strokeRoundedRect(kx, ry, keyW, keyH, 7);
+        const lbl = this.add
+          .text(kx + keyW / 2, ry + keyH / 2 - 4, letter, {
+            fontFamily: SERIF,
+            fontSize: "20px",
+            color: "#f8f0dc",
+          })
+          .setOrigin(0.5);
+        const sub = this.add
+          .text(
+            kx + keyW / 2,
+            ry + keyH - 11,
+            total > 0 ? `${Math.round((hits / total) * 100)}%` : "·",
+            { fontFamily: SERIF, fontSize: "11px", color: "#ede0c4" },
+          )
+          .setOrigin(0.5);
+        kbContainer.add([tile, lbl, sub]);
+      }
+    });
+    this.pageTexts.push(kbContainer);
+    this.stagePageObject(kbContainer, this.nextPageWakeDelay(), { offsetY: 6 });
+
+    // Legend beneath keyboard
+    const legend = this.add.container(LEFT_PAGE_X + 22, TOP_TEXT_Y + 314).setDepth(10);
+    const items: Array<[number, string]> = [
+      [0x3e8c5c, "Steady (≥94%)"],
+      [0xc9922c, "Practice (84–93% / slow)"],
+      [0xa83a32, "Needs Focus (<84%)"],
+      [0x463d34, "Uncharted"],
+    ];
+    let lx = 0;
+    for (const [color, text] of items) {
+      const sw = this.add.graphics();
+      sw.fillStyle(color, 0.92);
+      sw.fillRoundedRect(lx, -7, 14, 14, 3);
+      legend.add(sw);
+      const t = this.add.text(lx + 20, 0, text, { fontFamily: SERIF, fontSize: "14px", color: PAGE_INK_DIM }).setOrigin(0, 0.5);
+      legend.add(t);
+      lx += t.width + 38;
+    }
+    this.pageTexts.push(legend);
+    this.stagePageObject(legend, this.nextPageWakeDelay(), { offsetY: 4 });
+
+    // Right page — Focus Keys, Comfort WPM, Total Sealed, Codex
+    this.addPageText(RIGHT_PAGE_X, TOP_TEXT_Y, "Mastery & Codex", {
+      fontSize: "40px",
+      color: PAGE_INK,
+    });
+
+    practiced.sort((a, b) => a.acc - b.acc || b.avgMs - a.avgMs);
+    const focus = practiced.slice(0, 3);
+    const focusText =
+      focus.length === 0
+        ? "Type through Winter Mountain to map your first keys."
+        : focus
+            .map(
+              (f) =>
+                `${f.key}  —  ${Math.round(f.acc * 100)}%` +
+                (f.avgMs > 0 ? `  (${Math.round(f.avgMs)}ms avg)` : ""),
+            )
+            .join("\n");
+    this.addPageText(RIGHT_PAGE_X, TOP_TEXT_Y + 64, "Top 3 Focus Keys", {
+      fontSize: "24px",
+      fontStyle: "italic",
+      color: PAGE_INK_DIM,
+    });
+    this.addPageText(RIGHT_PAGE_X, TOP_TEXT_Y + 100, focusText, {
+      fontSize: "23px",
+      color: PAGE_INK,
+      lineSpacing: 8,
+      wordWrap: { width: PAGE_TEXT_WIDTH },
+    });
+
+    const comfortWpm = sumSamples > 0 ? Math.round(12000 / (sumMs / sumSamples)) : null;
+    this.addPageText(
+      RIGHT_PAGE_X,
+      TOP_TEXT_Y + 230,
+      `Comfort WPM:  ${comfortWpm ?? "—"}\nTotal Keys Sealed:  ${totalSealed}`,
+      {
+        fontSize: "25px",
+        color: PAGE_INK,
+        lineSpacing: 10,
+      },
+    );
+
+    const allRelics = new Set([...state.codex.discoveredRelics, ...state.satchel]);
+    const allCompanions = new Set([
+      ...state.codex.discoveredCompanions,
+      ...state.satchel.filter((id) => COMPANION_IDS.includes(id)),
+    ]);
+    const allLore = new Set([...state.codex.discoveredLore, ...state.almanacLore]);
+    const totalRelics = Object.keys(RELICS).filter((id) => !COMPANION_IDS.includes(id)).length;
+    this.addPageText(RIGHT_PAGE_X, TOP_TEXT_Y + 328, "Almanac Codex", {
+      fontSize: "24px",
+      fontStyle: "italic",
+      color: PAGE_INK_DIM,
+    });
+    this.addPageText(
+      RIGHT_PAGE_X,
+      TOP_TEXT_Y + 364,
+      [
+        `Relics Discovered:  ${[...allRelics].filter((id) => !COMPANION_IDS.includes(id)).length} / ${totalRelics}`,
+        `Companions Befriended:  ${allCompanions.size} / ${COMPANION_IDS.length}`,
+        `Lore Pages Stamped:  ${allLore.size}`,
+        `Journeys Completed:  ${state.codex.runsCompleted}`,
+      ].join("\n"),
+      {
+        fontSize: "23px",
+        color: PAGE_INK,
+        lineSpacing: 9,
+      },
+    );
+
+    this.renderPageFooter();
+  }
+
   private renderOverviewPage(): void {
     const state = this.store.get();
     const cleared = this.clearedRealms.length;
@@ -882,6 +1059,12 @@ export class AlmanacScene extends Phaser.Scene {
         .setOrigin(0, 0.5),
     );
 
+    const hoverZone = this.add
+      .rectangle(width / 2, 0, width, height, 0, 0)
+      .setInteractive({ useHandCursor: true });
+    c.add(hoverZone);
+    attachRelicTooltip(this, hoverZone, id, x + width / 2, y - 8, { align: "top" });
+
     this.pageTexts.push(c);
     this.stagePageObject(c, this.nextPageWakeDelay(), { offsetY: 6 });
   }
@@ -961,6 +1144,12 @@ export class AlmanacScene extends Phaser.Scene {
         color: PAGE_INK,
       });
     }
+    const hoverZone = this.add
+      .rectangle(x + 160, y + 14, 320, 34, 0, 0)
+      .setDepth(12)
+      .setInteractive({ useHandCursor: true });
+    attachRelicTooltip(this, hoverZone, id, x + 160, y + 14, { align: "top" });
+    this.pageTexts.push(hoverZone);
   }
 
   private addPageText(

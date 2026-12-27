@@ -143,6 +143,15 @@ export class TypingInputController {
     this.stats.reset();
   }
 
+  /** Drop active targets without resetting rolling SessionStats (for wave/temple retries). */
+  clearTargets(): void {
+    this.releaseClaim();
+    this.targets = [];
+    this.typingBuffer = "";
+    this.rawTypingBuffer = "";
+    this.pendingMods = null;
+  }
+
   /** True when a target is currently claimed (prefix matched, mid-word). */
   hasClaim(): boolean {
     return this.claimed !== null;

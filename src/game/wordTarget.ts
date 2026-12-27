@@ -6,6 +6,7 @@
 // effect (open the portal, defeat the wolf, light the lantern, etc.).
 
 import Phaser from "phaser";
+import { getActiveAccessibility, getTypingFontFamily, getWordSizeScale } from "./accessibility";
 import { PALETTE, PALETTE_HEX, SERIF } from "./palette";
 import type { WordTarget } from "./typingInput";
 import { UI_HEX } from "./ui/uiTheme";
@@ -89,6 +90,9 @@ export interface TextWordTargetOptions {
   /** Optional low-emphasis resting alpha. The word brightens while claimed or
    *  candidate-matched, then settles back to this value. */
   idleAlpha?: number;
+  /** Allow clicking/tapping the word directly as an accessibility fallback for
+   *  menu/navigation options and choice banners. Auto-enabled for frame:"banner". */
+  clickable?: boolean;
 }
 
 /** Replace punctuation marks with a neutral placeholder for masked display. */
@@ -176,10 +180,11 @@ export class TextWordTarget implements WordTarget {
   readonly priority: number;
 
   constructor(private readonly opts: TextWordTargetOptions) {
-    const fontSize = opts.fontSize ?? 56;
+    const prefs = getActiveAccessibility();
+    const fontSize = Math.round((opts.fontSize ?? 56) * getWordSizeScale());
     this.isParchment = opts.theme === "parchment";
     const style: Phaser.Types.GameObjects.Text.TextStyle = {
-      fontFamily: SERIF,
+      fontFamily: getTypingFontFamily(SERIF),
       fontSize: `${fontSize}px`,
     };
 
@@ -216,13 +221,13 @@ export class TextWordTarget implements WordTarget {
       this.remainingText.setStroke("#0b0a0f", 5);
     }
     // Optional high-contrast backing plate behind standalone combat words.
-    if (opts.highContrastPlate && opts.frame !== "banner" && !this.isParchment) {
+    if ((opts.highContrastPlate || prefs.highContrastPlates) && opts.frame !== "banner" && !this.isParchment) {
       const pw = this.remainingText.width + 24;
       const ph = this.remainingText.height + 12;
       const plate = opts.scene.add.graphics();
-      plate.fillStyle(0x0b0a0f, 0.84);
+      plate.fillStyle(0x0b0a0f, prefs.highContrastPlates ? 0.92 : 0.84);
       plate.fillRoundedRect(-pw / 2, -ph / 2, pw, ph, 7);
-      plate.lineStyle(1.5, UI_HEX.brass, 0.7);
+      plate.lineStyle(1.5, UI_HEX.brass, prefs.highContrastPlates ? 0.9 : 0.7);
       plate.strokeRoundedRect(-pw / 2, -ph / 2, pw, ph, 7);
       this.container.addAt(plate, 0);
     }
@@ -237,7 +242,7 @@ export class TextWordTarget implements WordTarget {
       this.bannerW = w;
       this.bannerH = h;
       const plate = opts.scene.add.graphics();
-      plate.fillStyle(UI_HEX.panel, 0.85);
+      plate.fillStyle(UI_HEX.panel, prefs.highContrastPlates ? 0.96 : 0.85);
       plate.fillRoundedRect(-w / 2, -h / 2, w, h, 9);
       plate.lineStyle(2, UI_HEX.brass, 0.9);
       plate.strokeRoundedRect(-w / 2, -h / 2, w, h, 9);
@@ -246,6 +251,40 @@ export class TextWordTarget implements WordTarget {
 
     this.relayout();
     this.container.setAlpha(this.restingAlpha());
+    if (opts.clickable || opts.frame === "banner") {
+      this.enableClickFallback();
+    }
+  }
+
+  private clickFallbackEnabled = false;
+
+  /** Make this word target clickable/tappable as an accessibility fallback. */
+  enableClickFallback(): void {
+    if (this.clickFallbackEnabled) return;
+    this.clickFallbackEnabled = true;
+    const hitW = Math.max(80, (this.bannerW || this.remainingText.width + 28));
+    const hitH = Math.max(40, (this.bannerH || this.remainingText.height + 16));
+    const hit = this.opts.scene.add
+      .rectangle(0, 0, hitW, hitH, 0x000000, 0)
+      .setInteractive({ useHandCursor: true });
+    hit.on("pointerover", () => {
+      if (this.complete) return;
+      this.remainingText.setColor(this.isParchment ? PARCHMENT_TYPED : "#ffe6a0");
+      this.container.setScale(1.03);
+    });
+    hit.on("pointerout", () => {
+      if (this.complete) return;
+      this.applyDim();
+      this.container.setScale(1);
+    });
+    hit.on("pointerdown", () => {
+      if (this.complete) return;
+      this.complete = true;
+      this.cursor = this.caseWord.length;
+      this.relayout();
+      this.opts.onComplete();
+    });
+    this.container.add(hit);
   }
 
   private fitBannerText(initialFontSize: number): void {

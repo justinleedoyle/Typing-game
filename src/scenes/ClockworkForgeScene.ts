@@ -14,6 +14,7 @@ import {
   playWordCompleteBurst,
 } from "../game/vfx";
 import { HeartSoulHud } from "../game/heartSoulHud";
+import { PauseOverlay } from "../game/ui/pauseOverlay";
 import { promptCompanionName } from "../game/ui/namePromptOverlay";
 import {
   showLowHeartFeedback,
@@ -203,6 +204,15 @@ export class ClockworkForgeScene extends Phaser.Scene {
   private fornSprite?: Phaser.GameObjects.Image;
 
   private waveActive = false;
+  /** Recoverable 3-pip Forge Ward stake across golem waves and boss commands. */
+  private forgeWardsRemaining = 3;
+  private forgeWaveHit = false;
+  private forgeWaveResetting = false;
+  private forgeWardHud: Phaser.GameObjects.Container | null = null;
+  private forgeWardPips: Phaser.GameObjects.Graphics[] = [];
+  private currentWaveRetry: (() => void) | null = null;
+  private bossStrikeTimer: Phaser.Time.TimerEvent | null = null;
+  private currentBossRetry: (() => void) | null = null;
 
   // Tier 4 — relics from earlier realms shape this realm's combat. The Forge is
   // the only forward realm with a Soul-cast economy, so it's the home of
@@ -261,6 +271,14 @@ export class ClockworkForgeScene extends Phaser.Scene {
     this.fightCue = null;
     this.oneShotInvoker = null;
     this.waveActive = false;
+    this.forgeWardsRemaining = 3;
+    this.forgeWaveHit = false;
+    this.forgeWaveResetting = false;
+    this.forgeWardHud = null;
+    this.forgeWardPips = [];
+    this.currentWaveRetry = null;
+    this.bossStrikeTimer = null;
+    this.currentBossRetry = null;
     this.waveForgivenessReady = false;
     this.fornSprite = undefined;
     this.snowFoxTripNoticed = false;
@@ -373,6 +391,10 @@ export class ClockworkForgeScene extends Phaser.Scene {
 
     this.typingInput = new TypingInputController(this.store);
     this.director = new WaveDirector(this.typingInput.getStats());
+    new PauseOverlay(this, {
+      store: this.store,
+      hasActiveClaim: () => this.typingInput.hasClaim(),
+    });
 
     // Tier 4 — a revisit is a free-passage replay (no combat) → neutral loadout.
     // soul-thrift folds into one shared spellCost used at every cast site.
@@ -480,6 +502,11 @@ export class ClockworkForgeScene extends Phaser.Scene {
       this.clearForgeChoiceCues(false);
       this.fornSprite?.destroy();
       this.fornSprite = undefined;
+      this.bossStrikeTimer?.remove();
+      this.bossStrikeTimer = null;
+      this.forgeWardHud?.destroy();
+      this.forgeWardHud = null;
+      this.forgeWardPips = [];
     });
 
     this.ambientHandle = playAmbientForge();
@@ -968,6 +995,9 @@ export class ClockworkForgeScene extends Phaser.Scene {
   private startWave1(): void {
     this.ambientHandle?.setIntensity?.("combat");
     this.waveActive = true;
+    this.forgeWaveHit = false;
+    this.currentWaveRetry = () => this.startWave1();
+    this.ensureForgeWardHud();
     this.golems = [];
     playWaveSting();
     this.cameras.main.shake(220, 0.005);
@@ -996,7 +1026,15 @@ export class ClockworkForgeScene extends Phaser.Scene {
     });
 
     this.beginCombatWave();
-    this.watchForWaveClear(() => this.startFornEncounter());
+    this.watchForWaveClear(() => {
+      if (!this.forgeWaveHit && this.forgeWardsRemaining < 3) {
+        this.forgeWardsRemaining += 1;
+        this.refreshForgeWardHud();
+        this.band.showNotice("Clean wave — one Forge Ward relit.", { label: "wards" });
+      }
+      this.currentWaveRetry = null;
+      this.startFornEncounter();
+    });
   }
 
   private startFornEncounter(): void {
@@ -1013,6 +1051,9 @@ export class ClockworkForgeScene extends Phaser.Scene {
 
   private startWave2(): void {
     this.waveActive = true;
+    this.forgeWaveHit = false;
+    this.currentWaveRetry = () => this.startWave2();
+    this.ensureForgeWardHud();
     this.golems = [];
     playWaveSting();
     this.cameras.main.shake(220, 0.005);
@@ -1067,7 +1108,15 @@ export class ClockworkForgeScene extends Phaser.Scene {
     }
 
     this.beginCombatWave();
-    this.watchForWaveClear(() => this.startFork1());
+    this.watchForWaveClear(() => {
+      if (!this.forgeWaveHit && this.forgeWardsRemaining < 3) {
+        this.forgeWardsRemaining += 1;
+        this.refreshForgeWardHud();
+        this.band.showNotice("Clean wave — one Forge Ward relit.", { label: "wards" });
+      }
+      this.currentWaveRetry = null;
+      this.startFork1();
+    });
   }
 
   private quietLordIntrusionAnchor(): { x: number; y: number } {
@@ -1355,30 +1404,60 @@ export class ClockworkForgeScene extends Phaser.Scene {
     this.showFornSprite();
     this.showFork1ChoiceCues();
 
+    const fornPos = this.forgeChoiceWordPosition(this.fornSprite, -128, "help smith forn", {
+      side: "right",
+      long: true,
+      lift: 92,
+    });
+    const cabalPos = this.forgeChoiceWordPosition(this.apprenticeCue, -68, "join the apprentices", {
+      side: "left",
+      long: true,
+    });
+    const hintTags: Phaser.GameObjects.Text[] = [];
+    const clearHints = (): void => {
+      for (const h of hintTags) if (h.scene) h.destroy();
+      hintTags.length = 0;
+    };
+    const makeHint = (x: number, y: number, label: string, color: string): void => {
+      const t = this.add
+        .text(x, y + 36, label, {
+          fontFamily: SERIF,
+          fontSize: "17px",
+          fontStyle: "italic",
+          color,
+        })
+        .setOrigin(0.5)
+        .setDepth(62);
+      t.setStroke("#0b0a0f", 3);
+      hintTags.push(t);
+    };
+    makeHint(fornPos.x, fornPos.y, "Kindness · Ally", "#c7e6a8");
+    makeHint(cabalPos.x, cabalPos.y, "Force · Tool", "#f0c878");
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, clearHints);
+
     const helpForn = this.makeFornWord({
       scene: this,
       word: "help smith forn",
-      ...this.forgeChoiceWordPosition(this.fornSprite, -128, "help smith forn", {
-        side: "right",
-        long: true,
-        lift: 92,
-      }),
+      ...fornPos,
       fontSize: 32,
       frame: "banner",
-      onComplete: () => this.startFornBranch(),
+      onComplete: () => {
+        clearHints();
+        this.startFornBranch();
+      },
     });
     const joinCabal = this.makeForgeChoiceWord(
       this.apprenticeCue,
       {
         scene: this,
         word: "join the apprentices",
-        ...this.forgeChoiceWordPosition(this.apprenticeCue, -68, "join the apprentices", {
-          side: "left",
-          long: true,
-        }),
+        ...cabalPos,
         fontSize: 32,
         frame: "banner",
-        onComplete: () => this.startCabalBranch(),
+        onComplete: () => {
+          clearHints();
+          this.startCabalBranch();
+        },
       },
       { sourceOffsetY: -68 },
     );
@@ -1454,6 +1533,11 @@ export class ClockworkForgeScene extends Phaser.Scene {
         s.almanacLore.push(lorePageId);
       }
     });
+    this.combat = resolveCombatLoadout(
+      this.revisit ? [] : this.store.get().satchel,
+      "clockwork-forge",
+    );
+    this.spellCost = Math.ceil(SPELL_COST * this.combat.soulThriftMult);
     this.time.delayedCall(1200, () => this.startAct3());
   }
 
@@ -1545,12 +1629,16 @@ export class ClockworkForgeScene extends Phaser.Scene {
         y: this.bossContainer.y - 220,
         fontSize: 38,
         onComplete: () => {
+          this.bossStrikeTimer?.remove();
+          this.bossStrikeTimer = null;
           playChime();
           this.cameras.main.shake(120, 0.003);
           phaseIdx++;
           this.time.delayedCall(700, nextWord);
         },
         onSpellComplete: () => {
+          this.bossStrikeTimer?.remove();
+          this.bossStrikeTimer = null;
           playChime();
           this.cameras.main.flash(200, 200, 120, 20);
           this.cameras.main.shake(200, 0.005);
@@ -1559,6 +1647,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
         },
       });
       this.registerActiveTarget(target);
+      this.armBossStrikeTimer(() => this.startBossPhase1());
     };
     this.time.delayedCall(1040, nextWord);
   }
@@ -1590,12 +1679,16 @@ export class ClockworkForgeScene extends Phaser.Scene {
         // actually has to hold Shift.
         caseSensitive: true,
         onComplete: () => {
+          this.bossStrikeTimer?.remove();
+          this.bossStrikeTimer = null;
           playChime();
           this.cameras.main.shake(140, 0.003);
           phaseIdx++;
           this.time.delayedCall(700, nextWord);
         },
         onSpellComplete: () => {
+          this.bossStrikeTimer?.remove();
+          this.bossStrikeTimer = null;
           // Camera flash — the command lands hard
           this.cameras.main.flash(280, 220, 160, 20);
           this.cameras.main.shake(280, 0.006);
@@ -1613,6 +1706,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
         },
       });
       this.registerActiveTarget(target);
+      this.armBossStrikeTimer(() => this.startBossPhase2());
     };
     nextWord();
   }
@@ -1640,11 +1734,16 @@ export class ClockworkForgeScene extends Phaser.Scene {
         caseSensitive: true,
         burstColor: PALETTE_HEX.ember,
         onComplete: () => {
+          this.bossStrikeTimer?.remove();
+          this.bossStrikeTimer = null;
           playChime();
           this.cameras.main.flash(300, 220, 160, 20);
           this.cameras.main.shake(260, 0.006);
           repeatCount++;
           if (repeatCount >= 2) {
+            this.forgeWardHud?.destroy();
+            this.forgeWardHud = null;
+            this.forgeWardPips = [];
             this.time.delayedCall(600, () => this.bossDefeated());
           } else {
             this.setNarrator(
@@ -1655,6 +1754,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
         },
       });
       this.registerActiveTarget(target);
+      this.armBossStrikeTimer(() => this.startBossPhase3());
     };
 
     runSequence();
@@ -2136,7 +2236,6 @@ export class ClockworkForgeScene extends Phaser.Scene {
       },
       onDefeated: () => playChime(),
       onReachWren: (self) => {
-        // Golem retreats and tries again (no candle system in the Forge).
         playBodyContactCue(this, self.container, this.wrenContainer, {
           kind: "ember",
           color: PALETTE_HEX.ember,
@@ -2149,10 +2248,106 @@ export class ClockworkForgeScene extends Phaser.Scene {
         playWrenHurt(this.wrenSprite, { knockX: 0 });
         playDamageThud();
         flashDamageVignette(this);
+        this.damageForgeWard(() => {
+          if (this.forgeWaveResetting || !this.currentWaveRetry) return;
+          this.forgeWaveResetting = true;
+          const retry = this.currentWaveRetry;
+          this.waveActive = false;
+          this.golems.forEach((g) => g.destroy());
+          this.golems = [];
+          this.typingInput.clearTargets();
+          this.band.showNotice("All three Forge Wards broke — resetting the wave.", { label: "wards" });
+          this.time.delayedCall(1800, () => {
+            if (!this.scene.isActive()) return;
+            this.forgeWaveResetting = false;
+            this.forgeWardsRemaining = 3;
+            this.refreshForgeWardHud();
+            retry();
+          });
+        });
       },
       onComplete: (mods, self) =>
         this.onGolemComplete(self, sprite, isCapitalized, mods),
     });
+  }
+
+  private ensureForgeWardHud(): void {
+    if (this.forgeWardHud?.scene) return;
+    const hud = this.add.container(44, 42).setDepth(1500).setScrollFactor(0);
+    hud.add(
+      this.add
+        .text(0, 0, "Wards", {
+          fontFamily: SERIF,
+          fontSize: "15px",
+          fontStyle: "italic",
+          color: "#d4b878",
+        })
+        .setOrigin(0, 0.5),
+    );
+    this.forgeWardPips = [];
+    for (let i = 0; i < 3; i++) {
+      const pip = this.add.graphics().setPosition(64 + i * 26, 0);
+      hud.add(pip);
+      this.forgeWardPips.push(pip);
+    }
+    this.forgeWardHud = hud;
+    this.refreshForgeWardHud();
+  }
+
+  private refreshForgeWardHud(): void {
+    this.forgeWardPips.forEach((pip, i) => {
+      const lit = i < this.forgeWardsRemaining;
+      pip.clear();
+      pip.fillStyle(lit ? 0xd97d3c : 0x26211c, lit ? 0.96 : 0.72);
+      pip.fillRoundedRect(-7, -10, 14, 20, 4);
+      pip.lineStyle(1.4, lit ? 0xffd29a : 0x6b5c48, 0.85);
+      pip.strokeRoundedRect(-7, -10, 14, 20, 4);
+      if (lit) {
+        pip.fillStyle(0xffe0b0, 0.28);
+        pip.fillCircle(0, -1, 10);
+      }
+    });
+  }
+
+  private damageForgeWard(onBreak: () => void): void {
+    this.ensureForgeWardHud();
+    this.forgeWaveHit = true;
+    this.forgeWardsRemaining = Math.max(0, this.forgeWardsRemaining - 1);
+    this.refreshForgeWardHud();
+    if (this.forgeWardsRemaining <= 0) {
+      onBreak();
+    }
+  }
+
+  private armBossStrikeTimer(onRetry: () => void): void {
+    this.bossStrikeTimer?.remove();
+    this.currentBossRetry = onRetry;
+    this.bossStrikeTimer = this.time.delayedCall(
+      this.director.advanceMs(16000),
+      () => {
+        if (!this.scene.isActive()) return;
+        this.cameras.main.shake(200, 0.005);
+        playDamageThud();
+        flashDamageVignette(this);
+        this.band.showNotice("The Command-Golem strikes — a Forge Ward dims!", { label: "boss" });
+        this.damageForgeWard(() => {
+          this.bossStrikeTimer?.remove();
+          this.bossStrikeTimer = null;
+          this.clearActiveTargets();
+          this.typingInput.clearTargets();
+          this.setNarrator("Your wards shatter — brace and face this command again.");
+          this.time.delayedCall(1800, () => {
+            if (!this.scene.isActive()) return;
+            this.forgeWardsRemaining = 3;
+            this.refreshForgeWardHud();
+            this.currentBossRetry?.();
+          });
+        });
+        if (this.forgeWardsRemaining > 0) {
+          this.armBossStrikeTimer(onRetry);
+        }
+      },
+    );
   }
 
   /** Apply the Forge consequence after a player completes a golem's word. The
@@ -3076,9 +3271,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
       return;
     }
     this.band.showNotice(
-      lines.length === 1
-        ? lines[0]!
-        : "Your satchel stirs — its relics answer here.",
+      lines.join(" · "),
       { label: "satchel" },
     );
     this.time.delayedCall(1900, onDone);

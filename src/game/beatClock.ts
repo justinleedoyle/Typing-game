@@ -46,6 +46,8 @@ export class BeatClock {
   private timer: Phaser.Time.TimerEvent | null = null;
   private lastBeatAt = 0;
   private running = false;
+  private paused = false;
+  private pausedAtMs = 0;
 
   private readonly oneShotListeners: Array<() => void> = [];
 
@@ -76,14 +78,29 @@ export class BeatClock {
   start(): void {
     if (this.running) return;
     this.running = true;
+    this.paused = false;
     // Fire one beat immediately so the player gets an audio + visual anchor
     // before the first prompt instead of waiting a full tempoMs.
     this.fire();
     this.scheduleNext();
   }
 
+  setPaused(nextPaused: boolean): void {
+    if (!this.running || this.paused === nextPaused) return;
+    this.paused = nextPaused;
+    if (nextPaused) {
+      this.pausedAtMs = this.scene.time.now;
+      if (this.timer) this.timer.paused = true;
+    } else {
+      const elapsed = Math.max(0, this.scene.time.now - this.pausedAtMs);
+      this.lastBeatAt += elapsed;
+      if (this.timer) this.timer.paused = false;
+    }
+  }
+
   stop(): void {
     this.oneShotListeners.length = 0;
+    this.paused = false;
     if (!this.running) return;
     this.running = false;
     this.timer?.remove();
@@ -114,6 +131,7 @@ export class BeatClock {
    *  perceive rhythm — you commit just after the beat hits, not before it. */
   isInWindow(): boolean {
     if (!this.running) return true;
+    if (this.paused) return false;
     const since = this.scene.time.now - this.lastBeatAt;
     return isOnBeat(since, this.getWindowMs());
   }
@@ -124,13 +142,14 @@ export class BeatClock {
    *  Used for the antiphon (off-beat) enemy encounter. */
   isInOffbeatWindow(): boolean {
     if (!this.running) return true;
+    if (this.paused) return false;
     const since = this.scene.time.now - this.lastBeatAt;
     return isOffBeat(since, this.tempoMs, this.getWindowMs());
   }
 
   private scheduleNext(): void {
     this.timer = this.scene.time.delayedCall(this.tempoMs, () => {
-      if (!this.running) return;
+      if (!this.running || this.paused) return;
       this.fire();
       this.scheduleNext();
     });

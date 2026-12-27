@@ -1,6 +1,7 @@
 import Phaser from "phaser";
 import { playClack } from "../audio/clack";
 import { setAudioLevel, setBusVolumes } from "../audio/context";
+import { setActiveAccessibility } from "../game/accessibility";
 import { applyDevUnlock, parseDevTarget } from "../game/devUnlock";
 import { SERIF } from "../game/palette";
 import {
@@ -154,6 +155,7 @@ export class TitleScene extends Phaser.Scene {
     void this.storePromise.then((s) => {
       setAudioLevel(s.get().audioLevel);
       setBusVolumes(s.get().audioMix);
+      setActiveAccessibility(s.get().accessibility);
     });
 
     this.input.keyboard?.on("keydown", this.onKeyDown, this);

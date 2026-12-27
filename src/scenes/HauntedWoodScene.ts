@@ -31,6 +31,8 @@ import { OneShotInvoker, type OneShotThreat } from "../game/oneShotInvoker";
 import { tripMostAdvancedFoe } from "../game/companionTrip";
 import type { SaveStore } from "../game/saveState";
 import { TypingInputController } from "../game/typingInput";
+import { WaveDirector } from "../game/waveDirector";
+import { PauseOverlay } from "../game/ui/pauseOverlay";
 import { MovingWordEnemy } from "../game/movingWordEnemy";
 import {
   HAUNTED_WOOD_BASE_BANK,
@@ -145,6 +147,7 @@ function hasPunctuation(word: string): boolean {
 export class HauntedWoodScene extends Phaser.Scene {
   private store!: SaveStore;
   private typingInput!: TypingInputController;
+  private director!: WaveDirector;
   private narration!: NarrationManager;
   private band!: ConsoleBand;
   private wrenContainer!: Phaser.GameObjects.Container;
@@ -157,6 +160,13 @@ export class HauntedWoodScene extends Phaser.Scene {
    *  routing, which silently soft-locked the realm whenever a caption was
    *  reworded (it had, at crossroads 1). */
   private onWaveCleared: (() => void) | null = null;
+  /** Recoverable 3-pip Lantern Wicks stake across Haunted Wood ghost waves. */
+  private wicksRemaining = 3;
+  private woodWaveHit = false;
+  private waveResetting = false;
+  private wickHud: Phaser.GameObjects.Container | null = null;
+  private wickPips: Phaser.GameObjects.Graphics[] = [];
+  private currentWaveRetry: (() => void) | null = null;
 
   // Fork choices tracked for save state
   private fork1Choice: "offering" | "bone-flute" | null = null;
@@ -217,6 +227,12 @@ export class HauntedWoodScene extends Phaser.Scene {
     this.activeTargets = [];
     this.oneShotInvoker = null;
     this.onWaveCleared = null;
+    this.wicksRemaining = 3;
+    this.woodWaveHit = false;
+    this.waveResetting = false;
+    this.wickHud = null;
+    this.wickPips = [];
+    this.currentWaveRetry = null;
     this.fork1Choice = null;
     this.fork2Choice = null;
     this.companionChoice = null;
@@ -384,6 +400,11 @@ export class HauntedWoodScene extends Phaser.Scene {
     });
 
     this.typingInput = new TypingInputController(this.store);
+    this.director = new WaveDirector(this.typingInput.getStats());
+    new PauseOverlay(this, {
+      store: this.store,
+      hasActiveClaim: () => this.typingInput.hasClaim(),
+    });
     this.typingInput.setKeystrokeHooks({
       onCorrect: (char) => {
         if (char === " ") playSpaceClack();
@@ -411,6 +432,7 @@ export class HauntedWoodScene extends Phaser.Scene {
       getHeart: () => this.typingInput.getStats().getHeart(),
       getSoul: () => this.typingInput.getStats().getSoul(),
       showSoul: offensiveOneShots.length > 0,
+      getCombo: () => this.typingInput.getStats().getCombo(),
       onSustainedLowHeart: () =>
         showLowHeartFeedback({
           scene: this,
@@ -462,6 +484,9 @@ export class HauntedWoodScene extends Phaser.Scene {
       this.ingaFigure = null;
       this.ghostKingBody = null;
       this.wispCatCompanion = null;
+      this.wickHud?.destroy();
+      this.wickHud = null;
+      this.wickPips = [];
       this.input.keyboard?.off("keydown", this.onKeyDown, this);
       this.ambientHandle?.stop();
       this.ambientMistFields = [];
@@ -1204,6 +1229,9 @@ export class HauntedWoodScene extends Phaser.Scene {
 
     const directions: WoodDirection[] = ["west", "east", "north"];
     this.ghosts = [];
+    this.woodWaveHit = false;
+    this.currentWaveRetry = () => this.beginCrossroads1();
+    this.ensureWickHud();
     this.onWaveCleared = () => this.onCrossroads1Cleared();
     this.spawnGhostsByDirection(directions, 300);
     this.time.delayedCall(200, () =>
@@ -1233,6 +1261,9 @@ export class HauntedWoodScene extends Phaser.Scene {
 
     const directions: WoodDirection[] = ["north", "south", "east", "west"];
     this.ghosts = [];
+    this.woodWaveHit = false;
+    this.currentWaveRetry = () => this.startCrossroads2();
+    this.ensureWickHud();
     this.onWaveCleared = () => this.onCrossroads2Cleared();
     this.spawnGhostsByDirection(directions, 280);
 
@@ -1288,6 +1319,9 @@ export class HauntedWoodScene extends Phaser.Scene {
 
     const directions: WoodDirection[] = ["north", "north", "east", "west"];
     this.ghosts = [];
+    this.woodWaveHit = false;
+    this.currentWaveRetry = () => this.startCrossroads3();
+    this.ensureWickHud();
     this.onWaveCleared = () => this.onCrossroads3Cleared();
     this.spawnGhostsByDirection(directions, 300);
   }
@@ -1350,6 +1384,31 @@ export class HauntedWoodScene extends Phaser.Scene {
     const offeringPos = this.ownerPassageWordPosition(this.offeringCue, -42, {
       side: "left",
     });
+    const flutePos = this.ownerPassageWordPosition(this.boneFluteCue, -62, {
+      side: "right",
+    });
+    const hintTags: Phaser.GameObjects.Text[] = [];
+    const clearHints = (): void => {
+      for (const h of hintTags) if (h.scene) h.destroy();
+      hintTags.length = 0;
+    };
+    const makeHint = (x: number, y: number, label: string, color: string): void => {
+      const t = this.add
+        .text(x, y + 36, label, {
+          fontFamily: SERIF,
+          fontSize: "17px",
+          fontStyle: "italic",
+          color,
+        })
+        .setOrigin(0.5)
+        .setDepth(62);
+      t.setStroke("#0b0a0f", 3);
+      hintTags.push(t);
+    };
+    makeHint(offeringPos.x, offeringPos.y, "Kindness · Ally", "#c7e6a8");
+    makeHint(flutePos.x, flutePos.y, "Force · Tool", "#f0c878");
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, clearHints);
+
     const offeringTarget = this.makeWoodForkWord(this.offeringCue, {
       scene: this,
       word: "leave an offering",
@@ -1358,14 +1417,12 @@ export class HauntedWoodScene extends Phaser.Scene {
       fontSize: 30,
       frame: "banner",
       onComplete: () => {
+        clearHints();
         this.clearActiveTargets();
         this.fork1Choice = "offering";
         this.startFork1Offering();
       },
     }, -42);
-    const flutePos = this.ownerPassageWordPosition(this.boneFluteCue, -62, {
-      side: "right",
-    });
     const fluteTarget = this.makeWoodForkWord(this.boneFluteCue, {
       scene: this,
       word: "take the bone-flute",
@@ -1374,6 +1431,7 @@ export class HauntedWoodScene extends Phaser.Scene {
       fontSize: 30,
       frame: "banner",
       onComplete: () => {
+        clearHints();
         this.clearActiveTargets();
         this.fork1Choice = "bone-flute";
         this.startFork1BoneFlute();
@@ -1404,6 +1462,10 @@ export class HauntedWoodScene extends Phaser.Scene {
               s.satchel.push("shrine-token");
             }
           });
+          this.combat = resolveCombatLoadout(
+            this.revisit ? [] : this.store.get().satchel,
+            "haunted-wood",
+          );
           playChime();
           this.cameras.main.flash(400, 200, 220, 180, false);
           this.setNarrator("The lost ghost stirs. The shrine keeper whispers a name.");
@@ -1460,6 +1522,10 @@ export class HauntedWoodScene extends Phaser.Scene {
               s.satchel.push("bone-flute");
             }
           });
+          this.combat = resolveCombatLoadout(
+            this.revisit ? [] : this.store.get().satchel,
+            "haunted-wood",
+          );
           playChime();
           this.fadeOutForkCue(this.boneFluteCue);
           this.boneFluteCue = null;
@@ -1618,6 +1684,9 @@ export class HauntedWoodScene extends Phaser.Scene {
     // recognize the learned punctuation-direction mapping from Act 2.
     const directions: WoodDirection[] = ["west", "east", "north"];
     this.ghosts = [];
+    this.woodWaveHit = false;
+    this.currentWaveRetry = () => this.spawnBossWaveA();
+    this.ensureWickHud();
     this.onWaveCleared = () => this.onBossWaveACleared();
     this.spawnGhostsByDirection(directions, 350);
   }
@@ -1637,6 +1706,9 @@ export class HauntedWoodScene extends Phaser.Scene {
     // as the Ghost-King's hall rising up against Wren.
     const directions: WoodDirection[] = ["south", "south", "north"];
     this.ghosts = [];
+    this.woodWaveHit = false;
+    this.currentWaveRetry = () => this.spawnBossWaveB();
+    this.ensureWickHud();
     this.onWaveCleared = () => this.onBossWaveBCleared();
     this.spawnGhostsByDirection(directions, 350);
   }
@@ -1996,7 +2068,7 @@ export class HauntedWoodScene extends Phaser.Scene {
       wrenX: WREN_X,
       wrenY: WREN_Y,
       // Punctuated words advance faster (the realm's speed-under-pressure beat).
-      advanceMs: isPunctWord ? GHOST_ADVANCE_FAST : GHOST_ADVANCE_SLOW,
+      advanceMs: this.director.advanceMs(isPunctWord ? GHOST_ADVANCE_FAST : GHOST_ADVANCE_SLOW),
       advanceMult: this.combat.advanceMult,
       entranceMs: 900,
       entranceDelayMs: delay,
@@ -2047,10 +2119,67 @@ export class HauntedWoodScene extends Phaser.Scene {
         playWrenHurt(this.wrenSprite, { knockX: 0 });
         playDamageThud();
         flashDamageVignette(this);
+        this.ensureWickHud();
+        this.woodWaveHit = true;
+        this.wicksRemaining = Math.max(0, this.wicksRemaining - 1);
+        this.refreshWickHud();
+        if (this.wicksRemaining <= 0 && !this.waveResetting && this.currentWaveRetry) {
+          this.waveResetting = true;
+          const retry = this.currentWaveRetry;
+          this.ghosts.forEach((g) => g.destroy());
+          this.ghosts = [];
+          this.typingInput.clearTargets();
+          this.band.showNotice("All three Lantern Wicks went dark — relighting the path.", { label: "wicks" });
+          this.time.delayedCall(1800, () => {
+            if (!this.scene.isActive()) return;
+            this.waveResetting = false;
+            this.wicksRemaining = 3;
+            this.refreshWickHud();
+            retry();
+          });
+        }
       },
     });
 
     this.ghosts.push(ghost);
+  }
+
+  private ensureWickHud(): void {
+    if (this.wickHud?.scene) return;
+    const hud = this.add.container(44, 42).setDepth(1500).setScrollFactor(0);
+    hud.add(
+      this.add
+        .text(0, 0, "Wicks", {
+          fontFamily: SERIF,
+          fontSize: "15px",
+          fontStyle: "italic",
+          color: "#d4b878",
+        })
+        .setOrigin(0, 0.5),
+    );
+    this.wickPips = [];
+    for (let i = 0; i < 3; i++) {
+      const pip = this.add.graphics().setPosition(58 + i * 26, 0);
+      hud.add(pip);
+      this.wickPips.push(pip);
+    }
+    this.wickHud = hud;
+    this.refreshWickHud();
+  }
+
+  private refreshWickHud(): void {
+    this.wickPips.forEach((pip, i) => {
+      const lit = i < this.wicksRemaining;
+      pip.clear();
+      pip.fillStyle(lit ? 0x9de09e : 0x26211c, lit ? 0.94 : 0.72);
+      pip.fillRoundedRect(-7, -10, 14, 20, 4);
+      pip.lineStyle(1.4, lit ? 0xe0ffe0 : 0x6b5c48, 0.85);
+      pip.strokeRoundedRect(-7, -10, 14, 20, 4);
+      if (lit) {
+        pip.fillStyle(0xeaffea, 0.28);
+        pip.fillCircle(0, -1, 10);
+      }
+    });
   }
 
   /** Off-screen start + on-screen rest positions for each compass direction.
@@ -2178,6 +2307,12 @@ export class HauntedWoodScene extends Phaser.Scene {
       return;
     }
 
+    if (!this.woodWaveHit && this.wicksRemaining < 3) {
+      this.wicksRemaining += 1;
+      this.refreshWickHud();
+      this.band.showNotice("Clean wave — one Lantern Wick relit.", { label: "wicks" });
+    }
+    this.currentWaveRetry = null;
     const onCleared = this.onWaveCleared;
     this.ghosts = [];
     this.onWaveCleared = null;
@@ -3097,9 +3232,7 @@ export class HauntedWoodScene extends Phaser.Scene {
       return;
     }
     this.band.showNotice(
-      lines.length === 1
-        ? lines[0]!
-        : "Your satchel stirs; its relics answer here.",
+      lines.join(" · "),
       { label: "satchel" },
     );
     this.time.delayedCall(1900, onDone);

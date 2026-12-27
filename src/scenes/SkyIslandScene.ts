@@ -38,6 +38,8 @@ import {
 import { TextWordTarget, type TextWordTargetOptions } from "../game/wordTarget";
 import { showAlmanacStampCard } from "../game/ui/almanacStamp";
 import { ConsoleBand } from "../game/ui/consoleBand";
+import { PauseOverlay } from "../game/ui/pauseOverlay";
+import { WaveDirector } from "../game/waveDirector";
 import { preloadSatchelIcons } from "../game/ui/satchelIcons";
 import {
   addAmbientDrift,
@@ -158,11 +160,11 @@ const LIGHTER_LINE_3 = "i will light the way if you choose well.";
  *  durationMs = how long each banner takes to cross the screen (lower =
  *  harder), staggerMs = delay between sibling banner spawns. */
 const TEMPLE_PHRASE_CONFIGS = [
-  { count: 1, durationMs: 14000, staggerMs: 0 },
-  { count: 2, durationMs: 12500, staggerMs: 2400 },
-  { count: 2, durationMs: 11000, staggerMs: 2000 },
-  { count: 3, durationMs: 9500, staggerMs: 1600 },
-  { count: 3, durationMs: 8000, staggerMs: 1300 },
+  { count: 1, durationMs: 16500, staggerMs: 0 },
+  { count: 2, durationMs: 15800, staggerMs: 3600 },
+  { count: 2, durationMs: 15000, staggerMs: 3200 },
+  { count: 3, durationMs: 14500, staggerMs: 4200 },
+  { count: 3, durationMs: 13500, staggerMs: 3600 },
 ] as const;
 
 /** Y positions for stacked banners — keeps multiple in a temple from
@@ -199,6 +201,11 @@ const BOSS_PHASE1_ANSWER = "a portal";
 const BOSS_PHASE2_ANSWER = "a written word";
 const BOSS_PHASE3_ANSWER = "the sky that held the light";
 
+/** Real 3-choice decoys for Scholar-Spirit's riddles. */
+const BOSS_PHASE1_DECOYS = ["iron latch", "stone wall"] as const;
+const BOSS_PHASE2_DECOYS = ["bronze bell", "quiet hill"] as const;
+const BOSS_PHASE3_DECOYS = ["ash that kept the dark", "spire of empty wind"] as const;
+
 /** True-name passage */
 const TRUE_NAME_PASSAGE =
   "the sky remembers every page that ever lit. nothing burned is truly gone.";
@@ -209,6 +216,7 @@ const TRUE_NAME_PASSAGE =
 export class SkyIslandScene extends Phaser.Scene {
   private store!: SaveStore;
   private typingInput!: TypingInputController;
+  private director!: WaveDirector;
   private narration!: NarrationManager;
   private band!: ConsoleBand;
   private spirits: LanternSpirit[] = [];
@@ -216,6 +224,12 @@ export class SkyIslandScene extends Phaser.Scene {
   /** Temple scrolling-phrase banners currently in flight. */
   private activePhrases: ScrollingPhrase[] = [];
   private templePhrasesRemaining = 0;
+  /** Recoverable 3-pip stake across the Sky Island temples. */
+  private templeLanternsRemaining = 3;
+  private templeMissedAny = false;
+  private templeFailed = false;
+  private templeLanternHud: Phaser.GameObjects.Container | null = null;
+  private templeLanternPips: Phaser.GameObjects.Graphics[] = [];
   /** Lantern light-beam graphics. Drawn on the first temple, destroyed in
    *  scene shutdown — they persist across all five temples. */
   private templeLanterns: Phaser.GameObjects.Graphics[] = [];
@@ -290,6 +304,11 @@ export class SkyIslandScene extends Phaser.Scene {
     this.spirits = [];
     this.activeTargets = [];
     this.activePhrases = [];
+    this.templeLanternsRemaining = 3;
+    this.templeMissedAny = false;
+    this.templeFailed = false;
+    this.templeLanternHud = null;
+    this.templeLanternPips = [];
     this.warmLightCueShown = false;
     this.graceSaveNoticed = false;
     this.oneShotInvoker = null;
@@ -469,6 +488,11 @@ export class SkyIslandScene extends Phaser.Scene {
     });
 
     this.typingInput = new TypingInputController(this.store);
+    this.director = new WaveDirector(this.typingInput.getStats());
+    new PauseOverlay(this, {
+      store: this.store,
+      hasActiveClaim: () => this.typingInput.hasClaim(),
+    });
     this.typingInput.setKeystrokeHooks({
       onCorrect: (char) => {
         if (char === " ") playSpaceClack();
@@ -487,6 +511,7 @@ export class SkyIslandScene extends Phaser.Scene {
       getHeart: () => this.typingInput.getStats().getHeart(),
       getSoul: () => this.typingInput.getStats().getSoul(),
       showSoul: offensiveOneShots.length > 0,
+      getCombo: () => this.typingInput.getStats().getCombo(),
       onSustainedLowHeart: () =>
         showLowHeartFeedback({
           scene: this,
@@ -532,6 +557,9 @@ export class SkyIslandScene extends Phaser.Scene {
       this.clearAmbientLanterns();
       this.templeLanterns.forEach((g) => g.destroy());
       this.templeLanterns = [];
+      this.templeLanternHud?.destroy();
+      this.templeLanternHud = null;
+      this.templeLanternPips = [];
       this.clearSkyForkCues();
       this.dismissRevisitMemoryCue(false);
       this.clearLighterReplyAnchors();
@@ -1383,6 +1411,10 @@ export class SkyIslandScene extends Phaser.Scene {
     if (this.templeLanterns.length === 0) {
       this.drawTempleLanterns();
     }
+    this.ensureTempleLanternHud();
+    this.refreshTempleLanternHud();
+    this.templeMissedAny = false;
+    this.templeFailed = false;
     this.maybePlayWarmLightCue();
 
     // The middle temple is the sealed-scroll no-miss test — a different stake.
@@ -1440,8 +1472,8 @@ export class SkyIslandScene extends Phaser.Scene {
         phrase,
         fromSide: i % 2 === 0 ? "left" : "right",
         y: PHRASE_BANNER_Y_SLOTS[i] ?? PHRASE_BANNER_Y_SLOTS[0],
-        // Tier 4 — quiet-advance buys more time before a banner scrolls off.
-        durationMs: cfg.durationMs * this.combat.advanceMult,
+        // Tier 4 + WaveDirector + Slow Mode — scale crossing duration fairly.
+        durationMs: this.director.advanceMs(cfg.durationMs * this.combat.advanceMult),
         delayMs: i * cfg.staggerMs,
         claimLineFrom: () => ({
           x: this.wrenContainer.x,
@@ -1453,6 +1485,42 @@ export class SkyIslandScene extends Phaser.Scene {
         onMiss: () => this.onPhraseResolved(false),
       });
       this.activePhrases.push(phraseObj);
+    });
+  }
+
+  private ensureTempleLanternHud(): void {
+    if (this.templeLanternHud?.scene) return;
+    const hud = this.add.container(44, 42).setDepth(1500).setScrollFactor(0);
+    const label = this.add
+      .text(0, 0, "Lanterns", {
+        fontFamily: SERIF,
+        fontSize: "15px",
+        fontStyle: "italic",
+        color: "#d4b878",
+      })
+      .setOrigin(0, 0.5);
+    hud.add(label);
+    this.templeLanternPips = [];
+    for (let i = 0; i < 3; i++) {
+      const pip = this.add.graphics().setPosition(82 + i * 26, 0);
+      hud.add(pip);
+      this.templeLanternPips.push(pip);
+    }
+    this.templeLanternHud = hud;
+  }
+
+  private refreshTempleLanternHud(): void {
+    this.templeLanternPips.forEach((pip, i) => {
+      const lit = i < this.templeLanternsRemaining;
+      pip.clear();
+      pip.fillStyle(lit ? 0xf5c842 : 0x26211c, lit ? 0.96 : 0.72);
+      pip.fillRoundedRect(-7, -10, 14, 20, 4);
+      pip.lineStyle(1.4, lit ? 0xfff0b8 : 0x6b5c48, 0.85);
+      pip.strokeRoundedRect(-7, -10, 14, 20, 4);
+      if (lit) {
+        pip.fillStyle(0xfff4cc, 0.3);
+        pip.fillCircle(0, -1, 10);
+      }
     });
   }
 
@@ -1505,14 +1573,33 @@ export class SkyIslandScene extends Phaser.Scene {
   }
 
   /** Called when a scrolling phrase finishes — either typed (`success=true`)
-   *  or scrolled off the far side (`success=false`). Either way it counts
-   *  against the temple's remaining-phrases count; a miss also costs Heart
-   *  and shakes Wren. */
+   *  or scrolled off the far side (`success=false`). A miss dims a Temple
+   *  Lantern; losing all 3 restarts the current temple with 3 fresh lanterns. */
   private onPhraseResolved(success: boolean): void {
+    if (this.templeFailed) return;
     if (!success) {
+      this.templeMissedAny = true;
+      this.templeLanternsRemaining = Math.max(0, this.templeLanternsRemaining - 1);
+      this.refreshTempleLanternHud();
       playWrenHurt(this.wrenSprite, { knockX: 0 });
       this.cameras.main.shake(180, 0.004);
       this.typingInput.getStats().record(false);
+      if (this.templeLanternsRemaining <= 0) {
+        this.templeFailed = true;
+        this.activePhrases.forEach((p) => p.destroy());
+        this.activePhrases = [];
+        this.typingInput.clearTargets();
+        this.setNarrator("The temple's lanterns go dark — catch your breath and light the gate again.");
+        this.band.showNotice("All three lanterns dimmed. Relighting the gate.", { label: "temple" });
+        const retryIdx = this.templeIndex;
+        this.time.delayedCall(2100, () => {
+          if (!this.scene.isActive()) return;
+          this.templeLanternsRemaining = 3;
+          this.refreshTempleLanternHud();
+          this.startTemple(retryIdx);
+        });
+        return;
+      }
     }
     this.templePhrasesRemaining -= 1;
     if (this.templePhrasesRemaining <= 0) {
@@ -1553,6 +1640,11 @@ export class SkyIslandScene extends Phaser.Scene {
   }
 
   private onTempleCleared(): void {
+    if (!this.templeMissedAny && this.templeLanternsRemaining < 3) {
+      this.templeLanternsRemaining += 1;
+      this.refreshTempleLanternHud();
+      this.band.showNotice("A clean temple relights one lantern.", { label: "lanterns" });
+    }
     const nextIdx = this.templeIndex + 1;
 
     // Between Temple 3 and 4: Scholar Etta side encounter
@@ -1564,6 +1656,9 @@ export class SkyIslandScene extends Phaser.Scene {
     if (nextIdx < TEMPLE_PHRASE_CONFIGS.length) {
       this.time.delayedCall(1400, () => this.startTemple(nextIdx));
     } else {
+      this.templeLanternHud?.destroy();
+      this.templeLanternHud = null;
+      this.templeLanternPips = [];
       // All 5 temples cleared → Fork 1. Almanac lore page 3 — the five
       // riddle inscriptions, stamped at the moment Wren finishes the last.
       this.store.update((s) => {
@@ -1918,9 +2013,7 @@ export class SkyIslandScene extends Phaser.Scene {
       return;
     }
     this.band.showNotice(
-      lines.length === 1
-        ? lines[0]!
-        : "Your satchel stirs; its relics answer here.",
+      lines.join(" · "),
       { label: "satchel" },
     );
     this.time.delayedCall(1900, onDone);
@@ -2181,6 +2274,31 @@ export class SkyIslandScene extends Phaser.Scene {
     const helpPos = this.skyOwnedWordPosition(this.ettaSprite, -120, "help scholar etta", {
       side: "left",
     });
+    const stealPos = this.skyOwnedWordPosition(this.beaconFlameCue, -76, "steal the flame", {
+      side: "right",
+    });
+    const hintTags: Phaser.GameObjects.Text[] = [];
+    const clearHints = (): void => {
+      for (const h of hintTags) if (h.scene) h.destroy();
+      hintTags.length = 0;
+    };
+    const makeHint = (x: number, y: number, label: string, color: string): void => {
+      const t = this.add
+        .text(x, y + 36, label, {
+          fontFamily: SERIF,
+          fontSize: "17px",
+          fontStyle: "italic",
+          color,
+        })
+        .setOrigin(0.5)
+        .setDepth(62);
+      t.setStroke("#0b0a0f", 3);
+      hintTags.push(t);
+    };
+    makeHint(helpPos.x, helpPos.y, "Kindness · Ally", "#c7e6a8");
+    makeHint(stealPos.x, stealPos.y, "Force · Tool", "#f0c878");
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, clearHints);
+
     const helpTarget = this.makeEttaWord({
       scene: this,
       word: "help scholar etta",
@@ -2189,13 +2307,11 @@ export class SkyIslandScene extends Phaser.Scene {
       frame: "banner",
       fontSize: 30,
       onComplete: () => {
+        clearHints();
         this.clearActiveTargets();
         this.fork1Choice = "help-etta";
         this.startFork1HelpEtta();
       },
-    });
-    const stealPos = this.skyOwnedWordPosition(this.beaconFlameCue, -76, "steal the flame", {
-      side: "right",
     });
     const stealTarget = this.makeSkyForkWord(this.beaconFlameCue, {
       scene: this,
@@ -2205,6 +2321,7 @@ export class SkyIslandScene extends Phaser.Scene {
       frame: "banner",
       fontSize: 30,
       onComplete: () => {
+        clearHints();
         this.clearActiveTargets();
         this.fork1Choice = "steal-flame";
         this.startFork1StealFlame();
@@ -2276,33 +2393,83 @@ export class SkyIslandScene extends Phaser.Scene {
     this.time.delayedCall(2400, () => this.startBossPhase1());
   }
 
+  private spawnRiddleChoices(
+    answer: string,
+    decoys: readonly string[],
+    opts: {
+      onCorrect: () => void;
+      onCorrectTarget?: (target: TextWordTarget) => void;
+    },
+  ): void {
+    const options = [
+      { word: answer, correct: true },
+      ...decoys.map((w) => ({ word: w, correct: false })),
+    ];
+    for (let i = options.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [options[i], options[j]] = [options[j]!, options[i]!];
+    }
+    const baseY = this.bossContainer?.scene
+      ? Phaser.Math.Clamp(this.bossContainer.y + 132, 330, this.scale.height - 460)
+      : this.scale.height / 2 + 20;
+    const baseX = this.bossContainer?.scene
+      ? Phaser.Math.Clamp(this.bossContainer.x, 420, this.scale.width - 420)
+      : this.scale.width / 2;
+    const long = answer.length > 18;
+    const offsets = long
+      ? [{ x: 0, y: 0 }, { x: 0, y: 74 }, { x: 0, y: 148 }]
+      : [{ x: -290, y: 0 }, { x: 0, y: 68 }, { x: 290, y: 0 }];
+
+    const created: TextWordTarget[] = [];
+    options.forEach((opt, i) => {
+      const off = offsets[i] ?? { x: 0, y: i * 68 };
+      const target = this.makeScholarBossWord({
+        scene: this,
+        word: opt.word,
+        x: Phaser.Math.Clamp(baseX + off.x, 260, this.scale.width - 260),
+        y: Phaser.Math.Clamp(baseY + off.y, 260, this.scale.height - 320),
+        fontSize: long ? 28 : 30,
+        frame: "banner",
+        onComplete: () => {
+          if (opt.correct) {
+            playChime();
+            this.clearActiveTargets();
+            opts.onCorrect();
+          } else {
+            playKeyMiss();
+            this.cameras.main.shake(120, 0.003);
+            this.setNarrator("Close, yet not the truth. Look again.", "Scholar-Spirit");
+            this.typingInput.unregister(target);
+            const idx = this.activeTargets.indexOf(target);
+            if (idx >= 0) this.activeTargets.splice(idx, 1);
+            target.destroy();
+          }
+        },
+      });
+      if (opt.correct && opts.onCorrectTarget) {
+        opts.onCorrectTarget(target);
+      }
+      created.push(target);
+    });
+    this.registerActiveTarget(...created);
+  }
+
   private startBossPhase1(): void {
     this.ambientHandle?.setIntensity?.("boss");
-    // Boss-phase bookend — audio sting + shake so each riddle phase lands
-    // with the same event-weight as a wave.
     playWaveSting();
     this.cameras.main.shake(220, 0.005);
     this.pulseSkyWave({ y: 560, ringWidth: 820, ringHeight: 190, count: 14 });
     this.playScholarStagePulse();
     this.setNarrator(RIDDLE_1_DISPLAY, "Scholar-Spirit");
-    this.band.setObjective("Answer the Scholar-Spirit's riddle.");
+    this.band.setObjective("Choose and type the true answer to the riddle.");
     this.time.delayedCall(1200, () => {
-      const pos = this.scholarBossWordPosition(BOSS_PHASE1_ANSWER);
-      const target = this.makeScholarBossWord({
-        scene: this,
-        word: BOSS_PHASE1_ANSWER,
-        x: pos.x,
-        y: pos.y,
-        fontSize: 44,
-        onComplete: () => {
-          playChime();
-          this.clearActiveTargets();
+      this.spawnRiddleChoices(BOSS_PHASE1_ANSWER, BOSS_PHASE1_DECOYS, {
+        onCorrect: () => {
           this.tweenBossBow();
           this.setNarrator("The spirit bows slightly. It is satisfied — for now.");
           this.time.delayedCall(2000, () => this.startBossPhase2());
         },
       });
-      this.registerActiveTarget(target);
     });
   }
 
@@ -2312,18 +2479,10 @@ export class SkyIslandScene extends Phaser.Scene {
     this.pulseSkyWave({ y: 560, ringWidth: 820, ringHeight: 190, count: 14 });
     this.playScholarStagePulse(true);
     this.setNarrator(RIDDLE_2_DISPLAY, "Scholar-Spirit");
-    this.band.setObjective("Answer the second riddle.");
+    this.band.setObjective("Choose and type the second true answer.");
     this.time.delayedCall(1200, () => {
-      const pos = this.scholarBossWordPosition(BOSS_PHASE2_ANSWER);
-      const target = this.makeScholarBossWord({
-        scene: this,
-        word: BOSS_PHASE2_ANSWER,
-        x: pos.x,
-        y: pos.y,
-        fontSize: 44,
-        onComplete: () => {
-          playChime();
-          this.clearActiveTargets();
+      this.spawnRiddleChoices(BOSS_PHASE2_ANSWER, BOSS_PHASE2_DECOYS, {
+        onCorrect: () => {
           this.flashBossEyes();
           this.setNarrator("The spirit's eyes shift color. Something else stirs within it.");
           this.time.delayedCall(1800, () => {
@@ -2346,7 +2505,6 @@ export class SkyIslandScene extends Phaser.Scene {
           });
         },
       });
-      this.registerActiveTarget(target);
     });
   }
 
@@ -2356,61 +2514,36 @@ export class SkyIslandScene extends Phaser.Scene {
     this.pulseSkyWave({ y: 560, ringWidth: 820, ringHeight: 190, count: 14 });
     this.playScholarStagePulse(true);
     this.setNarrator(RIDDLE_3_DISPLAY, "Scholar-Spirit");
-    this.band.setObjective("Type the final answer before the spirit fades.");
+    this.band.setObjective("Choose and type the island's true name.");
     this.time.delayedCall(1400, () => {
-      // Track typed characters to progressively dim the spirit as the
-      // sentence fills in — mirrors the per-word alpha from the old sequential
-      // runner but driven by cursor position at quarter-sentence milestones.
       const totalChars = BOSS_PHASE3_ANSWER.length;
       let lastFadeBand = 0;
-      const pos = this.scholarBossWordPosition(BOSS_PHASE3_ANSWER);
-      const target = this.makeScholarBossWord({
-        scene: this,
-        word: BOSS_PHASE3_ANSWER,
-        x: pos.x,
-        y: pos.y,
-        fontSize: 44,
-        onComplete: () => {
-          playChime();
-          this.clearActiveTargets();
+      this.spawnRiddleChoices(BOSS_PHASE3_ANSWER, BOSS_PHASE3_DECOYS, {
+        onCorrect: () => {
           this.onBossDefeated();
         },
+        onCorrectTarget: (target) => {
+          const originalAdvance = target.advance.bind(target);
+          target.advance = () => {
+            originalAdvance();
+            if (this.bossContainer) {
+              const typed = totalChars - target.remaining().length;
+              const band = Math.floor((typed / totalChars) * 4);
+              if (band > lastFadeBand) {
+                lastFadeBand = band;
+                const targetAlpha = Math.max(0.1, 1 - band * 0.22);
+                this.tweens.add({
+                  targets: this.bossContainer,
+                  alpha: targetAlpha,
+                  duration: 400,
+                  ease: "Sine.easeOut",
+                });
+              }
+            }
+          };
+        },
       });
-
-      // Wrap advance() to trigger alpha fades at 25 %, 50 %, 75 %, and 100 %
-      // of the sentence typed — preserves the "spirit fades as Wren answers" feel.
-      const originalAdvance = target.advance.bind(target);
-      target.advance = () => {
-        originalAdvance();
-        if (this.bossContainer) {
-          const typed = totalChars - target.remaining().length;
-          const band = Math.floor((typed / totalChars) * 4); // 0-4
-          if (band > lastFadeBand) {
-            lastFadeBand = band;
-            const targetAlpha = Math.max(0.1, 1 - band * 0.22);
-            this.tweens.add({
-              targets: this.bossContainer,
-              alpha: targetAlpha,
-              duration: 400,
-              ease: "Sine.easeOut",
-            });
-          }
-        }
-      };
-
-      this.registerActiveTarget(target);
     });
-  }
-
-  private scholarBossWordPosition(word: string): { x: number; y: number } {
-    const body = this.bossContainer;
-    if (!body?.scene) return { x: this.scale.width / 2, y: this.scale.height / 2 - 40 };
-
-    const long = word.length > 18;
-    return {
-      x: Phaser.Math.Clamp(body.x, long ? 430 : 330, this.scale.width - (long ? 430 : 330)),
-      y: Phaser.Math.Clamp(body.y + (long ? 158 : 138), 300, this.scale.height - 430),
-    };
   }
 
   private onBossDefeated(): void {

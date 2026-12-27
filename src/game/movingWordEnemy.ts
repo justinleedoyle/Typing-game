@@ -719,6 +719,21 @@ export class MovingWordEnemy {
     }
   }
 
+  /** Silent teardown for wave resets (does not invoke onDefeated or splitters). */
+  destroy(): void {
+    if (this.defeated) return;
+    this.defeated = true;
+    this.clearFreeze();
+    this.clearArrivalTimer();
+    this.clearDelayedAction();
+    this.dropTarget(true);
+    this.advanceTween?.stop();
+    this.advanceTween = null;
+    const c = this.cfg.container;
+    this.cfg.scene.tweens.killTweensOf(c);
+    if (c.scene) c.destroy();
+  }
+
   private handleComplete(mods: ClaimMods): void {
     if (this.defeated) return;
     this.completedByPlayer = true;

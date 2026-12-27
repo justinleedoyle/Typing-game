@@ -26,6 +26,8 @@ import { tripMostAdvancedFoe } from "../game/companionTrip";
 import { isPuristToggleKey, togglePuristMode } from "../game/purist";
 import type { SaveStore } from "../game/saveState";
 import { TypingInputController } from "../game/typingInput";
+import { WaveDirector } from "../game/waveDirector";
+import { PauseOverlay } from "../game/ui/pauseOverlay";
 import { MovingWordEnemy } from "../game/movingWordEnemy";
 import {
   addAmbientDrift,
@@ -141,6 +143,7 @@ const DESCENT_LANTERN_POSITIONS = [
 export class SunkenBellScene extends Phaser.Scene {
   private store!: SaveStore;
   private typingInput!: TypingInputController;
+  private director!: WaveDirector;
   private narration!: NarrationManager;
   private band!: ConsoleBand;
   private ghosts: MovingWordEnemy[] = [];
@@ -209,6 +212,8 @@ export class SunkenBellScene extends Phaser.Scene {
    *  narrator-substring routing (which had soft-locked the first encounter,
    *  same class of bug as the Haunted Wood fix #89). */
   private onWaveCleared: (() => void) | null = null;
+  private currentWaveRetry: (() => void) | null = null;
+  private waveResetting = false;
 
   private fork1Choice: "chant" | "force" | null = null;
   private fork2Choice: "free-aurland" | "claim-tongue" | null = null;
@@ -369,6 +374,13 @@ export class SunkenBellScene extends Phaser.Scene {
     });
 
     this.typingInput = new TypingInputController(this.store);
+    this.director = new WaveDirector(this.typingInput.getStats());
+    new PauseOverlay(this, {
+      store: this.store,
+      hasActiveClaim: () => this.typingInput.hasClaim(),
+      onPause: () => this.beatClock?.setPaused(true),
+      onResume: () => this.beatClock?.setPaused(false),
+    });
 
     // Tier 4 — resolve the in-realm relic loadout. A revisit is a free-passage
     // replay (no combat), so it gets the neutral (empty-satchel) loadout.
@@ -414,6 +426,7 @@ export class SunkenBellScene extends Phaser.Scene {
       getHeart: () => this.typingInput.getStats().getHeart(),
       getSoul: () => this.typingInput.getStats().getSoul(),
       showSoul: false,
+      getCombo: () => this.typingInput.getStats().getCombo(),
       onSustainedLowHeart: () =>
         showLowHeartFeedback({
           scene: this,
@@ -857,6 +870,22 @@ export class SunkenBellScene extends Phaser.Scene {
     flashDamageVignette(this);
     this.breath.gasp();
     this.drawBreathBar();
+    if (!this.waveResetting && this.currentWaveRetry && this.ghosts.some((g) => !g.isDefeated())) {
+      this.waveResetting = true;
+      const retry = this.currentWaveRetry;
+      this.ghosts.forEach((g) => g.destroy());
+      this.ghosts = [];
+      this.typingInput.clearTargets();
+      this.setNarrator("Out of breath — surfacing to reset the wave.");
+      this.band.showNotice("Out of breath — resetting the wave.", { label: "air" });
+      this.time.delayedCall(1800, () => {
+        if (!this.scene.isActive()) return;
+        this.waveResetting = false;
+        this.breath.reset();
+        this.drawBreathBar();
+        retry();
+      });
+    }
   }
 
   /** Air-empty damage belongs to the docked air gauge before Wren gasps. */
@@ -971,9 +1000,7 @@ export class SunkenBellScene extends Phaser.Scene {
       return;
     }
     this.band.showNotice(
-      lines.length === 1
-        ? lines[0]!
-        : "Your satchel stirs; its relics answer here.",
+      lines.join(" · "),
       { label: "satchel" },
     );
     this.time.delayedCall(1900, onDone);
@@ -1691,7 +1718,12 @@ export class SunkenBellScene extends Phaser.Scene {
     this.band.setObjective("Drive back the tide-ghosts before the air runs out.");
     // Combat begins — the air stake goes live for the choir waves.
     this.setBreathActive(true);
-    this.onWaveCleared = () => this.onFirstEncounterCleared();
+    this.currentWaveRetry = () => this.beginFirstGhostEncounter();
+    this.onWaveCleared = () => {
+      this.breath.reset();
+      this.drawBreathBar();
+      this.onFirstEncounterCleared();
+    };
     const words = ["tide", "salt", "still"];
     const positions = [
       { x: -100, restX: 300, restY: 700, side: "left" as const },
@@ -1708,6 +1740,7 @@ export class SunkenBellScene extends Phaser.Scene {
   }
 
   private onFirstEncounterCleared(): void {
+    this.currentWaveRetry = null;
     this.time.delayedCall(1200, () => this.startAct2());
   }
 
@@ -1723,7 +1756,12 @@ export class SunkenBellScene extends Phaser.Scene {
     playWaveSting();
     this.cameras.main.shake(140, 0.003);
     this.pulseBellWave();
-    this.onWaveCleared = () => this.onWave1Cleared();
+    this.currentWaveRetry = () => this.startWave1();
+    this.onWaveCleared = () => {
+      this.breath.reset();
+      this.drawBreathBar();
+      this.onWave1Cleared();
+    };
     this.narration.say("sunken_choir_wave1");
     this.band.setObjective("Type each word on the toll; watch the air meter.");
     const words = pickPrefixFreeWords(
@@ -1746,6 +1784,7 @@ export class SunkenBellScene extends Phaser.Scene {
   }
 
   private onWave1Cleared(): void {
+    this.currentWaveRetry = null;
     // §5.5.7 / Tier 1 — the choir answers off the beat before the splitter wave.
     this.time.delayedCall(1200, () => this.startAntiphon());
   }
@@ -1759,7 +1798,12 @@ export class SunkenBellScene extends Phaser.Scene {
     this.ghosts = [];
     // Flip the accept window to the half-beat — answer BETWEEN the tolls.
     this.beatPhase = "off";
-    this.onWaveCleared = () => this.onAntiphonCleared();
+    this.currentWaveRetry = () => this.startAntiphon();
+    this.onWaveCleared = () => {
+      this.breath.reset();
+      this.drawBreathBar();
+      this.onAntiphonCleared();
+    };
     this.narration.say("sunken_antiphon_intro");
     this.band.setObjective("Answer between tolls when the ember ring opens.");
     // Short, non-hyphenated words — the demand is the syncopation, not mid-word
@@ -1783,6 +1827,7 @@ export class SunkenBellScene extends Phaser.Scene {
   }
 
   private onAntiphonCleared(): void {
+    this.currentWaveRetry = null;
     // Back on the beat for the splitter wave.
     this.beatPhase = "on";
     this.time.delayedCall(1200, () => this.startWave2());
@@ -1792,7 +1837,12 @@ export class SunkenBellScene extends Phaser.Scene {
     playWaveSting();
     this.cameras.main.shake(140, 0.003);
     this.pulseBellWave();
-    this.onWaveCleared = () => this.onWave2Cleared();
+    this.currentWaveRetry = () => this.startWave2();
+    this.onWaveCleared = () => {
+      this.breath.reset();
+      this.drawBreathBar();
+      this.onWave2Cleared();
+    };
     this.narration.say("sunken_choir_wave2");
     this.band.setObjective("Break the splitting ghost before the air runs out.");
 
@@ -1992,6 +2042,32 @@ export class SunkenBellScene extends Phaser.Scene {
       side: "left",
       long: true,
     });
+    const forcePos = this.bellPassageWordPosition(this.doorForceCue, -48, {
+      side: "right",
+      long: true,
+    });
+    const hintTags: Phaser.GameObjects.Text[] = [];
+    const clearHints = (): void => {
+      for (const h of hintTags) if (h.scene) h.destroy();
+      hintTags.length = 0;
+    };
+    const makeHint = (x: number, y: number, label: string, color: string): void => {
+      const t = this.add
+        .text(x, y + 36, label, {
+          fontFamily: SERIF,
+          fontSize: "17px",
+          fontStyle: "italic",
+          color,
+        })
+        .setOrigin(0.5)
+        .setDepth(62);
+      t.setStroke("#0b0a0f", 3);
+      hintTags.push(t);
+    };
+    makeHint(chantPos.x, chantPos.y, "Kindness · Ally", "#c7e6a8");
+    makeHint(forcePos.x, forcePos.y, "Force · Tool", "#f0c878");
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, clearHints);
+
     const chantTarget = this.makeBellForkWord(this.doorChantCue, {
       scene: this,
       word: "open slowly",
@@ -2000,15 +2076,12 @@ export class SunkenBellScene extends Phaser.Scene {
       fontSize: 32,
       frame: "banner",
       onComplete: () => {
+        clearHints();
         this.clearActiveTargets();
         this.fork1Choice = "chant";
         this.startFork1Chant();
       },
     }, -62);
-    const forcePos = this.bellPassageWordPosition(this.doorForceCue, -48, {
-      side: "right",
-      long: true,
-    });
     const forceTarget = this.makeBellForkWord(this.doorForceCue, {
       scene: this,
       word: "force them open",
@@ -2017,6 +2090,7 @@ export class SunkenBellScene extends Phaser.Scene {
       fontSize: 32,
       frame: "banner",
       onComplete: () => {
+        clearHints();
         this.clearActiveTargets();
         this.fork1Choice = "force";
         this.startFork1Force();
@@ -2041,6 +2115,11 @@ export class SunkenBellScene extends Phaser.Scene {
       this.store.update((s) => {
         if (!s.satchel.includes("quiet-chant")) s.satchel.push("quiet-chant");
       });
+      this.combat = resolveCombatLoadout(
+        this.revisit ? [] : this.store.get().satchel,
+        "sunken-bell",
+      );
+      this.graceSaves = this.combat.gracePool;
       this.startAct3Corridor();
     });
   }
@@ -2052,6 +2131,11 @@ export class SunkenBellScene extends Phaser.Scene {
     this.store.update((s) => {
       if (!s.satchel.includes("lock-bar")) s.satchel.push("lock-bar");
     });
+    this.combat = resolveCombatLoadout(
+      this.revisit ? [] : this.store.get().satchel,
+      "sunken-bell",
+    );
+    this.graceSaves = this.combat.gracePool;
     this.setNarrator("Force the doors — OPEN, on the toll.");
     this.band.setObjective("Type OPEN on the toll.");
     this.time.delayedCall(700, () => {
@@ -3536,7 +3620,7 @@ export class SunkenBellScene extends Phaser.Scene {
       restX,
       restY,
       wrenX: this.wrenContainer.x,
-      advanceMs,
+      advanceMs: this.director.advanceMs(advanceMs),
       advanceMult: this.combat.advanceMult,
       entranceMs: 900,
       entranceDelayMs: delay,

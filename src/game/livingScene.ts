@@ -1,4 +1,5 @@
 import Phaser from "phaser";
+import { getActiveAccessibility } from "./accessibility";
 
 export type AmbientKind = "ash" | "bubble" | "ember" | "mist" | "mote" | "snow";
 
@@ -358,13 +359,14 @@ export function addIdleBreath(
   opts: IdleBreathOptions = {},
 ): Phaser.Tweens.Tween {
   const baseY = target.y;
+  const reduced = getActiveAccessibility().reducedMotion;
   return scene.tweens.add({
     targets: target,
-    y: baseY + (opts.dy ?? -5),
+    y: baseY + (reduced ? 0 : (opts.dy ?? -5)),
     duration: opts.durationMs ?? 1800,
     delay: opts.delayMs ?? 0,
     yoyo: true,
-    repeat: -1,
+    repeat: reduced ? 0 : -1,
     ease: "Sine.easeInOut",
   });
 }
@@ -381,19 +383,20 @@ export function addBackdropDrift(
   const baseY = backdrop.y;
   const baseScaleX = backdrop.scaleX;
   const baseScaleY = backdrop.scaleY;
-  const scale = opts.scale ?? 1.012;
+  const reduced = getActiveAccessibility().reducedMotion;
+  const scale = reduced ? 1.0 : (opts.scale ?? 1.012);
   const extraX = (backdrop.displayWidth * (scale - 1)) / 2;
   const extraY = (backdrop.displayHeight * (scale - 1)) / 2;
   return scene.tweens.add({
     targets: backdrop,
-    x: baseX - extraX + (opts.driftX ?? -4),
-    y: baseY - extraY + (opts.driftY ?? -3),
+    x: baseX - extraX + (reduced ? 0 : (opts.driftX ?? -4)),
+    y: baseY - extraY + (reduced ? 0 : (opts.driftY ?? -3)),
     scaleX: baseScaleX * scale,
     scaleY: baseScaleY * scale,
     duration: opts.durationMs ?? 14000,
     delay: opts.delayMs ?? 0,
     yoyo: true,
-    repeat: -1,
+    repeat: reduced ? 0 : -1,
     ease: "Sine.easeInOut",
   });
 }
@@ -1456,6 +1459,9 @@ export function addAmbientDrift(
     height: scene.scale.height,
   };
   const container = scene.add.container(0, 0).setDepth(opts.depth ?? -10);
+  if (getActiveAccessibility().reducedMotion) {
+    return container;
+  }
   let alive = true;
 
   const defaultColor = colorFor(opts.kind);

@@ -736,6 +736,7 @@ export class OpeningScene extends Phaser.Scene {
       theme: opts.frame === null ? "parchment" : "dark",
       outline: opts.frame !== null,
       frame: opts.frame === null ? undefined : opts.frame ?? "banner",
+      clickable: true,
       onClaim: () => {
         this.playStudyClaimLine(opts.response, target);
         this.playStudyClaimPulse(opts.response);

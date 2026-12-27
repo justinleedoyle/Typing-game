@@ -20,6 +20,7 @@
 // Every lever is bounded by the tier cap so the floor RAMPS to meet the player,
 // it never spikes unfairly.
 
+import { getSlowModeDurationMult } from "./accessibility";
 import type { SessionStats } from "./sessionStats";
 
 // ─── Tuning (starting values — tune on the live build) ──────────────────────
@@ -59,11 +60,11 @@ export class WaveDirector {
     return t;
   }
 
-  /** Scale an enemy's advance duration DOWN as the player speeds up. Bounded:
-   *  even MAX_TIER only shaves it to (1 − ADVANCE_MAX_SHRINK) of `baseMs`. */
+  /** Scale an enemy's advance duration DOWN as the player speeds up (and UP
+   *  when Accessibility Slow Mode is enabled). Bounded at both ends. */
   advanceMs(baseMs: number): number {
     const shrink = (this.tier() / MAX_TIER) * ADVANCE_MAX_SHRINK;
-    return Math.round(baseMs * (1 - shrink));
+    return Math.round(baseMs * (1 - shrink) * getSlowModeDurationMult());
   }
 
   /** Escalate a wave's enemy count UP at high speed, by up to ENEMY_MAX_EXTRA.

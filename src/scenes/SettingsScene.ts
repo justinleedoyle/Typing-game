@@ -25,6 +25,7 @@ import {
   attachWordBodyAnchor,
   type WordBodyAnchorHandle,
 } from "../game/livingScene";
+import { setActiveAccessibility } from "../game/accessibility";
 import { SERIF } from "../game/palette";
 import { difficultyLabel, togglePuristMode } from "../game/purist";
 import {
@@ -372,6 +373,92 @@ export class SettingsScene extends Phaser.Scene {
 
     this.drawRow(4, "Return", `to ${returnLabel(this.returnTo)}`);
     this.drawAction(4, "back", () => this.handleBack(), -2);
+
+    // Compact right-side Comfort & Access strip + Progress dashboard link.
+    const st = this.store.get();
+    const acc = st.accessibility;
+    const ax = this.scale.width / 2 + 430;
+    const header = this.add
+      .text(ax, 274, "Access & Notes", {
+        fontFamily: SERIF,
+        fontSize: "22px",
+        fontStyle: "italic",
+        color: UI_CSS.brass,
+      })
+      .setOrigin(0.5);
+    this.rowTexts.push(header);
+    const items: Array<{ label: string; onClick: () => void }> = [
+      {
+        label: `Slow Mode: ${acc.slowMode ? "On" : "Off"}`,
+        onClick: () => {
+          this.store.update((s) => { s.accessibility.slowMode = !s.accessibility.slowMode; });
+          setActiveAccessibility(this.store.get().accessibility);
+          this.renderMenu();
+        },
+      },
+      {
+        label: `Font: ${acc.typingFont === "sans" ? "Atkinson" : "Serif"}`,
+        onClick: () => {
+          this.store.update((s) => { s.accessibility.typingFont = s.accessibility.typingFont === "sans" ? "serif" : "sans"; });
+          setActiveAccessibility(this.store.get().accessibility);
+          this.renderMenu();
+        },
+      },
+      {
+        label: `Words: ${acc.wordSize === "large" ? "Large" : "Std"}`,
+        onClick: () => {
+          this.store.update((s) => { s.accessibility.wordSize = s.accessibility.wordSize === "large" ? "standard" : "large"; });
+          setActiveAccessibility(this.store.get().accessibility);
+          this.renderMenu();
+        },
+      },
+      {
+        label: `Plates: ${acc.highContrastPlates ? "High" : "Std"}`,
+        onClick: () => {
+          this.store.update((s) => { s.accessibility.highContrastPlates = !s.accessibility.highContrastPlates; });
+          setActiveAccessibility(this.store.get().accessibility);
+          this.renderMenu();
+        },
+      },
+      {
+        label: `Motion: ${acc.reducedMotion ? "Reduced" : "Full"}`,
+        onClick: () => {
+          this.store.update((s) => { s.accessibility.reducedMotion = !s.accessibility.reducedMotion; });
+          setActiveAccessibility(this.store.get().accessibility);
+          this.renderMenu();
+        },
+      },
+      {
+        label: "progress notes",
+        onClick: () => {
+          playChime();
+          this.scene.start("AlmanacScene", { store: this.store, startPage: "progress" });
+        },
+      },
+    ];
+    items.forEach((item, idx) => {
+      const iy = 326 + idx * 54;
+      const g = this.add.graphics();
+      g.fillStyle(UI_HEX.panel, 0.85);
+      g.fillRoundedRect(ax - 118, iy - 20, 236, 40, 7);
+      g.lineStyle(1.4, UI_HEX.brass, idx === items.length - 1 ? 0.92 : 0.62);
+      g.strokeRoundedRect(ax - 118, iy - 20, 236, 40, 7);
+      const t = this.add
+        .text(ax, iy, item.label, {
+          fontFamily: SERIF,
+          fontSize: "18px",
+          color: idx === items.length - 1 ? UI_CSS.brass : UI_CSS.cream,
+        })
+        .setOrigin(0.5);
+      const hit = this.add.rectangle(ax, iy, 236, 40, 0, 0).setInteractive({ useHandCursor: true });
+      hit.on("pointerover", () => t.setColor("#ffe6a0"));
+      hit.on("pointerout", () => t.setColor(idx === items.length - 1 ? UI_CSS.brass : UI_CSS.cream));
+      hit.on("pointerdown", () => {
+        playChime();
+        item.onClick();
+      });
+      this.rowTexts.push(g, t, hit);
+    });
   }
 
   private clearMenu(): void {

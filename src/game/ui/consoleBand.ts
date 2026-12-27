@@ -13,6 +13,7 @@ import Phaser from "phaser";
 import { SERIF } from "../palette";
 import { RELICS } from "../relics";
 import { satchelIconFor } from "./satchelIcons";
+import { attachRelicTooltip } from "./relicTooltips";
 import { UI_HEX } from "./uiTheme";
 
 /** Band height in design px (game is 1080 tall) — the bottom ~20%. */
@@ -680,6 +681,18 @@ export class ConsoleBand {
       const img = scene.add.image(0, 0, icon.key);
       img.setScale(Math.min((TILE - 6) / img.width, (TILE - 6) / img.height));
       iconContainer.add(img);
+      const hit = scene.add
+        .rectangle(0, 0, TILE, TILE, 0, 0)
+        .setInteractive({ useHandCursor: true });
+      iconContainer.add(hit);
+      attachRelicTooltip(
+        scene,
+        hit,
+        id,
+        x + TILE / 2,
+        this.bandTopY + TILE_Y - TILE / 2,
+        { align: "top", depth: 2300 },
+      );
       this.container.add(iconContainer);
       this.satchelIconTiles.set(id, iconContainer);
 

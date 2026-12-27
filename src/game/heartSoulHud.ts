@@ -154,11 +154,10 @@ export class HeartSoulHud {
       this.container.add(this.soulLabel);
     }
 
-    // Combo flourish — sits just below the soul pips, right-aligned to their
-    // edge. Hidden until the streak clears COMBO_SHOW_MIN.
-    if (this.showSoul) {
+    // Combo flourish — sits just below the meters even in non-Soul realms.
+    if (opts.getCombo) {
       this.comboText = scene.add
-        .text(0, ROW_GAP + 20, "", {
+        .text(0, this.showSoul ? ROW_GAP + 20 : heartRowY + 20, "", {
           fontFamily: SERIF,
           fontStyle: "italic",
           fontSize: "18px",
@@ -219,12 +218,12 @@ export class HeartSoulHud {
     const t = 1 - Math.pow(1 - LERP_RATE, deltaMs / 16.67);
     this.currentHeart += (heart - this.currentHeart) * t;
     this.renderRow(this.heartPips, this.currentHeart, PALETTE_HEX.ember);
+    if (this.opts.getCombo) this.tickCombo();
     if (this.showSoul) {
       const soul = this.opts.getSoul();
       this.maybePulseRow("soul", soul);
       this.currentSoul += (soul - this.currentSoul) * t;
       this.renderRow(this.soulPips, this.currentSoul, PALETTE_HEX.brass);
-      this.tickCombo();
       this.tickCastReady();
     }
     this.tickLowHeartWatcher(heart, deltaMs);

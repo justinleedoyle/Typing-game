@@ -6,8 +6,10 @@ import { playPortalWhoosh } from "../audio/sfx";
 import { playClaim } from "../audio/claim";
 import { NarrationManager } from "../game/narrationManager";
 import { PALETTE, PALETTE_HEX, SERIF } from "../game/palette";
+import { COMPANION_IDS, selectFinalPhrase } from "../game/relicAlignment";
 import { RELICS } from "../game/relics";
-import type { Difficulty, SaveStore } from "../game/saveState";
+import type { Difficulty, SaveState, SaveStore } from "../game/saveState";
+import { attachRelicTooltip } from "../game/ui/relicTooltips";
 import {
   currentUserDisplayName,
   signInWithGoogle,
@@ -406,27 +408,32 @@ export class PortalChamberScene extends Phaser.Scene {
 
   // ─── Portal zone ──────────────────────────────────────────────────────────
 
+  private isRealmUnlocked(id: string, state: SaveState): boolean {
+    if (id === "winter-mountain") return true;
+    return !!state.realms["winter-mountain"]?.cleared;
+  }
+
   private registerPortalZoneTargets(): void {
     const state = this.store.get();
-    const firstUnclearedIdx = REALM_SEQUENCE.findIndex(
-      (id) => !state.realms[id]?.cleared,
-    );
-    // Index of the first realm that is both unlocked (previous cleared) and
-    // not yet cleared itself.
-    const nextAvailableIdx = firstUnclearedIdx === -1
-      ? REALM_SEQUENCE.length       // all cleared
-      : firstUnclearedIdx;
+    const unlockedUncleared = REALM_SEQUENCE
+      .map((id, idx) => ({ id, idx }))
+      .filter(({ id }) => this.isRealmUnlocked(id, state) && !state.realms[id]?.cleared);
+    const clearedIndices = REALM_SEQUENCE
+      .map((id, idx) => ({ id, idx }))
+      .filter(({ id }) => !!state.realms[id]?.cleared);
+    const allRealmsCleared = REALM_SEQUENCE.every((id) => state.realms[id]?.cleared);
 
-    if (nextAvailableIdx < REALM_SEQUENCE.length) {
-      // Primary portal target — next uncompleted realm.
-      const arch = ARCHES[nextAvailableIdx];
-      this.registerRealmPortalTarget(arch, nextAvailableIdx, false, {
-        fontSize: 30,
-        entryDelayMs: 40,
+    if (!allRealmsCleared) {
+      unlockedUncleared.forEach(({ idx }, order) => {
+        const arch = ARCHES[idx];
+        this.registerRealmPortalTarget(arch, idx, false, {
+          fontSize: 30,
+          entryDelayMs: 40 + order * 35,
+        });
       });
       // First-arrival narration — only while nothing is cleared yet (the
       // "you're new here" state). On returns the desk reflections carry Runa.
-      if (!REALM_SEQUENCE.some((id) => state.realms[id]?.cleared)) {
+      if (clearedIndices.length === 0) {
         this.narration.say("hub_first_arrival");
         this.narration.clearAfter(HUB_FIRST_ARRIVAL_CAPTION_MS);
       } else {
@@ -458,6 +465,7 @@ export class PortalChamberScene extends Phaser.Scene {
           y: PORTAL_CALL_WORD_Y,
           fontSize: 36,
           outline: true,
+          clickable: true,
           idleAlpha: 0.92,
           onClaim: () => this.focusStation(HUB_STATIONS.portalFloor),
           onAdvance: () => this.pulseStationTyping(HUB_STATIONS.portalFloor),
@@ -484,6 +492,7 @@ export class PortalChamberScene extends Phaser.Scene {
           y: PORTAL_CALL_WORD_Y,
           fontSize: 34,
           outline: true,
+          clickable: true,
           idleAlpha: 0.9,
           onClaim: () => this.focusStation(HUB_STATIONS.portalFloor),
           onAdvance: () => this.pulseStationTyping(HUB_STATIONS.portalFloor),
@@ -509,15 +518,14 @@ export class PortalChamberScene extends Phaser.Scene {
     }
 
     // Secondary targets — all cleared realms are revisitable at lower priority.
-    const allRealmsCleared = nextAvailableIdx >= REALM_SEQUENCE.length;
     if (!allRealmsCleared || this.showPortalRevisits) {
-      for (let i = 0; i < nextAvailableIdx; i++) {
-        this.registerRealmPortalTarget(ARCHES[i], i, true, {
+      clearedIndices.forEach(({ idx }, order) => {
+        this.registerRealmPortalTarget(ARCHES[idx], idx, true, {
           fontSize: 22,
           priority: -1,
-          entryDelayMs: 80 + i * 28,
+          entryDelayMs: 80 + order * 28,
         });
-      }
+      });
     } else {
       this.registerNavTarget(
         "old paths",
@@ -597,6 +605,7 @@ export class PortalChamberScene extends Phaser.Scene {
       fontSize: opts.fontSize,
       priority: opts.priority,
       outline: true,
+      clickable: true,
       onClaim: () => {
         this.playPortalClaimLine(arch);
         this.focusPortalForScene(arch.sceneKey);
@@ -847,6 +856,32 @@ export class PortalChamberScene extends Phaser.Scene {
     this.playRunaAttention();
 
     this.registerDeskAlmanacTarget();
+    if (allCleared) {
+      const vowLabel = state.walkAloneVow ? "carry satchel" : "walk alone";
+      this.registerNavTarget(
+        vowLabel,
+        RUNA_DESK_STATION.targetX,
+        RUNA_DESK_STATION.targetY - 122,
+        () => {
+          const nextVow = !this.store.get().walkAloneVow;
+          this.store.update((s) => { s.walkAloneVow = nextVow; });
+          this.narration.sayRaw(
+            nextVow
+              ? "Vow active: You will defend Holdfast without relics or allies."
+              : "Vow lifted: Your satchel and allies stand with you.",
+            { speakerName: "Runa" },
+          );
+          this.enterZone("desk", false);
+        },
+        {
+          fontSize: 18,
+          stationPulse: HUB_STATIONS.desk,
+          frame: "banner",
+          entryDelayMs: 95,
+          idleAlpha: 0.9,
+        },
+      );
+    }
     this.registerPortalReturnTarget(70);
   }
 
@@ -1144,6 +1179,7 @@ export class PortalChamberScene extends Phaser.Scene {
       fontSize: opts.fontSize ?? 26,
       priority: opts.priority ?? -2,
       outline: true,
+      clickable: true,
       frame: opts.frame,
       idleAlpha: opts.idleAlpha,
       onClaim: () => {
@@ -1231,7 +1267,7 @@ export class PortalChamberScene extends Phaser.Scene {
 
   // ─── Portal entry ─────────────────────────────────────────────────────────
 
-  private onEnterPortal(sceneKey: string, revisit: boolean): void {
+  private launchPortalTransition(sceneKey: string, revisit: boolean): void {
     playChime();
     playPortalWhoosh();
     this.narration.say("hub_portal_opens");
@@ -1249,6 +1285,96 @@ export class PortalChamberScene extends Phaser.Scene {
         },
       );
     });
+  }
+
+  private onEnterPortal(sceneKey: string, revisit: boolean): void {
+    if (!revisit) {
+      this.launchPortalTransition(sceneKey, false);
+      return;
+    }
+    this.typingInput.reset();
+    const { width, height } = this.scale;
+    const modal = this.add.container(width / 2, height / 2).setDepth(1800);
+    const dim = this.add.rectangle(0, 0, width * 2, height * 2, 0x05050a, 0.56).setInteractive();
+    const panelW = 540;
+    const panelH = 260;
+    const bg = this.add.graphics();
+    bg.fillStyle(UI_HEX.panel, 0.96);
+    bg.fillRoundedRect(-panelW / 2, -panelH / 2, panelW, panelH, 12);
+    bg.lineStyle(2, UI_HEX.brass, 0.9);
+    bg.strokeRoundedRect(-panelW / 2, -panelH / 2, panelW, panelH, 12);
+    const corners = cornerTicks(this, panelW, panelH, { inset: 8, size: 12, width: 1.5 });
+    const title = this.add
+      .text(0, -86, "Return to this Realm", {
+        fontFamily: SERIF,
+        fontSize: "28px",
+        color: "#f2e7d0",
+      })
+      .setOrigin(0.5);
+    modal.add([dim, bg, corners, title]);
+
+    const targets: TextWordTarget[] = [];
+    const onEsc = (ev: KeyboardEvent): void => {
+      if (ev.key === "Escape") {
+        ev.preventDefault();
+        closeModal(true);
+      }
+    };
+    const closeModal = (reopenZone: boolean): void => {
+      window.removeEventListener("keydown", onEsc);
+      for (const t of targets) {
+        this.typingInput.unregister(t);
+        t.destroy();
+      }
+      modal.destroy();
+      if (reopenZone) this.enterZone("portals", false);
+    };
+    window.addEventListener("keydown", onEsc);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => window.removeEventListener("keydown", onEsc));
+
+    const memTarget = new TextWordTarget({
+      scene: this,
+      word: "walk the memory",
+      x: width / 2,
+      y: height / 2 - 12,
+      fontSize: 26,
+      outline: true,
+      frame: "banner",
+      clickable: true,
+      depth: 1810,
+      onComplete: () => {
+        closeModal(false);
+        this.launchPortalTransition(sceneKey, true);
+      },
+    });
+    const trialTarget = new TextWordTarget({
+      scene: this,
+      word: "enter the trial",
+      x: width / 2,
+      y: height / 2 + 52,
+      fontSize: 26,
+      outline: true,
+      frame: "banner",
+      clickable: true,
+      depth: 1810,
+      onComplete: () => {
+        closeModal(false);
+        this.launchPortalTransition(sceneKey, false);
+      },
+    });
+    const backTarget = new TextWordTarget({
+      scene: this,
+      word: "back",
+      x: width / 2,
+      y: height / 2 + 104,
+      fontSize: 20,
+      outline: true,
+      clickable: true,
+      depth: 1810,
+      onComplete: () => closeModal(true),
+    });
+    targets.push(memTarget, trialTarget, backTarget);
+    for (const t of targets) this.typingInput.register(t);
   }
 
   private enterGreatBattle(): void {
@@ -2941,6 +3067,14 @@ export class PortalChamberScene extends Phaser.Scene {
         );
       }
 
+      const hoverZone = this.add
+        .rectangle(0, 0, SHELF_GRID.tileSize, SHELF_GRID.tileSize, 0, 0)
+        .setInteractive({ useHandCursor: true });
+      tile.add(hoverZone);
+      attachRelicTooltip(this, hoverZone, id, ix, iy - SHELF_GRID.tileSize / 2, {
+        align: "top",
+        depth: 2300,
+      });
       addIdleBreath(this, tile, {
         dy: -2,
         durationMs: 1800 + (i % SHELF_GRID.cols) * 150,
@@ -3081,11 +3215,25 @@ export class PortalChamberScene extends Phaser.Scene {
     const oldStats = this.store.get().keyStats;
     const oldName = this.store.get().profileName;
     this.store.update((s) => {
-      // Reset everything...
+      // Preserve cross-NG+ Codex discoveries before clearing the run.
+      s.codex.discoveredRelics = [...new Set([...s.codex.discoveredRelics, ...s.satchel])];
+      s.codex.discoveredCompanions = [
+        ...new Set([
+          ...s.codex.discoveredCompanions,
+          ...s.satchel.filter((id) => COMPANION_IDS.includes(id)),
+        ]),
+      ];
+      s.codex.discoveredLore = [...new Set([...s.codex.discoveredLore, ...s.almanacLore])];
+      const finalPhrase = selectFinalPhrase(s.satchel);
+      if (finalPhrase) {
+        s.codex.discoveredPhrases = [...new Set([...s.codex.discoveredPhrases, finalPhrase])];
+      }
+      // Reset run state...
       s.typewriterAwakened = false;
       s.realms = {};
       s.satchel = [];
       s.almanacLore = [];
+      s.walkAloneVow = false;
       // ...but keep the player's identity and typing stats
       s.profileName = oldName;
       s.keyStats = oldStats;

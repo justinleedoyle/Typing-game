@@ -8,11 +8,13 @@ import { playPeriodSnapSting } from "../audio/quietLordSting";
 import { getRunaLine } from "../audio/runaLines";
 import { NarrationManager } from "../game/narrationManager";
 import { ConsoleBand } from "../game/ui/consoleBand";
+import { PauseOverlay } from "../game/ui/pauseOverlay";
 import { preloadSatchelIcons } from "../game/ui/satchelIcons";
 import { cornerTicks, UI_CSS, UI_HEX } from "../game/ui/uiTheme";
 import { flashDamageVignette } from "../game/vfx";
 import { flashQuietLordFragment } from "../game/quietLordIntrusion";
 import { PALETTE, PALETTE_HEX, SERIF } from "../game/palette";
+import { getSlowModeDurationMult } from "../game/accessibility";
 import { candleAfterHit, candleAfterCleanWave } from "../game/winterMechanics";
 import { COMPANION_IDS, selectFinalPhrase } from "../game/relicAlignment";
 import { getActiveRelicEffects } from "../game/relicEffects";
@@ -567,6 +569,10 @@ export class GreatBattleScene extends Phaser.Scene {
   // silently so the duel just flows past where the whirlwind would have been.
   private whirlwindCanceled = false;
   private whirlwindCancelAnnounced = false;
+  private whirlwindTimer: Phaser.Time.TimerEvent | null = null;
+  private lordResolve = 10;
+  private resolveHud: Phaser.GameObjects.Container | null = null;
+  private resolvePips: Phaser.GameObjects.Graphics[] = [];
 
   // Phase 3
   private screenBrightnessOverlay!: Phaser.GameObjects.Graphics;
@@ -632,6 +638,10 @@ export class GreatBattleScene extends Phaser.Scene {
     this.kindnessMissCharged = false;
     this.whirlwindCanceled = false;
     this.whirlwindCancelAnnounced = false;
+    this.whirlwindTimer = null;
+    this.lordResolve = 10;
+    this.resolveHud = null;
+    this.resolvePips = [];
 
     // Phase 3
     this.brassSongbirdStallTimer = null;
@@ -660,7 +670,7 @@ export class GreatBattleScene extends Phaser.Scene {
     this.load.image("finale-ally-etta", allyEttaSprite);
     this.load.image("finale-ally-ghost-king", allyGhostKingSprite);
     this.load.image("finale-ally-sibling", allySiblingSprite);
-    preloadSatchelIcons(this, this.store.get().satchel ?? []);
+    preloadSatchelIcons(this, this.effectiveSatchel() ?? []);
     preloadQuietLord(this);
     preloadWren(this);
   }
@@ -761,7 +771,7 @@ export class GreatBattleScene extends Phaser.Scene {
     });
 
     // Candle HUD, docked into the band.
-    const satchel = this.store.get().satchel;
+    const satchel = this.effectiveSatchel();
     const meterY = band.bandTopY + 112;
     const candleX = band.satchelAnchor.x + 90;
     this.candleGroup = this.add.container(candleX, meterY).setDepth(1500);
@@ -791,6 +801,10 @@ export class GreatBattleScene extends Phaser.Scene {
 
     // Input
     this.typingInput = new TypingInputController(this.store);
+    new PauseOverlay(this, {
+      store: this.store,
+      hasActiveClaim: () => this.typingInput.hasClaim(),
+    });
     // §5.5.11 — shrine-token: forgive the camera-shake on the first miss of
     // each Phase 1 wave. Accuracy is still counted by recordKeystroke (inside
     // typingInput) — we only suppress the visible flinch.
@@ -802,7 +816,7 @@ export class GreatBattleScene extends Phaser.Scene {
       },
       onMiss: () => {
         playKeyMiss();
-        const hasShrineToken = this.store.get().satchel.includes("shrine-token");
+        const hasShrineToken = this.effectiveSatchel().includes("shrine-token");
         if (hasShrineToken && !this.shrineTokenForgivenThisWave) {
           this.shrineTokenForgivenThisWave = true;
           this.playShrineForgivenessCue();
@@ -871,12 +885,86 @@ export class GreatBattleScene extends Phaser.Scene {
     this.clearTargetAnchors();
     this.dismissWrenDefender(0);
     this.input.keyboard?.off("keydown", this.onKeyDown, this);
+    if (this.epilogueKeyHandler) {
+      window.removeEventListener("keydown", this.epilogueKeyHandler);
+      this.epilogueKeyHandler = null;
+    }
+    this.whirlwindTimer?.remove();
+    this.whirlwindTimer = null;
+    this.destroyResolveBar();
     this.ambientHandle?.stop();
     this.clearFacetSigil(false);
     if (this.brassSongbirdStallTimer) {
       this.brassSongbirdStallTimer.remove();
       this.brassSongbirdStallTimer = null;
     }
+  }
+
+  /** Effective satchel honoring the Walk Alone vow (bare-satchel finale challenge). */
+  private effectiveSatchel(): string[] {
+    const st = this.store.get();
+    return st.walkAloneVow ? [] : st.satchel;
+  }
+
+  private ensureResolveBar(): void {
+    if (this.resolveHud?.scene) return;
+    const hud = this.add.container(this.scale.width / 2, 198).setDepth(1500).setScrollFactor(0);
+    const barW = 368;
+    const bg = this.add.graphics();
+    bg.fillStyle(UI_HEX.panel, 0.86);
+    bg.fillRoundedRect(-barW / 2, -24, barW, 48, 8);
+    bg.lineStyle(1.6, UI_HEX.brass, 0.8);
+    bg.strokeRoundedRect(-barW / 2, -24, barW, 48, 8);
+    const label = this.add
+      .text(0, -13, "QUIET LORD · RESOLVE", {
+        fontFamily: SERIF,
+        fontSize: "12px",
+        color: "#d4b878",
+        letterSpacing: 2,
+      })
+      .setOrigin(0.5);
+    hud.add([bg, label]);
+    this.resolvePips = [];
+    for (let i = 0; i < 10; i++) {
+      const pip = this.add.graphics().setPosition(-144 + i * 32, 7);
+      hud.add(pip);
+      this.resolvePips.push(pip);
+    }
+    this.resolveHud = hud;
+    this.refreshResolveBar();
+  }
+
+  private refreshResolveBar(): void {
+    this.resolvePips.forEach((pip, i) => {
+      const intact = i < this.lordResolve;
+      pip.clear();
+      pip.fillStyle(intact ? 0x7fd4ff : 0x1d1a26, intact ? 0.92 : 0.72);
+      pip.fillRoundedRect(-11, -7, 22, 14, 3);
+      pip.lineStyle(1.2, intact ? 0xdff6ff : 0x4b425c, 0.85);
+      pip.strokeRoundedRect(-11, -7, 22, 14, 3);
+    });
+  }
+
+  private damageLordResolve(amount: number): void {
+    this.ensureResolveBar();
+    this.lordResolve = Math.max(0, this.lordResolve - amount);
+    this.refreshResolveBar();
+    if (this.resolveHud?.scene) {
+      this.tweens.add({
+        targets: this.resolveHud,
+        scaleX: 1.04,
+        scaleY: 1.06,
+        duration: 90,
+        yoyo: true,
+        ease: "Sine.easeOut",
+      });
+    }
+  }
+
+  private destroyResolveBar(): void {
+    this.resolveHud?.destroy();
+    this.resolveHud = null;
+    this.resolvePips = [];
   }
 
   // ─── Input ──────────────────────────────────────────────────────────────────
@@ -2137,7 +2225,7 @@ export class GreatBattleScene extends Phaser.Scene {
   /** Snuff one candle — a Phase-1 breach or a fumbled Phase-2 counter. */
   private loseCandle(): void {
     if (this.runOver) return;
-    const satchel = this.store.get().satchel;
+    const satchel = this.effectiveSatchel();
     // Smith Forn (bellows-hammer) reinforces Holdfast's wall once against a breach.
     if (satchel.includes("bellows-hammer") && !this.fornWardUsed) {
       this.fornWardUsed = true;
@@ -2315,7 +2403,7 @@ export class GreatBattleScene extends Phaser.Scene {
     }
 
     // §5.5.11 — Firefly Drift: dusk becomes dawn — all enemy words render brighter
-    if (state.satchel.includes("firefly-lantern")) {
+    if (this.effectiveSatchel().includes("firefly-lantern")) {
       // Lay a very subtle warm-light overlay; individual enemy targets will use
       // brighter color (handled in spawnEnemy via this flag)
       const dawnLight = this.add.graphics().setDepth(1);
@@ -2328,7 +2416,7 @@ export class GreatBattleScene extends Phaser.Scene {
     }
 
     // §5.5.11 — Untethered Wind narration cue
-    if (state.satchel.includes("untethered-wind")) {
+    if (this.effectiveSatchel().includes("untethered-wind")) {
       this.time.delayedCall(400, () => {
         this.playUntetheredWindCue();
         this.showRelicNotice("finale_ally_untethered_wind", "wind");
@@ -2340,7 +2428,7 @@ export class GreatBattleScene extends Phaser.Scene {
 
   private runNextWave(): void {
     if (this.runOver) return;
-    const satchel = this.store.get().satchel;
+    const satchel = this.effectiveSatchel();
 
     if (this.waveQueue.length === 0) {
       // All waves done
@@ -2377,13 +2465,17 @@ export class GreatBattleScene extends Phaser.Scene {
     });
     this.playWallWardPulse("wave");
 
+    const hasEtta = satchel.includes("ettas-ledger");
+    const hasGhostKing = satchel.includes("ghost-kings-promise");
+    const enemyCount = hasEtta || hasGhostKing ? 4 : 3;
+
     const useWrench = satchel.includes("sabotage-wrench");
     const bankPool = useWrench
       ? [...(waveDef.bank as readonly string[])].sort((a, b) => a.length - b.length).slice(0, Math.max(8, Math.ceil(waveDef.bank.length * 0.45)))
       : (waveDef.bank as readonly string[]);
     const words = pickPrefixFreeWords(
       bankPool,
-      3,
+      enemyCount,
       this.store.get().keyStats,
     );
 
@@ -2396,9 +2488,12 @@ export class GreatBattleScene extends Phaser.Scene {
       });
     }
 
-    const xPositions = this.waveSpawnXs(waveDef);
+    const baseXs = this.waveSpawnXs(waveDef);
+    const xPositions = enemyCount === 4
+      ? [0.18, 0.39, 0.62, 0.84].map((r) => this.scale.width * r)
+      : baseXs;
 
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < enemyCount; i++) {
       this.spawnEnemy(waveDef, xPositions[i]!, words[i]!, this.currentWaveIdx);
     }
 
@@ -2429,18 +2524,25 @@ export class GreatBattleScene extends Phaser.Scene {
       this.time.delayedCall(1200, () => this.applyHuntersHornInterrupt());
     }
 
-    // §5.5.11 — Scholar Etta (ettas-ledger): auto-complete the easiest enemy
-    // (shortest word) after a short delay each wave
-    if (satchel.includes("ettas-ledger")) {
-      this.time.delayedCall(2500, () => {
+    // Cap auto-kills to at most 1 per wave so Wren always fights ≥3 enemies.
+    if (hasEtta && hasGhostKing) {
+      if (this.currentWaveIdx % 2 === 0) {
+        this.time.delayedCall(2200, () => {
+          this.pulseAlly("etta", PALETTE_HEX.brass);
+          this.applyEttasLedgerAutoComplete();
+        });
+      } else {
+        this.time.delayedCall(1800, () => {
+          this.pulseAlly("ghost-king", 0x9fe0c2);
+          this.applyGhostKingIntercept();
+        });
+      }
+    } else if (hasEtta) {
+      this.time.delayedCall(2200, () => {
         this.pulseAlly("etta", PALETTE_HEX.brass);
         this.applyEttasLedgerAutoComplete();
       });
-    }
-
-    // §5.5.11 — Ghost-King (ghost-kings-promise): intercept one minion per wave —
-    // defeat one enemy before it engages (after a short delay)
-    if (satchel.includes("ghost-kings-promise")) {
+    } else if (hasGhostKing) {
       this.time.delayedCall(1800, () => {
         this.pulseAlly("ghost-king", 0x9fe0c2);
         this.applyGhostKingIntercept();
@@ -3013,7 +3115,7 @@ export class GreatBattleScene extends Phaser.Scene {
 
   private onWaveCleared(waveDef: WaveDef): void {
     if (this.runOver) return;
-    const satchel = this.store.get().satchel;
+    const satchel = this.effectiveSatchel();
 
     // Clean-wave recovery (§5.5.11 economy, mirrors Winter): clearing a wave
     // without a breach relights one candle, capped — skill refills the pool, so
@@ -3356,7 +3458,7 @@ export class GreatBattleScene extends Phaser.Scene {
   }
 
   private preparePhase2RelicState(): void {
-    const satchel = this.store.get().satchel;
+    const satchel = this.effectiveSatchel();
 
     // Resolve mutually exclusive duel alignment inside the finale while leaving
     // getActiveRelicEffects() returning both raw threshold booleans.
@@ -3548,7 +3650,7 @@ export class GreatBattleScene extends Phaser.Scene {
     const clearedRealmIds = WAVE_DEFS.map((w) => w.realmId).filter(
       (id) => state.realms[id]?.cleared,
     );
-    const facets = resolveFacets(clearedRealmIds, state.satchel);
+    const facets = resolveFacets(clearedRealmIds, this.effectiveSatchel());
     if (facets.length === 0) {
       // No cleared realms → nothing to channel. Straight to the counter rounds.
       this.band.setObjective("No realm facets answer him; type the counter-words.");
@@ -3904,7 +4006,9 @@ export class GreatBattleScene extends Phaser.Scene {
   }
 
   private startPhase2a(): void {
-    const satchel = this.store.get().satchel;
+    const satchel = this.effectiveSatchel();
+    this.lordResolve = 10;
+    this.ensureResolveBar();
     this.band.setObjective("Type the counter-words to unmake his silence.");
 
     // §5.5.11 — bells-tongue: one-shot massive hit — ends Phase 2a early
@@ -3913,6 +4017,7 @@ export class GreatBattleScene extends Phaser.Scene {
       this.showRelicNotice("finale_relic_bells_tongue");
       this.band.setObjective("Bell's Tongue strikes; brace for the next counter.");
       this.time.delayedCall(1800, () => {
+        this.damageLordResolve(2);
         this.playBellsTongueStrikeCue();
         this.cameras.main.flash(300, 200, 200, 255, false);
         this.tweens.add({
@@ -3962,6 +4067,7 @@ export class GreatBattleScene extends Phaser.Scene {
       fontSize: 44,
       onComplete: () => {
         playChime();
+        this.damageLordResolve(1);
 
         // §5.5.11 — force duel: camera flash + shake on each defeat
         if (this.isForceDuel) {
@@ -3989,7 +4095,7 @@ export class GreatBattleScene extends Phaser.Scene {
   private startPhase2b(): void {
     this.clearActiveTargets();
 
-    const satchel = this.store.get().satchel;
+    const satchel = this.effectiveSatchel();
 
     // §5.5.11 — tether-cord: bind the Lord for one beat — spawn an extra free phrase first
     if (satchel.includes("tether-cord") && !this.tetherCordBindUsed) {
@@ -4006,6 +4112,7 @@ export class GreatBattleScene extends Phaser.Scene {
         fontSize: 44,
         onComplete: () => {
           playChime();
+          this.damageLordResolve(2);
           this.clearActiveTargets();
           this.narration.say("finale_phase2_breaks_free");
           this.time.delayedCall(600, () => this.runPhase2bRounds());
@@ -4020,7 +4127,7 @@ export class GreatBattleScene extends Phaser.Scene {
 
   private runPhase2bRounds(): void {
     // §5.5.11 — master-key: unlock a flank route — extra hit window before round 1
-    const satchel = this.store.get().satchel;
+    const satchel = this.effectiveSatchel();
     if (satchel.includes("master-key") && !this.masterKeyFlankUsed) {
       this.masterKeyFlankUsed = true;
       this.showRelicNotice("finale_relic_master_key");
@@ -4034,6 +4141,7 @@ export class GreatBattleScene extends Phaser.Scene {
         fontSize: 38,
         onComplete: () => {
           playChime();
+          this.damageLordResolve(2);
           this.clearActiveTargets();
           // Deal bonus damage — Lord flickers
           this.tweens.add({
@@ -4066,7 +4174,7 @@ export class GreatBattleScene extends Phaser.Scene {
   // These are wired into startPhase2bMainRounds as injected hit windows.
 
   private startPhase2bMainRounds(): void {
-    const satchel = this.store.get().satchel;
+    const satchel = this.effectiveSatchel();
     const hasGlassFish = satchel.includes("glass-fish");
     const hasLanternMoth = satchel.includes("lantern-moth");
     const hasWispCat = satchel.includes("wisp-cat");
@@ -4284,6 +4392,55 @@ export class GreatBattleScene extends Phaser.Scene {
     this.cameras.main.shake(240, 0.004);
 
     const wordPos = this.lordDuelWordPosition(1, 2, 480);
+    const windowMs = Math.round(9500 * getSlowModeDurationMult());
+    const barW = 240;
+    const barBg = this.add.rectangle(wordPos.x, wordPos.y + 44, barW, 8, 0x1e1a24, 0.85).setDepth(5);
+    const barFill = this.add.rectangle(wordPos.x - barW / 2, wordPos.y + 44, barW, 6, UI_HEX.brass, 0.95).setOrigin(0, 0.5).setDepth(6);
+    const barTween = this.tweens.add({
+      targets: barFill,
+      displayWidth: 0,
+      duration: windowMs,
+      ease: "Linear",
+    });
+
+    let settled = false;
+    const closeWhirlwind = (snuffed: boolean): void => {
+      if (settled) return;
+      settled = true;
+      this.whirlwindTimer?.remove();
+      this.whirlwindTimer = null;
+      barTween.stop();
+      barBg.destroy();
+      barFill.destroy();
+      swirlTween.stop();
+      this.clearActiveTargets();
+      if (snuffed) {
+        this.candles = candleAfterHit(this.candles);
+        this.waveCandleLost = true;
+        this.redrawCandles();
+        playCandleSnuff();
+        playDamageThud();
+        flashDamageVignette(this);
+        this.band.showNotice("The whirlwind snuffs a candle!", { label: "whirlwind" });
+      }
+      this.tweens.add({
+        targets: [overlay, swirl],
+        alpha: 0,
+        duration: 350,
+        onComplete: () => {
+          overlay.destroy();
+          swirl.destroy();
+          if (snuffed && this.candles <= 0) {
+            this.runLossEnding();
+            return;
+          }
+          this.time.delayedCall(400, () => onDone());
+        },
+      });
+    };
+
+    this.whirlwindTimer = this.time.delayedCall(windowMs, () => closeWhirlwind(true));
+
     const defenseTarget = this.makeWhirlwindDefenseWord({
       scene: this,
       word: "hold",
@@ -4292,18 +4449,7 @@ export class GreatBattleScene extends Phaser.Scene {
       fontSize: 48,
       onComplete: () => {
         playChime();
-        swirlTween.stop();
-        this.clearActiveTargets();
-        this.tweens.add({
-          targets: [overlay, swirl],
-          alpha: 0,
-          duration: 350,
-          onComplete: () => {
-            overlay.destroy();
-            swirl.destroy();
-            this.time.delayedCall(400, () => onDone());
-          },
-        });
+        closeWhirlwind(false);
       },
     }, swirl);
     this.registerActiveTarget(defenseTarget, { idleFloat: true });
@@ -4323,6 +4469,7 @@ export class GreatBattleScene extends Phaser.Scene {
       fontSize: 38,
       onComplete: () => {
         playChime();
+        this.damageLordResolve(2);
         this.clearActiveTargets();
         // Extra hit
         this.tweens.add({
@@ -4579,9 +4726,10 @@ export class GreatBattleScene extends Phaser.Scene {
   // ─── PHASE 3 — The Final Phrase ─────────────────────────────────────────────
 
   private startPhase3(): void {
+    this.destroyResolveBar();
     this.clearActiveTargets();
 
-    const satchel = this.store.get().satchel;
+    const satchel = this.effectiveSatchel();
     const hasAnyCompanion = COMPANION_IDS.some((id) => satchel.includes(id));
     const walkedAlone = satchel.length === 0;
 
@@ -4718,7 +4866,7 @@ export class GreatBattleScene extends Phaser.Scene {
   }
 
   private deliverFinalPhrase(): void {
-    const phrase = selectFinalPhrase(this.store.get().satchel);
+    const phrase = selectFinalPhrase(this.effectiveSatchel());
     const words = phrase.split(" ");
     this.band.setObjective("Type the final phrase into Again.");
     this.runFinalPhraseWords(words, 0);
@@ -4771,7 +4919,7 @@ export class GreatBattleScene extends Phaser.Scene {
     this.brassSongbirdActiveTarget = target;
 
     // §5.5.9 — brass-songbird: if Wren stalls >4s on a word, sing the next 3 letters
-    const satchel = this.store.get().satchel;
+    const satchel = this.effectiveSatchel();
     if (satchel.includes("brass-songbird")) {
       this.brassSongbirdStallTimer = this.time.delayedCall(4000, () => {
         this.brassSongbirdStallTimer = null;
@@ -5027,7 +5175,7 @@ export class GreatBattleScene extends Phaser.Scene {
       { id: "brass-songbird", key: "finale-companion-brass-songbird", label: "Brass-Songbird" },
       { id: "lantern-moth", key: "finale-companion-lantern-moth", label: "Lantern-Moth" },
       { id: "wisp-cat", key: "finale-companion-wisp-cat", label: "Wisp-Cat" },
-    ].filter((c) => state.satchel.includes(c.id) && this.textures.exists(c.key));
+    ].filter((c) => this.effectiveSatchel().includes(c.id) && this.textures.exists(c.key));
     compSpecs.forEach((c, i) => {
       const x = width * 0.48 + i * 165;
       const img = this.add.image(x, 760, c.key).setOrigin(0.5, 1).setDepth(3);
@@ -5078,8 +5226,8 @@ export class GreatBattleScene extends Phaser.Scene {
     this.children.removeAll(true);
 
     const state = this.store.get();
-    const effects = getActiveRelicEffects(state.satchel);
-    const finalPhrase = selectFinalPhrase(state.satchel);
+    const effects = getActiveRelicEffects(this.effectiveSatchel());
+    const finalPhrase = selectFinalPhrase(this.effectiveSatchel());
     const alignment = effects.forceCount > effects.kindnessCount
       ? "Path of Force"
       : effects.kindnessCount > effects.forceCount
@@ -5094,7 +5242,7 @@ export class GreatBattleScene extends Phaser.Scene {
       ["lantern-moth", "Lantern-Moth"],
       ["wisp-cat", "Wisp-Cat"],
     ]
-      .filter(([id]) => state.satchel.includes(id))
+      .filter(([id]) => this.effectiveSatchel().includes(id))
       .map(([id, def]) => state.companionNames?.[id] || def);
     let hits = 0;
     let misses = 0;

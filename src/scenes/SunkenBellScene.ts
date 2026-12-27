@@ -11,6 +11,7 @@ import { BeatClock } from "../game/beatClock";
 import { decideBeatGate } from "../game/beatGate";
 import { BreathMeter } from "../game/breathMeter";
 import { HeartSoulHud } from "../game/heartSoulHud";
+import { promptCompanionName } from "../game/ui/namePromptOverlay";
 import { showLowHeartFeedback } from "../game/lowHeartFeedback";
 import { NarrationManager } from "../game/narrationManager";
 import { showAlmanacStampCard } from "../game/ui/almanacStamp";
@@ -2033,7 +2034,7 @@ export class SunkenBellScene extends Phaser.Scene {
       { word: "slow.", narrator: "The doors remember weight." },
       { word: "the doors remember weight.", narrator: "We knew them once." },
       { word: "we knew them once.", narrator: "They part with grace." },
-      { word: "they part with grace.", narrator: "(the doors open)" },
+      { word: "they part with grace.", narrator: "The great bronze doors swing softly inward." },
     ];
     this.runBeatLockedChain(phrases, () => {
       // §5.5.5 Fork 1A — side with Old Olin → award Quiet Chant relic
@@ -2051,11 +2052,6 @@ export class SunkenBellScene extends Phaser.Scene {
     this.store.update((s) => {
       if (!s.satchel.includes("lock-bar")) s.satchel.push("lock-bar");
     });
-    // §5.5.7 Fork 1B: a single `OPEN` that must be typed with FORCE — Shift
-    // held AND on the beat. caseSensitive makes the all-caps word demand Shift
-    // for every letter (lowercase 'o' won't even match); the clock is still
-    // running, so its first letter is beat-gated like any new claim. (The old
-    // build had regressed this to a plain lowercase setNarrator("OPEN").)
     this.setNarrator("Force the doors — OPEN, on the toll.");
     this.band.setObjective("Type OPEN on the toll.");
     this.time.delayedCall(700, () => {
@@ -2083,7 +2079,7 @@ export class SunkenBellScene extends Phaser.Scene {
 
   /** The doors burst — four rapid free passages as they break (canon §5.5.7). */
   private startFork1ForceBreak(): void {
-    this.setNarrator("OPEN");
+    this.setNarrator("The iron seal cracks open beneath your hand.");
     const forcePhrases = ["crash", "crack", "clear", "we pass"];
     let step = 0;
     const advance = (): void => {
@@ -2497,6 +2493,10 @@ export class SunkenBellScene extends Phaser.Scene {
         }
       });
       playChime();
+      this.setNarrator(
+        "“Find me again, Portalwright. When the silence rises over Holdfast, the tide will answer your call.”",
+        "Aurland",
+      );
       // Realm moves past the fork — the king swims off as the glass-fish gate
       // begins.
       this.fadeOutForkCue(this.aurlandFateCue);
@@ -2617,7 +2617,12 @@ export class SunkenBellScene extends Phaser.Scene {
               if (!s.satchel.includes("glass-fish")) s.satchel.push("glass-fish");
             });
             playCompanionChirp();
-            this.startTrueNamePassage();
+            promptCompanionName(this, this.store, {
+              companionId: "glass-fish",
+              defaultName: "Glass-Fish",
+              promptText: "What will you call your glass-fish?",
+              onDone: () => this.startTrueNamePassage(),
+            });
           },
         });
         const letGoPos = this.bellPassageWordPosition(
@@ -3663,7 +3668,7 @@ export class SunkenBellScene extends Phaser.Scene {
     scar.lineStyle(3, 0x05050a, 0.72);
     scar.lineBetween(-78, -2, 84, -6);
     const txt = this.add
-      .text(x, y, "~~quiet them~~", {
+      .text(x, y, "quiet them", {
         fontFamily: SERIF,
         fontSize: "28px",
         color: PALETTE.dim,

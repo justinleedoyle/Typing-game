@@ -10,6 +10,7 @@ import { playBellToll } from "../audio/bellToll";
 import { playSparkZap } from "../audio/sparkZap";
 import { flashDamageVignette, playWordCompleteBurst } from "../game/vfx";
 import { HeartSoulHud } from "../game/heartSoulHud";
+import { promptCompanionName } from "../game/ui/namePromptOverlay";
 import { showLowHeartFeedback } from "../game/lowHeartFeedback";
 import { NarrationManager } from "../game/narrationManager";
 import { PALETTE, PALETTE_HEX, SERIF } from "../game/palette";
@@ -1061,7 +1062,7 @@ export class HauntedWoodScene extends Phaser.Scene {
   // ─── Act 1 — Inga NPC ────────────────────────────────────────────────────
 
   private startIngaNPC(): void {
-    this.band.setObjective("Answer Inga and follow her toward the shrine.");
+    this.band.setObjective("Answer the lost ghost and follow her toward the shrine.");
     this.drawInga(INGA_FOREGROUND.x, INGA_FOREGROUND.y);
 
     this.store.update((s) => {
@@ -1070,8 +1071,8 @@ export class HauntedWoodScene extends Phaser.Scene {
       }
     });
 
-    // Inga speaks
-    this.setNarrator("i don't know my name.", "Inga");
+    // Lost ghost speaks before her name is known
+    this.setNarrator("I don't know my name.", "Lost Ghost");
     this.time.delayedCall(1800, () => {
       // Wren types a reply
       const pos = this.ownerPassageWordPosition(this.ingaFigure, -62);
@@ -1084,8 +1085,8 @@ export class HauntedWoodScene extends Phaser.Scene {
         onComplete: () => {
           this.clearActiveTargets();
           this.setNarrator(
-            "the shrine knows. the shrine keeper might tell you.",
-            "Inga",
+            "The shrine knows. The shrine keeper might tell you.",
+            "Lost Ghost",
           );
           this.pulseShrine();
           this.time.delayedCall(2400, () => this.startAct2());
@@ -1405,7 +1406,7 @@ export class HauntedWoodScene extends Phaser.Scene {
           });
           playChime();
           this.cameras.main.flash(400, 200, 220, 180, false);
-          this.setNarrator("Inga stirs. The shrine keeper whispers a name.");
+          this.setNarrator("The lost ghost stirs. The shrine keeper whispers a name.");
           this.returnIngaToForeground();
           this.fadeOutForkCue(this.offeringCue);
           this.offeringCue = null;
@@ -1519,14 +1520,36 @@ export class HauntedWoodScene extends Phaser.Scene {
       onComplete: () => {
         this.clearActiveTargets();
         this.fork2Choice = "force";
-        // §5.5.5 Fork 2B — burn the grove → award Ash-Vial relic
-        this.store.update((s) => {
-          if (!s.satchel.includes("ash-vial")) s.satchel.push("ash-vial");
-        });
-        this.attendGhostKing();
         this.fadeOutForkCue(this.groveLightCue);
         this.groveLightCue = null;
-        this.startBossFight();
+        this.setNarrator("Three words to kindle the grove — dry oak, cold flint, bright fire.");
+        this.band.setObjective("Type the ember passage to kindle the grove.");
+        const glow = this.add.graphics().setDepth(5).setAlpha(0);
+        glow.fillStyle(0xffa44a, 0.24);
+        glow.fillCircle(this.scale.width / 2, this.scale.height * 0.56, 520);
+        this.tweens.add({
+          targets: glow,
+          alpha: 0.65,
+          duration: 900,
+          yoyo: true,
+          onComplete: () => glow.destroy(),
+        });
+        this.runPassageChain(
+          [
+            { word: "spark the cedar", narrator: "Orange light leaps up the mossy bark." },
+            { word: "burn the mist", narrator: "The fog pulls back with a hiss." },
+            { word: "hold the flame", narrator: "The grove blazes bright enough to cast shadows." },
+          ],
+          () => {
+            this.store.update((s) => {
+              if (!s.satchel.includes("ash-vial")) s.satchel.push("ash-vial");
+            });
+            playChime();
+            this.cameras.main.flash(360, 255, 196, 120, false);
+            this.attendGhostKing();
+            this.startBossFight();
+          },
+        );
       },
     }, -58);
     this.registerActiveTarget(bargainTarget, forceTarget);
@@ -1813,7 +1836,12 @@ export class HauntedWoodScene extends Phaser.Scene {
           playCompanionChirp();
           this.setNarrator("She trots to you and curls against your satchel, glowing.");
           this.pulseWispCatCompanion();
-          this.time.delayedCall(1800, () => this.startEnding());
+          promptCompanionName(this, this.store, {
+            companionId: "wisp-cat",
+            defaultName: "Wisp-Cat",
+            promptText: "What will you call your wisp-cat?",
+            onDone: () => this.time.delayedCall(600, () => this.startEnding()),
+          });
         },
       });
       const leaveTarget = this.makeWispCatWord({

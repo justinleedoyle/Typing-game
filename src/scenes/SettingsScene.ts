@@ -187,7 +187,7 @@ export class SettingsScene extends Phaser.Scene {
       .text(
         this.scale.width / 2,
         220,
-        "Type a word to change it. Type `back` to return.",
+        "Type a word to change it. Type “back” to return.",
         {
           fontFamily: SERIF,
           fontSize: "32px",
@@ -353,8 +353,19 @@ export class SettingsScene extends Phaser.Scene {
     );
     this.drawAction(1, "sound", () => this.handleSound());
 
-    this.drawRow(2, "Profile name", state.profileName);
+    this.drawRow(2, "Names", `${state.profileName} · ${state.typewriterName || "Bjarn"}`);
     this.drawAction(2, "rename", () => this.handleRename());
+    const twBtn = this.add
+      .text(this.scale.width / 2 + 215, 488, "rename typewriter", {
+        fontFamily: SERIF,
+        fontSize: "20px",
+        fontStyle: "italic",
+        color: UI_CSS.brass,
+      })
+      .setOrigin(0.5)
+      .setInteractive({ useHandCursor: true });
+    twBtn.on("pointerdown", () => this.handleRenameTypewriter());
+    this.rowTexts.push(twBtn);
 
     this.drawRow(3, "Reset save", "wipe everything");
     this.drawAction(3, "reset", () => this.handleReset());
@@ -757,6 +768,47 @@ export class SettingsScene extends Phaser.Scene {
     this.renderMenu();
   }
 
+  private handleRenameTypewriter(): void {
+    const current = this.store.get().typewriterName || "Bjarn";
+    this.clearMenu();
+    this.setNarrator(`Rename your brass typewriter (currently ${current}).`);
+    // Dynamically save into typewriterName and redraw menu.
+    const w = 620;
+    const h = 220;
+    const cx = this.scale.width / 2;
+    const cy = 470;
+    const root = this.add.container(cx, cy).setDepth(1150);
+    const bg = this.add.graphics();
+    bg.fillStyle(UI_HEX.panel, 0.96);
+    bg.fillRoundedRect(-w / 2, -h / 2, w, h, 12);
+    bg.lineStyle(2, UI_HEX.brass, 0.92);
+    bg.strokeRoundedRect(-w / 2, -h / 2, w, h, 12);
+    const txt = this.add.text(0, -10, current, { fontFamily: SERIF, fontSize: "34px", color: UI_CSS.parchment }).setOrigin(0.5);
+    const hint = this.add.text(0, 56, "Enter to save · Escape to cancel", { fontFamily: SERIF, fontSize: "19px", fontStyle: "italic", color: "#c8bca6" }).setOrigin(0.5);
+    root.add([bg, txt, hint]);
+    let buf = current;
+    const done = (save: boolean): void => {
+      window.removeEventListener("keydown", onKey, true);
+      if (save && buf.trim()) {
+        this.store.update((s) => { s.typewriterName = buf.trim(); });
+        this.setNarrator(`Your typewriter is named ${buf.trim()}.`);
+      }
+      root.destroy();
+      this.renderMenu();
+    };
+    const onKey = (ev: KeyboardEvent): void => {
+      ev.stopPropagation();
+      if (ev.key === "Enter") { ev.preventDefault(); done(true); return; }
+      if (ev.key === "Escape") { ev.preventDefault(); done(false); return; }
+      if (ev.key === "Backspace") { ev.preventDefault(); buf = buf.slice(0, -1); txt.setText(buf || "_"); playClack(); return; }
+      if (!ev.ctrlKey && !ev.metaKey && !ev.altKey && ev.key.length === 1 && /^[a-zA-Z0-9 '\-]$/.test(ev.key) && buf.length < 18) {
+        ev.preventDefault(); buf += ev.key; txt.setText(buf); playClack();
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => window.removeEventListener("keydown", onKey, true));
+  }
+
   private handleRename(): void {
     this.mode = "renaming";
     this.renameBuffer = this.store.get().profileName;
@@ -887,7 +939,7 @@ export class SettingsScene extends Phaser.Scene {
     this.clearMenu();
 
     this.setNarrator(
-      "This will wipe your save. Type `confirm` to do it, or `back` to keep your progress.",
+      "This will wipe your save. Type “confirm” to do it, or “back” to keep your progress.",
     );
     this.drawResetConfirmPanel();
 

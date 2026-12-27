@@ -9,7 +9,7 @@ import { getRunaLine } from "../audio/runaLines";
 import { NarrationManager } from "../game/narrationManager";
 import { ConsoleBand } from "../game/ui/consoleBand";
 import { preloadSatchelIcons } from "../game/ui/satchelIcons";
-import { cornerTicks, UI_HEX } from "../game/ui/uiTheme";
+import { cornerTicks, UI_CSS, UI_HEX } from "../game/ui/uiTheme";
 import { flashDamageVignette } from "../game/vfx";
 import { flashQuietLordFragment } from "../game/quietLordIntrusion";
 import { PALETTE, PALETTE_HEX, SERIF } from "../game/palette";
@@ -59,10 +59,12 @@ import {
   type WordBodyAnchorHandle,
 } from "../game/livingScene";
 import {
+  bobWrenSprite,
   makeWrenSprite,
   playWrenHurt,
   preloadWren,
 } from "../game/wren";
+import { playBellToll } from "../audio/bellToll";
 import type { DevFinalePhase } from "../game/devUnlock";
 import greatBattleBackdrop from "../../art/references/great-battle-clean.png";
 import runaPortrait from "../../art/runa/runa-front.png";
@@ -76,6 +78,13 @@ import glassFishSprite from "../../art/companions/glass-fish.png";
 import brassSongbirdSprite from "../../art/companions/brass-songbird.png";
 import lanternMothSprite from "../../art/companions/lantern-moth.png";
 import wispCatSprite from "../../art/companions/wisp-cat.png";
+import allyHuntressSprite from "../../art/winter/huntress.png";
+import allyOlinSprite from "../../art/bell/olin.png";
+import allyAurlandSprite from "../../art/bell/aurland.png";
+import allyFornSprite from "../../art/forge/forn.png";
+import allyEttaSprite from "../../art/sky/etta.png";
+import allyGhostKingSprite from "../../art/wood/ghost-king.png";
+import allySiblingSprite from "../../art/sibling/sibling-front.png";
 
 // ─── Scene data ────────────────────────────────────────────────────────────────
 
@@ -567,6 +576,10 @@ export class GreatBattleScene extends Phaser.Scene {
   private brassSongbirdStallTimer: Phaser.Time.TimerEvent | null = null;
   private brassSongbirdActiveTarget: TextWordTarget | null = null;
 
+  private allySprites = new Map<string, Phaser.GameObjects.Image>();
+  private aurlandSurgeUsed = false;
+  private fornWardUsed = false;
+  private epilogueKeyHandler: ((ev: KeyboardEvent) => void) | null = null;
   private ambientHandle?: AmbientHandle;
 
   constructor() {
@@ -595,6 +608,10 @@ export class GreatBattleScene extends Phaser.Scene {
     this.wallWardFlames = [];
     this.wrenDefender = undefined;
     this.wrenDefenderSprite = undefined;
+    this.allySprites = new Map();
+    this.aurlandSurgeUsed = false;
+    this.fornWardUsed = false;
+    this.epilogueKeyHandler = null;
     this.runOver = false;
     this.waveCandleLost = false;
     this.phase2Round1Words = [];
@@ -621,7 +638,6 @@ export class GreatBattleScene extends Phaser.Scene {
     this.brassSongbirdActiveTarget = null;
     this.facetSigil = null;
     this.facetChannel = null;
-    this.creditsKeyListenerAdded = false;
   }
 
   preload(): void {
@@ -637,6 +653,13 @@ export class GreatBattleScene extends Phaser.Scene {
     this.load.image("finale-companion-brass-songbird", brassSongbirdSprite);
     this.load.image("finale-companion-lantern-moth", lanternMothSprite);
     this.load.image("finale-companion-wisp-cat", wispCatSprite);
+    this.load.image("finale-ally-huntress", allyHuntressSprite);
+    this.load.image("finale-ally-olin", allyOlinSprite);
+    this.load.image("finale-ally-aurland", allyAurlandSprite);
+    this.load.image("finale-ally-forn", allyFornSprite);
+    this.load.image("finale-ally-etta", allyEttaSprite);
+    this.load.image("finale-ally-ghost-king", allyGhostKingSprite);
+    this.load.image("finale-ally-sibling", allySiblingSprite);
     preloadSatchelIcons(this, this.store.get().satchel ?? []);
     preloadQuietLord(this);
     preloadWren(this);
@@ -761,6 +784,7 @@ export class GreatBattleScene extends Phaser.Scene {
     if (satchel.includes("untethered-wind")) {
       this.untetheredWindSlowMult = 0.85;
     }
+    this.stageWallAllies(satchel);
 
     // Screen brightness overlay (phase 3)
     this.screenBrightnessOverlay = this.add.graphics().setDepth(30).setAlpha(0);
@@ -774,6 +798,7 @@ export class GreatBattleScene extends Phaser.Scene {
       onCorrect: (char) => {
         if (char === " ") playSpaceClack();
         else playKeyHit(this.typingInput.getStats().getCombo());
+        if (this.wrenDefenderSprite?.scene) bobWrenSprite(this.wrenDefenderSprite);
       },
       onMiss: () => {
         playKeyMiss();
@@ -2081,15 +2106,77 @@ export class GreatBattleScene extends Phaser.Scene {
     });
   }
 
-  /** Snuff one candle — a Phase-1 breach or a fumbled Phase-2 counter. Reuses
-   *  the Winter candle economy (candleAfterHit). At zero, the run is lost → the
-   *  canon "we begin again" loss ending. No-op once the run is already over. */
+  private stageWallAllies(satchel: readonly string[]): void {
+    const specs: Array<{ id: string; key: string; required: boolean; x: number; y: number; h: number }> = [
+      { id: "huntress", key: "finale-ally-huntress", required: satchel.includes("hunters-horn"), x: 240, y: 806, h: 162 },
+      { id: "olin", key: "finale-ally-olin", required: satchel.includes("quiet-chant"), x: 356, y: 814, h: 154 },
+      { id: "aurland", key: "finale-ally-aurland", required: satchel.includes("king-aurland") || satchel.includes("trident-token"), x: 474, y: 804, h: 168 },
+      { id: "forn", key: "finale-ally-forn", required: satchel.includes("bellows-hammer"), x: 1446, y: 812, h: 164 },
+      { id: "etta", key: "finale-ally-etta", required: satchel.includes("ettas-ledger"), x: 1564, y: 814, h: 148 },
+      { id: "ghost-king", key: "finale-ally-ghost-king", required: satchel.includes("ghost-kings-promise"), x: 1692, y: 800, h: 184 },
+      { id: "sibling", key: "finale-ally-sibling", required: true, x: 140, y: 822, h: 142 },
+    ];
+    for (const s of specs) {
+      if (!s.required || !this.textures.exists(s.key)) continue;
+      const img = this.add.image(s.x, s.y, s.key).setOrigin(0.5, 1).setDepth(1.5).setAlpha(0);
+      img.setScale(s.h / img.height);
+      if (s.x > this.scale.width / 2) img.setFlipX(true);
+      this.allySprites.set(s.id, img);
+      this.tweens.add({ targets: img, alpha: 0.9, duration: 750, ease: "Sine.easeOut" });
+      addIdleBreath(this, img, { dy: -2.5, durationMs: 2200 + Math.random() * 600 });
+    }
+  }
+
+  private pulseAlly(id: string, tint: number = UI_HEX.brass): void {
+    const sprite = this.allySprites.get(id);
+    if (sprite?.scene) {
+      playActorAttention(this, sprite, { tint, scale: 1.07, durationMs: 280 });
+    }
+  }
+
+  /** Snuff one candle — a Phase-1 breach or a fumbled Phase-2 counter. */
   private loseCandle(): void {
     if (this.runOver) return;
+    const satchel = this.store.get().satchel;
+    // Smith Forn (bellows-hammer) reinforces Holdfast's wall once against a breach.
+    if (satchel.includes("bellows-hammer") && !this.fornWardUsed) {
+      this.fornWardUsed = true;
+      this.pulseAlly("forn", 0xf2a65a);
+      this.playWallWardPulse("hold");
+      this.band.showNotice("Smith Forn braces the wall — candle spared!", {
+        label: "forn",
+        itemId: "bellows-hammer",
+        durationMs: 2100,
+      });
+      return;
+    }
+
     this.candles = candleAfterHit(this.candles);
     playCandleSnuff();
     this.redrawCandles();
     this.playWallWardPulse("breach");
+
+    // King Aurland / Trident-Token surges once with a tide that relights one candle.
+    if (
+      this.candles === 1 &&
+      !this.aurlandSurgeUsed &&
+      (satchel.includes("king-aurland") || satchel.includes("trident-token"))
+    ) {
+      this.aurlandSurgeUsed = true;
+      this.candles = candleAfterCleanWave(this.candles, WAVE_CANDLES);
+      playCandleRelight();
+      this.redrawCandles();
+      this.pulseAlly("aurland", 0x6fc9ff);
+      this.playWallWardPulse("clean");
+      this.setNarrator("“Holdfast endures! The tide answers my oath.”", "Aurland");
+      this.band.showNotice("King Aurland's tide relights a candle!", {
+        label: "aurland",
+        itemId: "king-aurland",
+        durationMs: 2400,
+      });
+      return;
+    }
+
     if (this.candles <= 0) {
       this.runLossEnding();
     }
@@ -2290,23 +2377,23 @@ export class GreatBattleScene extends Phaser.Scene {
     });
     this.playWallWardPulse("wave");
 
-    let words = pickPrefixFreeWords(
-      waveDef.bank as readonly string[],
+    const useWrench = satchel.includes("sabotage-wrench");
+    const bankPool = useWrench
+      ? [...(waveDef.bank as readonly string[])].sort((a, b) => a.length - b.length).slice(0, Math.max(8, Math.ceil(waveDef.bank.length * 0.45)))
+      : (waveDef.bank as readonly string[]);
+    const words = pickPrefixFreeWords(
+      bankPool,
       3,
       this.store.get().keyStats,
     );
 
-    // §5.5.11 — Apprentices' Cabal (sabotage-wrench): enemy words shortened by 1 char
-    if (satchel.includes("sabotage-wrench")) {
-      words = words.map((w) => (w.length > 2 ? w.slice(0, -1) : w));
-      if (!this.sabotageWrenchWaveNoticed) {
-        this.sabotageWrenchWaveNoticed = true;
-        this.time.delayedCall(360, () => {
-          if (this.runOver) return;
-          this.playSabotageWrenchWaveCue();
-          this.showRelicNotice("finale_relic_sabotage_wrench_wave", "wrench");
-        });
-      }
+    if (useWrench && !this.sabotageWrenchWaveNoticed) {
+      this.sabotageWrenchWaveNoticed = true;
+      this.time.delayedCall(360, () => {
+        if (this.runOver) return;
+        this.playSabotageWrenchWaveCue();
+        this.showRelicNotice("finale_relic_sabotage_wrench_wave", "wrench");
+      });
     }
 
     const xPositions = this.waveSpawnXs(waveDef);
@@ -2315,8 +2402,29 @@ export class GreatBattleScene extends Phaser.Scene {
       this.spawnEnemy(waveDef, xPositions[i]!, words[i]!, this.currentWaveIdx);
     }
 
-    // §5.5.11 — Sigrid (hunters-horn): extra interrupts — occasionally an enemy
-    // jitters/stalls mid-advance (simulated by a brief tween pause on one enemy)
+    // Old Olin (quiet-chant): tolls a calm bell that briefly freezes this wave's advance.
+    if (satchel.includes("quiet-chant")) {
+      this.time.delayedCall(900, () => {
+        if (this.runOver) return;
+        const active = this.enemies.filter((e) => e.waveIdx === this.currentWaveIdx && !e.defeated && e.advanceTween);
+        if (active.length === 0) return;
+        playBellToll();
+        this.pulseAlly("olin", 0x9cd8e8);
+        this.band.showNotice("Old Olin's bell stills the tide for a breath.", {
+          label: "olin",
+          itemId: "quiet-chant",
+          durationMs: 1800,
+        });
+        for (const e of active) {
+          e.advanceTween?.pause();
+          this.time.delayedCall(1800, () => {
+            if (!e.defeated && !this.runOver) e.advanceTween?.resume();
+          });
+        }
+      });
+    }
+
+    // §5.5.11 — Sigrid (hunters-horn): pause one live enemy's advance tween for 2.0s.
     if (satchel.includes("hunters-horn")) {
       this.time.delayedCall(1200, () => this.applyHuntersHornInterrupt());
     }
@@ -2324,13 +2432,19 @@ export class GreatBattleScene extends Phaser.Scene {
     // §5.5.11 — Scholar Etta (ettas-ledger): auto-complete the easiest enemy
     // (shortest word) after a short delay each wave
     if (satchel.includes("ettas-ledger")) {
-      this.time.delayedCall(2500, () => this.applyEttasLedgerAutoComplete());
+      this.time.delayedCall(2500, () => {
+        this.pulseAlly("etta", PALETTE_HEX.brass);
+        this.applyEttasLedgerAutoComplete();
+      });
     }
 
     // §5.5.11 — Ghost-King (ghost-kings-promise): intercept one minion per wave —
     // defeat one enemy before it engages (after a short delay)
     if (satchel.includes("ghost-kings-promise")) {
-      this.time.delayedCall(1800, () => this.applyGhostKingIntercept());
+      this.time.delayedCall(1800, () => {
+        this.pulseAlly("ghost-king", 0x9fe0c2);
+        this.applyGhostKingIntercept();
+      });
     }
 
     this.watchForWaveClear(waveDef);
@@ -2346,13 +2460,14 @@ export class GreatBattleScene extends Phaser.Scene {
     return [0.25, 0.5, 0.75].map((ratio) => this.scale.width * ratio);
   }
 
-  // §5.5.11 — hunters-horn: jitter one live enemy graphic briefly
+  // §5.5.11 — hunters-horn: pause one live enemy's advance tween for 2.0s with pulse
   private applyHuntersHornInterrupt(): void {
     const waveEnemies = this.enemies.filter(
       (e) => e.waveIdx === this.currentWaveIdx && !e.defeated,
     );
     if (waveEnemies.length === 0) return;
     const target = waveEnemies[Math.floor(Math.random() * waveEnemies.length)]!;
+    this.pulseAlly("huntress", PALETTE_HEX.brass);
     this.showRelicNotice("finale_ally_hunters_horn", "horn");
     playBodyImpact(this, target.graphic, {
       kind: "ash",
@@ -2364,7 +2479,12 @@ export class GreatBattleScene extends Phaser.Scene {
       count: 8,
       durationMs: 360,
     });
-    // Stutter: shake the graphic horizontally twice
+    if (target.advanceTween) {
+      target.advanceTween.pause();
+      this.time.delayedCall(2000, () => {
+        if (!target.defeated && !this.runOver) target.advanceTween?.resume();
+      });
+    }
     this.tweens.add({
       targets: target.graphic,
       x: { from: target.graphic.x - 10, to: target.graphic.x + 10 },
@@ -3238,11 +3358,16 @@ export class GreatBattleScene extends Phaser.Scene {
   private preparePhase2RelicState(): void {
     const satchel = this.store.get().satchel;
 
-    // §5.5.11 fork — resolve the duel alignment once via the shared aggregator
-    // (≥3 force = louder/harder; ≥3 kindness = quieter but cleaner-play).
+    // Resolve mutually exclusive duel alignment inside the finale while leaving
+    // getActiveRelicEffects() returning both raw threshold booleans.
     const effects = getActiveRelicEffects(satchel);
-    this.isForceDuel = effects.isForceDuel;
-    this.isKindnessDuel = effects.isKindnessDuel;
+    if (effects.isForceDuel && effects.isKindnessDuel) {
+      this.isForceDuel = effects.forceCount > effects.kindnessCount;
+      this.isKindnessDuel = !this.isForceDuel;
+    } else {
+      this.isForceDuel = effects.isForceDuel;
+      this.isKindnessDuel = effects.isKindnessDuel;
+    }
 
     // Stash relic availability for later methods.
     this.bellsTongueSuperHitAvailable = satchel.includes("bells-tongue");
@@ -3256,9 +3381,9 @@ export class GreatBattleScene extends Phaser.Scene {
     this.quietLordContainer = this.add.container(this.scale.width / 2, 0).setDepth(4);
 
     const aura = this.add.graphics();
-    aura.fillStyle(forceDuel ? 0x5a1010 : 0x2a2038, forceDuel ? 0.2 : 0.14);
+    aura.fillStyle(forceDuel ? 0x26324d : 0x2a2038, forceDuel ? 0.22 : 0.14);
     aura.fillEllipse(0, QUIET_LORD_AURA_Y, 280, 520);
-    aura.lineStyle(2, forceDuel ? 0x9b2424 : 0x4b3d7a, 0.32);
+    aura.lineStyle(2, forceDuel ? 0x7fd4ff : 0x4b3d7a, 0.36);
     aura.strokeEllipse(0, QUIET_LORD_AURA_Y, 230, 480);
 
     const groundSeal = this.drawQuietLordGroundSeal(forceDuel);
@@ -3270,14 +3395,14 @@ export class GreatBattleScene extends Phaser.Scene {
 
     const lordFigure = this.add.container(0, 0);
     const lordSprite = makeQuietLordSprite(this).setPosition(0, QUIET_LORD_FOOT_Y);
-    if (forceDuel) lordSprite.setTint(0xffd0d0);
+    if (forceDuel) lordSprite.setTint(0xd6ecff);
 
     const eyes = this.add.graphics();
-    const eyeColor = forceDuel ? 0xa01010 : 0x4a1010;
-    const eyeAlpha = forceDuel ? 1.0 : 0.85;
+    const eyeColor = 0x7fd4ff;
+    const eyeAlpha = forceDuel ? 1.0 : 0.9;
     eyes.fillStyle(eyeColor, eyeAlpha);
-    eyes.fillEllipse(-28, QUIET_LORD_EYE_Y, 20, 12);
-    eyes.fillEllipse(28, QUIET_LORD_EYE_Y, 20, 12);
+    eyes.fillEllipse(-26, QUIET_LORD_EYE_Y, 18, 5);
+    eyes.fillEllipse(26, QUIET_LORD_EYE_Y, 18, 5);
     lordFigure.add([lordSprite, eyes]);
 
     // §5.5.11 — ≥3 kindness relics: Lord is slightly smaller (he shrinks rather than cracks)
@@ -4370,7 +4495,7 @@ export class GreatBattleScene extends Phaser.Scene {
       idx === 0
         ? "Answer in his own hand — mind the capitals:"
         : "Again, deeper — his name this time:";
-    this.setNarrator(`${lead}  ${word}`, "Quiet Lord");
+    this.setNarrator(`${lead}  ${word}`, "Runa");
     this.band.setObjective("Mind the capitals in the Quiet Lord's word.");
 
     const wordPos = this.lordDuelWordPosition(idx, words.length, 520);
@@ -4732,37 +4857,43 @@ export class GreatBattleScene extends Phaser.Scene {
         yoyo: true,
         ease: "Sine.easeOut",
       });
+      this.time.delayedCall(600, () => {
+        this.setNarrator(
+          "He never wanted the story to end — so he kept scratching the pages back to the beginning. With a period, the sentence can finally rest.",
+          "Runa",
+        );
+      });
       // Hold the realization, then carry on to the white-out.
-      this.time.delayedCall(1700, onDone);
+      this.time.delayedCall(3400, onDone);
     });
   }
 
   private runWinFlash(): void {
-    // White flash
+    this.ambientHandle?.setIntensity?.("dawn");
     const whiteFlash = this.add.graphics().setDepth(50);
-    whiteFlash.fillStyle(0xffffff, 1);
+    whiteFlash.fillStyle(0xfff4dd, 1);
     whiteFlash.fillRect(0, 0, this.scale.width, this.scale.height);
     whiteFlash.setAlpha(0);
 
     this.tweens.add({
       targets: whiteFlash,
       alpha: 1,
-      duration: 600,
+      duration: 650,
       ease: "Sine.easeIn",
       onComplete: () => {
-        // Hold white for 500ms
         this.time.delayedCall(500, () => {
-          // Fade to black via camera
           whiteFlash.setAlpha(0);
-          this.cameras.main.fadeOut(1000, 0, 0, 0);
+          this.cameras.main.fadeOut(900, 18, 14, 16);
           this.cameras.main.once(
             Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE,
             () => {
-              // Mark great battle as cleared
               this.store.update((s) => {
                 s.realms["great-battle"] = { cleared: true, choices: {} };
+                if (s.codex) {
+                  s.codex.runsCompleted = (s.codex.runsCompleted ?? 0) + 1;
+                }
               });
-              this.showCredits();
+              this.runEpilogueBeat1();
             },
           );
         });
@@ -4770,9 +4901,175 @@ export class GreatBattleScene extends Phaser.Scene {
     });
   }
 
-  // ─── Credits ────────────────────────────────────────────────────────────────
+  private bindEpilogueAdvance(onNext: () => void, label: string, delayMs = 900): void {
+    if (this.epilogueKeyHandler) {
+      window.removeEventListener("keydown", this.epilogueKeyHandler, true);
+      this.epilogueKeyHandler = null;
+    }
+    const hint = this.add
+      .text(this.scale.width / 2, this.scale.height - 74, label, {
+        fontFamily: SERIF,
+        fontSize: "22px",
+        fontStyle: "italic",
+        color: "#f2dfbc",
+        stroke: "#0b0a0f",
+        strokeThickness: 3,
+      })
+      .setOrigin(0.5)
+      .setAlpha(0)
+      .setDepth(20)
+      .setInteractive({ useHandCursor: true });
+    let fired = false;
+    const go = (): void => {
+      if (fired) return;
+      fired = true;
+      if (this.epilogueKeyHandler) {
+        window.removeEventListener("keydown", this.epilogueKeyHandler, true);
+        this.epilogueKeyHandler = null;
+      }
+      hint.destroy();
+      onNext();
+    };
+    this.time.delayedCall(delayMs, () => {
+      this.tweens.add({ targets: hint, alpha: 0.9, duration: 480 });
+      hint.once("pointerdown", go);
+      const handler = (ev: KeyboardEvent): void => {
+        if (ev.key === " " || ev.key === "Enter") {
+          ev.preventDefault();
+          go();
+        }
+      };
+      this.epilogueKeyHandler = handler;
+      window.addEventListener("keydown", handler, true);
+    });
+  }
 
-  private creditsKeyListenerAdded = false;
+  /** Epilogue Beat 1 — Dawn Over Holdfast + Runa's farewell. */
+  private runEpilogueBeat1(): void {
+    this.clearActiveTargets();
+    this.input.keyboard?.off("keydown", this.onKeyDown, this);
+    this.tweens.killAll();
+    this.children.removeAll(true);
+    this.ambientHandle?.setIntensity?.("dawn");
+
+    const { width, height } = this.scale;
+    const bg = this.add.image(0, 0, "great-battle-backdrop").setOrigin(0).setDisplaySize(width, height).setDepth(-20);
+    bg.setTint(0xffdca8);
+    const dawnWash = this.add.graphics().setDepth(-10);
+    dawnWash.fillGradientStyle(0x4b3556, 0x4b3556, 0xf2b56e, 0xf2b56e, 0.35, 0.35, 0.52, 0.52);
+    dawnWash.fillRect(0, 0, width, height);
+
+    if (this.textures.exists("band-portrait-runa")) {
+      const runa = this.add.image(width * 0.24, height * 0.86, "band-portrait-runa").setOrigin(0.5, 1).setDepth(2).setAlpha(0);
+      runa.setScale(340 / runa.height);
+      this.tweens.add({ targets: runa, alpha: 0.96, duration: 900 });
+    }
+
+    const plate = this.add.graphics().setDepth(5);
+    plate.fillStyle(UI_HEX.parchment, 0.94);
+    plate.fillRoundedRect(width * 0.35, 280, 960, 290, 14);
+    plate.lineStyle(2.5, UI_HEX.brass, 0.9);
+    plate.strokeRoundedRect(width * 0.35, 280, 960, 290, 14);
+
+    this.add
+      .text(width * 0.35 + 480, 340, "Dawn Over Holdfast", {
+        fontFamily: SERIF,
+        fontSize: "46px",
+        color: UI_CSS.ink,
+      })
+      .setOrigin(0.5)
+      .setDepth(6);
+    this.add
+      .text(
+        width * 0.35 + 480,
+        452,
+        "“The ink dries warm this morning. Every realm you answered remembers its own voice again — and for the first time in a hundred quiet years, I do not need to keep watch alone.”\n— Runa",
+        {
+          fontFamily: SERIF,
+          fontSize: "26px",
+          fontStyle: "italic",
+          color: UI_CSS.inkSoft,
+          align: "center",
+          wordWrap: { width: 840 },
+        },
+      )
+      .setOrigin(0.5)
+      .setDepth(6);
+
+    this.cameras.main.fadeIn(800, 255, 240, 210);
+    this.bindEpilogueAdvance(() => this.runEpilogueBeat2(), "Press Space or Enter for Homecoming");
+  }
+
+  /** Epilogue Beat 2 — Homecoming with sibling + named companions + typewriter. */
+  private runEpilogueBeat2(): void {
+    this.tweens.killAll();
+    this.children.removeAll(true);
+    const { width, height } = this.scale;
+    const state = this.store.get();
+    const isBoy = state.wrenGender === "boy";
+    const machine = state.typewriterName || "Bjarn";
+
+    this.cameras.main.setBackgroundColor(0x1f1916);
+    const warm = this.add.graphics().setDepth(-10);
+    warm.fillGradientStyle(0x281e1c, 0x281e1c, 0x5c3e26, 0x5c3e26, 1, 1, 0.9, 0.9);
+    warm.fillRect(0, 0, width, height);
+
+    // Sibling homecoming sprite.
+    if (this.textures.exists("finale-ally-sibling")) {
+      const sib = this.add.image(width * 0.25, height * 0.84, "finale-ally-sibling").setOrigin(0.5, 1).setDepth(2);
+      sib.setScale(310 / sib.height);
+    }
+
+    // Recruited companions arrayed along the hearthline.
+    const compSpecs = [
+      { id: "snow-fox-cub", key: "finale-companion-snow-fox", label: "Snow-Fox" },
+      { id: "glass-fish", key: "finale-companion-glass-fish", label: "Glass-Fish" },
+      { id: "brass-songbird", key: "finale-companion-brass-songbird", label: "Brass-Songbird" },
+      { id: "lantern-moth", key: "finale-companion-lantern-moth", label: "Lantern-Moth" },
+      { id: "wisp-cat", key: "finale-companion-wisp-cat", label: "Wisp-Cat" },
+    ].filter((c) => state.satchel.includes(c.id) && this.textures.exists(c.key));
+    compSpecs.forEach((c, i) => {
+      const x = width * 0.48 + i * 165;
+      const img = this.add.image(x, 760, c.key).setOrigin(0.5, 1).setDepth(3);
+      img.setScale(116 / img.height);
+      const displayName = state.companionNames?.[c.id] || c.label;
+      this.add.text(x, 782, displayName, {
+        fontFamily: SERIF,
+        fontSize: "20px",
+        fontStyle: "italic",
+        color: "#f2dfbc",
+      }).setOrigin(0.5).setDepth(4);
+    });
+
+    const msg = isBoy
+      ? `Saga pins her drawing above the desk — seven doorways, all lit gold. ${machine} clicks softly by the window, and even the snow-fox settles beside the hearth.`
+      : `Magnus grins from the study doorway, pretending he wasn't waiting up. ${machine} rests warm beside the Almanac, and Holdfast hums awake beneath the morning bells.`;
+
+    this.add
+      .text(width * 0.62, 260, "Homecoming", {
+        fontFamily: SERIF,
+        fontSize: "50px",
+        color: PALETTE.cream,
+      })
+      .setOrigin(0.5)
+      .setDepth(5);
+    this.add
+      .text(width * 0.62, 410, msg, {
+        fontFamily: SERIF,
+        fontSize: "28px",
+        fontStyle: "italic",
+        color: "#e6d8c0",
+        align: "center",
+        wordWrap: { width: 880 },
+      })
+      .setOrigin(0.5)
+      .setDepth(5);
+
+    this.cameras.main.fadeIn(650, 28, 22, 18);
+    this.bindEpilogueAdvance(() => this.showCredits(), "Press Space or Enter for Credits");
+  }
+
+  // ─── Personalized Credits ───────────────────────────────────────────────────
 
   private showCredits(): void {
     this.clearActiveTargets();
@@ -4780,69 +5077,66 @@ export class GreatBattleScene extends Phaser.Scene {
     this.tweens.killAll();
     this.children.removeAll(true);
 
-    // Rebuild
+    const state = this.store.get();
+    const effects = getActiveRelicEffects(state.satchel);
+    const finalPhrase = selectFinalPhrase(state.satchel);
+    const alignment = effects.forceCount > effects.kindnessCount
+      ? "Path of Force"
+      : effects.kindnessCount > effects.forceCount
+        ? "Path of Kindness"
+        : effects.companionCount === 0
+          ? "Walked Alone"
+          : "Balanced Quill";
+    const namedCompanions = [
+      ["snow-fox-cub", "Snow-Fox"],
+      ["glass-fish", "Glass-Fish"],
+      ["brass-songbird", "Brass-Songbird"],
+      ["lantern-moth", "Lantern-Moth"],
+      ["wisp-cat", "Wisp-Cat"],
+    ]
+      .filter(([id]) => state.satchel.includes(id))
+      .map(([id, def]) => state.companionNames?.[id] || def);
+    let hits = 0;
+    let misses = 0;
+    for (const ks of Object.values(state.keyStats)) {
+      hits += ks.hits;
+      misses += ks.misses;
+    }
+    const acc = hits + misses > 0 ? Math.round((hits / (hits + misses)) * 100) : 100;
+
     this.cameras.main.setBackgroundColor(0x0b0a0f);
     this.cameras.main.fadeIn(500, 11, 10, 15);
 
-    const plateW = 880;
-    const plateH = 460;
-    const plate = this.add
-      .container(this.scale.width / 2, 378)
-      .setDepth(1)
-      .setAlpha(0);
+    const plateW = 980;
+    const plateH = 660;
+    const plate = this.add.container(this.scale.width / 2, 470).setDepth(1).setAlpha(0);
     const bg = this.add.graphics();
-    bg.fillStyle(UI_HEX.panel, 0.72);
-    bg.fillRoundedRect(-plateW / 2, -plateH / 2, plateW, plateH, 10);
-    bg.lineStyle(3, UI_HEX.brass, 0.76);
-    bg.strokeRoundedRect(-plateW / 2, -plateH / 2, plateW, plateH, 10);
-    bg.lineStyle(1, UI_HEX.parchment, 0.18);
-    bg.strokeRoundedRect(-plateW / 2 + 12, -plateH / 2 + 12, plateW - 24, plateH - 24, 8);
-    bg.lineStyle(1, UI_HEX.brass, 0.32);
-    bg.lineBetween(-plateW / 2 + 72, -76, plateW / 2 - 72, -76);
+    bg.fillStyle(UI_HEX.panel, 0.84);
+    bg.fillRoundedRect(-plateW / 2, -plateH / 2, plateW, plateH, 12);
+    bg.lineStyle(3, UI_HEX.brass, 0.82);
+    bg.strokeRoundedRect(-plateW / 2, -plateH / 2, plateW, plateH, 12);
+    bg.lineStyle(1, UI_HEX.parchment, 0.2);
+    bg.strokeRoundedRect(-plateW / 2 + 12, -plateH / 2 + 12, plateW - 24, plateH - 24, 9);
     plate.add(bg);
     plate.add(cornerTicks(this, plateW, plateH, { inset: 12, size: 20, width: 3 }));
-    this.tweens.add({
-      targets: plate,
-      alpha: 1,
-      duration: 700,
-      ease: "Sine.easeOut",
-    });
+    this.tweens.add({ targets: plate, alpha: 1, duration: 700, ease: "Sine.easeOut" });
 
-    const lines: Array<{
-      text: string;
-      y: number;
-      fontSize: string;
-      color: string;
-      delay: number;
-    }> = [
+    const lines: Array<{ text: string; y: number; fontSize: string; color: string; delay: number }> = [
+      { text: "The Portalwright's Almanac", y: 215, fontSize: "52px", color: PALETTE.cream, delay: 0 },
+      { text: `Keeper: ${state.profileName}  ·  Typewriter: ${state.typewriterName || "Bjarn"}`, y: 290, fontSize: "26px", color: "#d4b878", delay: 300 },
+      { text: `Final Seal: “${finalPhrase}”`, y: 350, fontSize: "25px", color: PALETTE.cream, delay: 600 },
+      { text: `${alignment}  ·  ${state.almanacLore.length} Almanac Pages  ·  ${acc}% Key Accuracy`, y: 410, fontSize: "23px", color: "#cbbda6", delay: 900 },
       {
-        text: "The Portalwright's Almanac",
-        y: 200,
-        fontSize: "52px",
-        color: PALETTE.cream,
-        delay: 0,
+        text: namedCompanions.length > 0
+          ? `Companions: ${namedCompanions.join(", ")}`
+          : "Companions: None (stood with the keys alone)",
+        y: 462,
+        fontSize: "22px",
+        color: "#cbbda6",
+        delay: 1150,
       },
-      {
-        text: "A story about words and the people who keep them.",
-        y: 280,
-        fontSize: "28px",
-        color: PALETTE.dim,
-        delay: 800,
-      },
-      {
-        text: "Co-designed by Aiden.",
-        y: 380,
-        fontSize: "34px",
-        color: "#c8a84b",
-        delay: 1600,
-      },
-      {
-        text: "Written and built by Justin.",
-        y: 430,
-        fontSize: "28px",
-        color: PALETTE.dim,
-        delay: 2400,
-      },
+      { text: "Co-designed by Aiden.", y: 560, fontSize: "34px", color: "#c8a84b", delay: 1450 },
+      { text: "Written and built by Justin.", y: 615, fontSize: "28px", color: PALETTE.dim, delay: 1750 },
     ];
 
     for (const line of lines) {
@@ -4852,6 +5146,7 @@ export class GreatBattleScene extends Phaser.Scene {
           fontSize: line.fontSize,
           color: line.color,
           align: "center",
+          wordWrap: { width: 880 },
         })
         .setOrigin(0.5)
         .setAlpha(0)
@@ -4860,45 +5155,24 @@ export class GreatBattleScene extends Phaser.Scene {
       this.tweens.add({
         targets: txt,
         alpha: 1,
-        duration: 800,
+        duration: 650,
         delay: line.delay,
         ease: "Sine.easeOut",
       });
     }
 
-    // "Press any key" — shown after 3 seconds
-    const pressAny = this.add
-      .text(
-        this.scale.width / 2,
-        560,
-        "Press any key to return to the library.",
-        {
-          fontFamily: SERIF,
-          fontSize: "22px",
-          color: "#5a5248",
-          align: "center",
-        },
-      )
-      .setOrigin(0.5)
-      .setAlpha(0)
-      .setDepth(2);
-
-    this.tweens.add({
-      targets: pressAny,
-      alpha: 1,
-      duration: 800,
-      delay: 3000,
-      ease: "Sine.easeOut",
-      onComplete: () => {
-        if (!this.creditsKeyListenerAdded) {
-          this.creditsKeyListenerAdded = true;
-          this.input.keyboard?.once("keydown", () => this.returnFromCredits());
-        }
-      },
-    });
+    this.bindEpilogueAdvance(
+      () => this.returnFromCredits(),
+      "Press Space, Enter, or click to return to the library.",
+      2100,
+    );
   }
 
   private returnFromCredits(): void {
+    if (this.epilogueKeyHandler) {
+      window.removeEventListener("keydown", this.epilogueKeyHandler, true);
+      this.epilogueKeyHandler = null;
+    }
     const cx = this.scale.width / 2;
     const cy = 560;
     playSceneEventPulse(this, {

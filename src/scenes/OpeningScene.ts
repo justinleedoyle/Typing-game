@@ -3,7 +3,7 @@ import { playChime } from "../audio/chime";
 import { playClack } from "../audio/clack";
 import { playClaim } from "../audio/claim";
 import { NarrationManager } from "../game/narrationManager";
-import { PALETTE_HEX } from "../game/palette";
+import { PALETTE, PALETTE_HEX, SERIF } from "../game/palette";
 import type { SaveStore } from "../game/saveState";
 import { TypingInputController } from "../game/typingInput";
 import { TextWordTarget } from "../game/wordTarget";
@@ -21,7 +21,6 @@ import {
 } from "../game/livingScene";
 import { cornerTicks, UI_HEX } from "../game/ui/uiTheme";
 import openingBackdrop from "../../art/references/opening-typewriter-study-clean.png";
-import { makeQuietLordSprite, preloadQuietLord } from "../game/quietLord";
 import { makeWrenSprite, preloadWren, setWrenPose } from "../game/wren";
 import runaSprite from "../../art/runa/runa-front.png";
 import siblingSprite from "../../art/sibling/sibling-front.png";
@@ -65,8 +64,8 @@ export class OpeningScene extends Phaser.Scene {
   private typingInput!: TypingInputController;
   private narration!: NarrationManager;
 
-  // The Quiet Lord's first foreshadowing — faint silhouette during Beat 6.
-  private quietLordSprite: Phaser.GameObjects.Image | null = null;
+  private advanceCallback: (() => void) | null = null;
+  private advanceHint: Phaser.GameObjects.Text | null = null;
   private runaActor: Phaser.GameObjects.Container | null = null;
   private siblingActor: Phaser.GameObjects.Container | null = null;
   private openingWren: Phaser.GameObjects.Container | null = null;
@@ -90,8 +89,8 @@ export class OpeningScene extends Phaser.Scene {
 
   init(data: OpeningSceneData): void {
     this.store = data.store;
-    // Stale sprite reference from a previous run; clear before Beat 6.
-    this.quietLordSprite = null;
+    this.advanceCallback = null;
+    this.advanceHint = null;
     this.runaActor = null;
     this.siblingActor = null;
     this.openingWren = null;
@@ -109,7 +108,6 @@ export class OpeningScene extends Phaser.Scene {
     this.load.image("opening-backdrop", openingBackdrop);
     this.load.image("runa-sprite", runaSprite);
     this.load.image("sibling-sprite", siblingSprite);
-    preloadQuietLord(this);
     preloadWren(this);
   }
 
@@ -191,6 +189,9 @@ export class OpeningScene extends Phaser.Scene {
       this.input.keyboard?.off("keydown", this.onKeyDown, this);
       this.clearStudyWordAnchors();
       this.clearIdentityChoiceCards();
+      this.advanceHint?.destroy();
+      this.advanceHint = null;
+      this.advanceCallback = null;
       this.siblingKeepsake = null;
       this.openingWren = null;
     });
@@ -395,52 +396,85 @@ export class OpeningScene extends Phaser.Scene {
     this.time.delayedCall(400, () => this.beat6());
   }
 
-  /** Beat 6 — The Almanac speech. Quiet Lord lingers visibly through the
-   *  doorway so the player has time to notice him while reading the line. */
+  private waitForAdvance(next: () => void, label = "Press Space or Enter to continue"): void {
+    this.advanceCallback?.();
+    this.advanceHint?.destroy();
+    const hint = this.add
+      .text(this.scale.width / 2, this.scale.height - 54, label, {
+        fontFamily: SERIF,
+        fontSize: "21px",
+        fontStyle: "italic",
+        color: PALETTE.cream,
+        stroke: "#0b0a0f",
+        strokeThickness: 3,
+      })
+      .setOrigin(0.5)
+      .setAlpha(0)
+      .setDepth(30)
+      .setInteractive({ useHandCursor: true });
+    this.tweens.add({ targets: hint, alpha: 0.78, duration: 360, delay: 420 });
+    this.advanceHint = hint;
+
+    let fired = false;
+    const fire = (): void => {
+      if (fired) return;
+      fired = true;
+      this.advanceCallback = null;
+      this.tweens.killTweensOf(hint);
+      hint.destroy();
+      if (this.advanceHint === hint) this.advanceHint = null;
+      next();
+    };
+    this.advanceCallback = fire;
+    hint.once("pointerdown", fire);
+  }
+
+  /** Beat 6 — The Almanac speech. Subtle ink-flicker of a crossed-out "A"
+   *  instead of revealing the Quiet Lord's full portrait in the opening study. */
   private beat6(): void {
     this.narration.say("opening_beat6_almanac_speech");
-    this.fadeInQuietLord();
-    // Hold him at peak longer (2.4s) so he registers, then fade out cleanly.
-    this.time.delayedCall(4200, () => this.fadeOutQuietLord());
-    this.time.delayedCall(5400, () => this.beat7());
+    this.flashAlmanacInkFlicker();
+    this.waitForAdvance(() => this.beat7());
   }
 
-  /** First foreshadowing — a faint silhouette through the open doorway as
-   *  Runa names him. Slower fade-in so the eye catches the change. */
-  private fadeInQuietLord(): void {
-    if (this.quietLordSprite) return;
-    this.quietLordSprite = makeQuietLordSprite(this)
-      .setPosition(1500, 980)
-      .setDepth(-10)
-      .setAlpha(0);
+  private flashAlmanacInkFlicker(): void {
+    const x = 1480;
+    const y = 690;
+    const glyph = this.add
+      .text(x, y, "A", {
+        fontFamily: SERIF,
+        fontSize: "86px",
+        fontStyle: "italic",
+        color: "#8b6ad8",
+        stroke: "#05050a",
+        strokeThickness: 4,
+      })
+      .setOrigin(0.5)
+      .setAlpha(0)
+      .setDepth(4);
+    const strike = this.add.graphics().setPosition(x, y).setAlpha(0).setDepth(5);
+    strike.lineStyle(4, 0x05050a, 0.9);
+    strike.lineBetween(-36, 4, 38, -6);
+
     this.tweens.add({
-      targets: this.quietLordSprite,
-      alpha: 0.55,
-      duration: 1800,
-      ease: "Sine.easeOut",
+      targets: [glyph, strike],
+      alpha: 0.58,
+      duration: 520,
+      hold: 900,
+      yoyo: true,
+      ease: "Sine.easeInOut",
+      onComplete: () => {
+        glyph.destroy();
+        strike.destroy();
+      },
     });
   }
 
-  private fadeOutQuietLord(): void {
-    if (!this.quietLordSprite) return;
-    const sprite = this.quietLordSprite;
-    this.quietLordSprite = null;
-    this.tweens.add({
-      targets: sprite,
-      alpha: 0,
-      duration: 1100,
-      ease: "Sine.easeIn",
-      onComplete: () => sprite.destroy(),
-    });
-  }
-
-  /** Beat 7 — First portal wakes. The doorway already paints a glowing
-   *  portal, so the narrator beat sells the awakening on its own — no
-   *  extra overlay circles. */
+  /** Beat 7 — First portal wakes. */
   private beat7(): void {
     this.narration.say("opening_beat7_portal_wakes");
     this.playStudyPulse(STUDY_RESPONSE.portal, { scale: 1.3, durationMs: 980 });
-    this.time.delayedCall(2400, () => this.beat8());
+    this.time.delayedCall(900, () => this.beat8());
   }
 
   /** Beat 8 — Type the portal name. */
@@ -465,8 +499,7 @@ export class OpeningScene extends Phaser.Scene {
     this.beat9();
   }
 
-  /** Beat 9 — Sibling farewell. Spec-locked dialogue per §5.5.2: Saga keeps
-   *  the drawing line; Magnus says he'll be here, don't take long. */
+  /** Beat 9 — Sibling farewell (player-paced). */
   private beat9(): void {
     const isBoy = this.wrenGender === "boy";
     this.setNarrator(
@@ -476,30 +509,27 @@ export class OpeningScene extends Phaser.Scene {
       isBoy ? "Saga" : "Magnus",
     );
     this.playSiblingFarewell();
-    this.time.delayedCall(2400, () => this.beat10());
+    this.waitForAdvance(() => this.beat10(), "Press Space or Enter to step through");
   }
 
-  /** Beat 10 — Bridge to the Portal Chamber. Frames the hub as the next room
-   *  Wren walks into, not a redundant second scene. */
+  /** Beat 10 — Smash-cut directly into the Winter Mountain first realm. */
   private beat10(): void {
     this.narration.say("opening_beat10_bridge_to_hub");
-    this.time.delayedCall(2400, () => {
-      this.store.update((s) => {
-        s.typewriterAwakened = true;
-      });
-      this.playOpeningPortalTravel();
-      this.time.delayedCall(560, () => {
-        this.cameras.main.fadeOut(700, 11, 10, 15);
-        this.cameras.main.once(
-          Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE,
-          () => {
-            this.scene.start("PortalChamberScene", {
-              store: this.store,
-              arrival: "opening",
-            });
-          },
-        );
-      });
+    this.store.update((s) => {
+      s.typewriterAwakened = true;
+    });
+    this.playOpeningPortalTravel();
+    this.time.delayedCall(620, () => {
+      this.cameras.main.fadeOut(650, 11, 10, 15);
+      this.cameras.main.once(
+        Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE,
+        () => {
+          this.scene.start("WinterMountainScene", {
+            store: this.store,
+            revisit: false,
+          });
+        },
+      );
     });
   }
 
@@ -642,6 +672,12 @@ export class OpeningScene extends Phaser.Scene {
   // ── Input ──────────────────────────────────────────────────────────────────
 
   private onKeyDown(event: KeyboardEvent): void {
+    if (this.advanceCallback && (event.key === " " || event.key === "Enter")) {
+      event.preventDefault();
+      playClack();
+      this.advanceCallback();
+      return;
+    }
     if (event.key.length === 1 || event.key === " ") {
       playClack();
     }

@@ -14,6 +14,7 @@ import {
   playWordCompleteBurst,
 } from "../game/vfx";
 import { HeartSoulHud } from "../game/heartSoulHud";
+import { promptCompanionName } from "../game/ui/namePromptOverlay";
 import {
   showLowHeartFeedback,
   showSpellReadyFeedback,
@@ -753,8 +754,9 @@ export class ClockworkForgeScene extends Phaser.Scene {
   private startGregorConversation(): void {
     this.clearActiveTargets();
     this.band.setObjective("Answer Gregor and test lowercase against capitals.");
+    const machine = this.store.get().typewriterName || "Bjarn";
     this.setNarrator(
-      "You hold it wrong. Typewriters are not hammers.",
+      `You hold ${machine} wrong. Typewriters are not hammers — listen to the brass springs.`,
       "Old Gregor",
     );
 
@@ -1525,7 +1527,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
     this.cameras.main.shake(220, 0.005);
     this.pulseForgeWave({ y: FLOOR_Y - 130, ringWidth: 980, ringHeight: 150, count: 16 });
     this.setNarrator(
-      "The Command-Golem — massive, iron-crowned, its eye burning orange. Phase one begins.",
+      "The Command-Golem — massive, iron-crowned, its eye burning orange. It draws breath to give its first order.",
     );
     this.band.setObjective("Break the Command-Golem's first words.");
 
@@ -1918,7 +1920,12 @@ export class ClockworkForgeScene extends Phaser.Scene {
       "The brass bird lands on your shoulder. It trills three notes — then goes still.",
     );
     this.pulseSongbirdCompanion();
-    this.time.delayedCall(2200, () => this.startTrueNamePassage());
+    promptCompanionName(this, this.store, {
+      companionId: "brass-songbird",
+      defaultName: "Brass-Songbird",
+      promptText: "What will you call your brass songbird?",
+      onDone: () => this.time.delayedCall(600, () => this.startTrueNamePassage()),
+    });
   }
 
   private showSongbirdCompanion(startX = 1380, startY = 430): void {

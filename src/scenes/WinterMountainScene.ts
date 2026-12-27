@@ -8,6 +8,7 @@ import { playDamageThud } from "../audio/damageThud";
 import { playWaveSting } from "../audio/waveSting";
 import { flashDamageVignette } from "../game/vfx";
 import { HeartSoulHud } from "../game/heartSoulHud";
+import { promptCompanionName } from "../game/ui/namePromptOverlay";
 import {
   showLowHeartFeedback,
   showSpellReadyFeedback,
@@ -2274,7 +2275,7 @@ export class WinterMountainScene extends Phaser.Scene {
     this.clearActiveTargets();
     this.dismissFireflyCue();
     this.narration.say("winter_huntress_intro");
-    this.band.setObjective("Type the passage words to free the huntress.");
+    this.band.setObjective("Type the passage words to free Sigrid.");
     this.fadeInHuntress();
     this.store.update((s) => {
       if (!s.almanacLore.includes("the-huntress-song")) {
@@ -2814,7 +2815,12 @@ export class WinterMountainScene extends Phaser.Scene {
         playCompanionChirp();
         this.narration.say("winter_fox_companion_yes");
         this.band.setObjective("The snow-fox joins you; the true name waits.");
-        this.time.delayedCall(2400, () => this.startTrueNamePassage());
+        promptCompanionName(this, this.store, {
+          companionId: "snow-fox-cub",
+          defaultName: "Snow-Fox",
+          promptText: "What will you call your snow-fox?",
+          onDone: () => this.time.delayedCall(600, () => this.startTrueNamePassage()),
+        });
       },
     });
 

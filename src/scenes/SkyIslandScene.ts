@@ -15,6 +15,7 @@ import {
 } from "../game/oneShotInvocation";
 import { OneShotInvoker, type OneShotThreat } from "../game/oneShotInvoker";
 import { HeartSoulHud } from "../game/heartSoulHud";
+import { promptCompanionName } from "../game/ui/namePromptOverlay";
 import { showLowHeartFeedback } from "../game/lowHeartFeedback";
 import { NarrationManager } from "../game/narrationManager";
 import { PALETTE, PALETTE_HEX, SERIF } from "../game/palette";
@@ -1263,7 +1264,7 @@ export class SkyIslandScene extends Phaser.Scene {
     });
     this.setNarrator(
       "The Lantern-Lighter raises its light toward the tower path. Its lanterns flare, and pale shapes answer from within.",
-      "Lantern-Lighter",
+      null,
     );
     this.playLighterWarningHandoff();
     this.time.delayedCall(2000, () => this.startFirstSpiritEncounterFixed());
@@ -1414,14 +1415,14 @@ export class SkyIslandScene extends Phaser.Scene {
       "The first gate. The lantern-beams eat the words you haven't typed yet — read ahead, and type before the light reaches them.",
       "The second gate. Two scrolls now, on different winds. Read both; save what you can.",
       "The third chamber. Two scrolls at once now.", // unused — idx 2 is the sealed scroll
-      "The fourth chamber. Three scrolls, and the beams are hungry. Triage.",
+      "The fourth chamber. Three scrolls drift into the beams — read the nearest first.",
       "The fifth and final chamber. They fly, three at once. Type before they leave you.",
     ];
     this.setNarrator(templeNames[idx] ?? "");
     this.band.setObjective(
       cfg.count === 1
         ? "Finish the moving scroll before it leaves the path."
-        : `Triage ${cfg.count} moving scrolls before they leave the path.`,
+        : `Seal ${cfg.count} moving scrolls before they drift off the path.`,
     );
 
     // Pick `cfg.count` distinct phrases from the long-phrase bank.
@@ -1928,12 +1929,20 @@ export class SkyIslandScene extends Phaser.Scene {
   // ─── Scholar Etta side encounter ─────────────────────────────────────────
 
   private startEttaEncounter(nextTempleIdx: number): void {
+    const alreadyMet = this.fork1Choice === "help-etta";
     this.setNarrator(
-      "A side chamber off the temple path. A spirit scholar crouches over a single unburned book.",
+      alreadyMet
+        ? "Scholar Etta catches up beside the temple arch, clutching the finished sky-chart to her chest."
+        : "A side chamber off the temple path. A spirit scholar crouches over a single unburned book.",
     );
     this.showEtta();
-    this.time.delayedCall(2000, () => {
-      this.setNarrator(ETTA_LINE, "Etta");
+    this.time.delayedCall(1800, () => {
+      this.setNarrator(
+        alreadyMet
+          ? "“One last star-bearing line before the wind shifts, Portalwright — read it with me?”"
+          : ETTA_LINE,
+        "Etta",
+      );
       this.time.delayedCall(600, () => {
         const helpPos = this.skyOwnedWordPosition(this.ettaSprite, -120, ETTA_HELP_TRIGGER, {
           side: "left",
@@ -2316,7 +2325,7 @@ export class SkyIslandScene extends Phaser.Scene {
           playChime();
           this.clearActiveTargets();
           this.flashBossEyes();
-          this.setNarrator("The spirit's eyes shift colour. Something else stirs within it.");
+          this.setNarrator("The spirit's eyes shift color. Something else stirs within it.");
           this.time.delayedCall(1800, () => {
             if (!this.quietLordFiredInPhase2) {
               this.quietLordFiredInPhase2 = true;
@@ -2588,7 +2597,12 @@ export class SkyIslandScene extends Phaser.Scene {
               "The moth lands on your wrist, wings folding. She is coming with you.",
             );
             this.pulseLanternMothCompanion();
-            this.time.delayedCall(2400, () => this.startTrueNamePassage());
+            promptCompanionName(this, this.store, {
+              companionId: "lantern-moth",
+              defaultName: "Lantern-Moth",
+              promptText: "What will you call your lantern-moth?",
+              onDone: () => this.time.delayedCall(600, () => this.startTrueNamePassage()),
+            });
           },
         });
         const letGoTarget = this.makeLanternMothWord({

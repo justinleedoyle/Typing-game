@@ -430,7 +430,20 @@ export class PortalChamberScene extends Phaser.Scene {
         this.narration.say("hub_first_arrival");
         this.narration.clearAfter(HUB_FIRST_ARRIVAL_CAPTION_MS);
       } else {
-        this.narration.clear();
+        const returnGreetings: Record<string, string> = {
+          "winter-mountain": "hub_return_greeting_winter",
+          "sunken-bell": "hub_return_greeting_sunken",
+          "clockwork-forge": "hub_return_greeting_forge",
+          "sky-island": "hub_return_greeting_sky",
+          "haunted-wood": "hub_return_greeting_wood",
+        };
+        const greetingId = this.hubArrival ? returnGreetings[this.hubArrival] : undefined;
+        if (greetingId) {
+          this.narration.say(greetingId);
+          this.narration.clearAfter(5600);
+        } else {
+          this.narration.clear();
+        }
       }
     } else {
       const battleCleared = !!state.realms["great-battle"]?.cleared;
@@ -440,7 +453,7 @@ export class PortalChamberScene extends Phaser.Scene {
         let releaseAnchor = (): void => {};
         const battleTarget = new TextWordTarget({
           scene: this,
-          word: "defend hearthward",
+          word: "defend holdfast",
           x: this.scale.width / 2,
           y: PORTAL_CALL_WORD_Y,
           fontSize: 36,
@@ -821,7 +834,14 @@ export class PortalChamberScene extends Phaser.Scene {
     const lastCleared = [...REALM_SEQUENCE]
       .reverse()
       .find((id) => state.realms[id]?.cleared) ?? "none";
-    this.narration.say(DESK_LINE_IDS[lastCleared] ?? DESK_LINE_IDS["none"]);
+    const allCleared = REALM_SEQUENCE.every((id) => state.realms[id]?.cleared);
+    const battleCleared = !!state.realms["great-battle"]?.cleared;
+    const deskLineId = battleCleared
+      ? "hub_desk_victory"
+      : allCleared
+        ? "hub_desk_pre_finale_eye"
+        : (DESK_LINE_IDS[lastCleared] ?? DESK_LINE_IDS["none"]);
+    this.narration.say(deskLineId);
     this.drawDeskReflectionCard(lastCleared);
     this.playDeskReflectionWake();
     this.playRunaAttention();
@@ -1093,13 +1113,12 @@ export class PortalChamberScene extends Phaser.Scene {
    *  Each cleared realm reveals one more letter: A→Ag→Aga→Agai→Again→Again. */
   private buildFragment(): string {
     const REALMS = ["winter-mountain", "sunken-bell", "clockwork-forge", "sky-island", "haunted-wood"] as const;
-    const LETTERS = ["A", "Ag", "Aga", "Agai", "Again", "Again."];
+    const LETTERS = ["", "A", "Ag", "Aga", "Agai", "Again"];
     const state = this.store.get();
     const cleared = REALMS.filter((id) => state.realms[id]?.cleared).length;
     if (cleared === 0) return "";
     if (cleared >= 5 && state.realms["great-battle"]?.cleared) return "Again.";
-    if (cleared >= 5) return "";
-    return LETTERS[Math.min(cleared, LETTERS.length - 1)];
+    return LETTERS[Math.min(cleared, LETTERS.length - 1)] ?? "";
   }
 
   private registerNavTarget(
@@ -1215,7 +1234,7 @@ export class PortalChamberScene extends Phaser.Scene {
   private onEnterPortal(sceneKey: string, revisit: boolean): void {
     playChime();
     playPortalWhoosh();
-    this.narration.clear();
+    this.narration.say("hub_portal_opens");
     // The selected target is complete, so leave the room input-quiet while Wren
     // crosses the visible space into the painted threshold.
     this.typingInput.reset();

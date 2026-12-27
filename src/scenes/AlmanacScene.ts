@@ -8,6 +8,7 @@ import {
 } from "../game/almanacLorePages";
 import { PALETTE, PALETTE_HEX, SERIF } from "../game/palette";
 import { UI_CSS, UI_HEX } from "../game/ui/uiTheme";
+import { formatWrenText } from "../game/pronouns";
 import { REALM_LORE, REALM_ORDER } from "../game/realmLore";
 import { RELICS } from "../game/relics";
 import type { SaveStore } from "../game/saveState";
@@ -340,7 +341,7 @@ export class AlmanacScene extends Phaser.Scene {
     this.addPageText(
       LEFT_PAGE_X,
       TOP_TEXT_Y + 160,
-      lore.intro,
+      formatWrenText(lore.intro, state.wrenGender),
       {
         fontSize: "26px",
         color: PAGE_INK,
@@ -348,35 +349,53 @@ export class AlmanacScene extends Phaser.Scene {
       },
     );
 
-    // Right page: ending + satchel
+    // Right page: ending + companion + satchel
     const choices = realmProgress.choices as Record<string, string> | undefined;
     const primaryKey = this.resolveEndingKey(realmId, choices);
     const secondaryKey = this.resolveSecondaryEndingKey(realmId, choices);
-    const primaryText =
-      (primaryKey && lore.endings[primaryKey]) ?? "His path remains unwritten.";
-    const secondaryText =
-      secondaryKey ? (lore.endings[secondaryKey] ?? undefined) : undefined;
+    const companionKey = this.resolveCompanionLoreKey(realmId, state.satchel);
+    const primaryText = formatWrenText(
+      (primaryKey && lore.endings[primaryKey]) ?? "{Poss} path remains unwritten.",
+      state.wrenGender,
+    );
+    const secondaryText = secondaryKey && lore.endings[secondaryKey]
+      ? formatWrenText(lore.endings[secondaryKey]!, state.wrenGender)
+      : undefined;
+    const companionText = companionKey && lore.endings[companionKey]
+      ? formatWrenText(lore.endings[companionKey]!, state.wrenGender)
+      : undefined;
 
-    this.addPageText(RIGHT_PAGE_X, TOP_TEXT_Y, "His path:", {
+    this.addPageText(RIGHT_PAGE_X, TOP_TEXT_Y, formatWrenText("{Poss} path:", state.wrenGender), {
       fontSize: "30px",
       fontStyle: "italic",
       color: PAGE_INK_DIM,
     });
-    this.addPageText(RIGHT_PAGE_X, TOP_TEXT_Y + 60, primaryText, {
-      fontSize: "26px",
+    this.addPageText(RIGHT_PAGE_X, TOP_TEXT_Y + 52, primaryText, {
+      fontSize: "24px",
       color: PAGE_INK,
       wordWrap: { width: PAGE_TEXT_WIDTH },
     });
 
+    let nextRightY = TOP_TEXT_Y + 185;
     if (secondaryText) {
-      this.addPageText(RIGHT_PAGE_X, TOP_TEXT_Y + 180, secondaryText, {
-        fontSize: "26px",
+      this.addPageText(RIGHT_PAGE_X, nextRightY, secondaryText, {
+        fontSize: "24px",
         color: PAGE_INK,
         wordWrap: { width: PAGE_TEXT_WIDTH },
       });
+      nextRightY += 135;
+    }
+    if (companionText) {
+      this.addPageText(RIGHT_PAGE_X, nextRightY, companionText, {
+        fontSize: "22px",
+        fontStyle: "italic",
+        color: PAGE_INK_DIM,
+        wordWrap: { width: PAGE_TEXT_WIDTH },
+      });
+      nextRightY += 118;
     }
 
-    const relicsY = secondaryText ? TOP_TEXT_Y + 420 : TOP_TEXT_Y + 320;
+    const relicsY = Math.max(nextRightY + 12, TOP_TEXT_Y + 340);
 
     const realmRelics = state.satchel
       .map((id) => RELICS[id])
@@ -386,15 +405,17 @@ export class AlmanacScene extends Phaser.Scene {
       this.addPageText(
         RIGHT_PAGE_X,
         relicsY,
-        "He carried away:",
+        formatWrenText("{Subj} carried away:", state.wrenGender),
         {
-          fontSize: "26px",
+          fontSize: "24px",
           fontStyle: "italic",
           color: PAGE_INK_DIM,
         },
       );
       realmRelics.forEach((r, i) => {
-        this.addSatchelRow(RIGHT_PAGE_X, relicsY + 40 + i * 44, r.id, r.name);
+        const customName = state.companionNames?.[r.id];
+        const label = customName ? `${r.name} (“${customName}”)` : r.name;
+        this.addSatchelRow(RIGHT_PAGE_X, relicsY + 36 + i * 42, r.id, label);
       });
     }
 
@@ -492,7 +513,7 @@ export class AlmanacScene extends Phaser.Scene {
     this.addPageText(
       RIGHT_PAGE_X,
       TOP_TEXT_Y + 20,
-      page.body,
+      formatWrenText(page.body, this.store.get().wrenGender),
       {
         fontSize: "26px",
         color: PAGE_INK,
@@ -501,6 +522,22 @@ export class AlmanacScene extends Phaser.Scene {
     );
 
     this.renderPageFooter();
+  }
+
+  /** Returns the companion lore key if this realm's companion joined the satchel. */
+  private resolveCompanionLoreKey(
+    realmId: string,
+    satchel: readonly string[],
+  ): string | undefined {
+    const map: Record<string, { relic: string; loreKey: string }> = {
+      "winter-mountain": { relic: "snow-fox-cub", loreKey: "fox" },
+      "sunken-bell": { relic: "glass-fish", loreKey: "glass" },
+      "clockwork-forge": { relic: "brass-songbird", loreKey: "songbird" },
+      "sky-island": { relic: "lantern-moth", loreKey: "moth" },
+      "haunted-wood": { relic: "wisp-cat", loreKey: "wisp-cat" },
+    };
+    const entry = map[realmId];
+    return entry && satchel.includes(entry.relic) ? entry.loreKey : undefined;
   }
 
   /** Returns the primary (fork1) lore ending key for a realm. */
@@ -514,8 +551,10 @@ export class AlmanacScene extends Phaser.Scene {
         // fork1: "huntress" | "firefly" — both match lore keys directly
         return choices["fork1"];
       case "sunken-bell":
-        // fork1: "chant" | "force"; lore only has "chant" for this arm
-        return choices["fork1"] === "chant" ? "chant" : undefined;
+        // fork1: "chant" | "force"
+        if (choices["fork1"] === "chant") return "chant";
+        if (choices["fork1"] === "force") return "force";
+        return undefined;
       case "clockwork-forge":
         // choices.ending is e.g. "forn-peaceful" — extract the fork1 part
         return choices["ending"]?.split("-")[0]; // "forn" | "cabal"

@@ -1,17 +1,7 @@
 // Per-page Almanac lore. Each entry is keyed by the same ID that scenes push
-// into `saveState.almanacLore` at narrative beats. The Almanac displays the
-// title + body when the page is stamped; an unstamped page does not render.
-//
-// §5.5.6 and §5.5.7 lock the Winter + Sunken page titles. §5.5.8 leaves the
-// remaining realms as sketches — Forge, Sky, and Wood titles + bodies here
-// are original Almanac-voice prose grounded in the sketch beats; revise
-// freely without code changes.
-//
-// §5.5.8 PROSE PASS (done): the 13 unspecced Forge/Sky/Wood bodies (every page
-// except the three realm true-name pages, whose text is locked by §5.5.8) were
-// lifted to the ambitious register — anchored to the sketch beats + §5.5.9
-// companion/fork canon, preserving the strongest existing lines. Bodies are
-// sized to the Almanac reader's ~19-line page budget (26px / 620px wrap).
+// into `saveState.almanacLore` at narrative beats.
+// Wren pronouns use {subj}/{obj}/{poss}/{refl}/{kid} tokens resolved via
+// formatWrenText() so every page matches saveState.wrenGender.
 
 export interface AlmanacLorePage {
   realmId: string;
@@ -33,28 +23,28 @@ export const ALMANAC_LORE_PAGES: Record<string, AlmanacLorePage> = {
     realmId: "winter-mountain",
     title: "The Wounded Fox's Name",
     body:
-      "The fox lay curled in the snow, breath shallow. When Wren said “I mean no harm” she did not run. She watched him from the pines for the rest of the climb. Her name, Runa later guessed, was something close to kindness in a small shape.",
+      "The fox lay curled in the snow, breath shallow. When Wren said “I mean no harm” she did not run. She watched {obj} from the pines for the rest of the climb. Her name, Runa later guessed, was something close to kindness in a small shape.",
   },
 
   "the-huntress-song": {
     realmId: "winter-mountain",
     title: "The Huntress's Song",
     body:
-      "The huntress sang four short lines as she walked beside him: nothing in any tongue Wren recognized, but the wolves stopped following. She said it was an old song — her mother had sung it to her, and so had her mother before. She gave Wren her horn at the pass and turned back into the snow.",
+      "Sigrid sang four short lines as she walked beside {obj}: nothing in any tongue Wren recognized, but the wolves stopped following. She said it was an old song — her mother had sung it to her, and so had her mother before. She gave Wren her horn at the pass and turned back into the snow.",
   },
 
   "the-firefly-trail": {
     realmId: "winter-mountain",
     title: "The Firefly Trail",
     body:
-      "Three fireflies hovered, patient, between the pines. They drifted up only when Wren followed, never when he stopped. He chased them into a hollow tree at the summit where a small paper lantern had been waiting longer than anyone living. He carried it down with him.",
+      "Three fireflies hovered, patient, between the pines. They drifted up only when Wren followed, never when {subj} stopped. {Subj} chased them into a hollow tree at the summit where a small paper lantern had been waiting longer than anyone living. {Subj} carried it down with {obj}.",
   },
 
   "the-pack-leader-true-name": {
     realmId: "winter-mountain",
     title: "The Pack Leader's True Name",
     body:
-      "The old wolf's true name was the long winter, the still hand, the patient grief. Wren spoke it whole, and the wolf lay down. He understood then that the pack had not been hunting him so much as running from the same thing he was.",
+      "The old wolf's true name was the long winter, the still hand, the patient grief. Wren spoke it whole, and the wolf lay down. {Subj} understood then that the pack had not been hunting {obj} so much as running from the same thing {subj} {was}.",
   },
 
   "wayshrine-runes": {
@@ -93,7 +83,7 @@ export const ALMANAC_LORE_PAGES: Record<string, AlmanacLorePage> = {
     realmId: "sunken-bell",
     title: "The Bell's Tongue, a Song",
     body:
-      "The clapper was warm to the touch, which Wren had not expected. He pried it free and the bell went silent for the last time. The tide turned, and the kingdom of Tide-Glass began the long process of remembering how to breathe its own air.",
+      "The clapper was warm to the touch, which Wren had not expected. {Subj} pried it free and the bell went silent for the last time. The tide turned, and the kingdom of Tide-Glass began the long process of remembering how to breathe its own air.",
   },
 
   "the-wardens-true-name": {
@@ -116,7 +106,7 @@ export const ALMANAC_LORE_PAGES: Record<string, AlmanacLorePage> = {
     realmId: "clockwork-forge",
     title: "The Golem-Keeper's Code",
     body:
-      "Gregor set two words on the bench — walk, and WALK — and made Wren say which was which. Lowercase, the golem shifted its weight. Capitalized, it stood and obeyed. “A small letter is a suggestion, lad,” he said, tapping the brass. “A big one is an order. Forge folk have known the difference for three centuries. Don't you go unlearning it.”",
+      "Gregor set two words on the bench — walk, and WALK — and made Wren say which was which. Lowercase, the golem shifted its weight. Capitalized, it stood and obeyed. “A small letter is a suggestion, {kid},” he said, tapping the brass. “A big one is an order. Forge folk have known the difference for three centuries. Don't you go unlearning it.”",
   },
 
   "the-broken-bellows": {
@@ -151,7 +141,7 @@ export const ALMANAC_LORE_PAGES: Record<string, AlmanacLorePage> = {
     realmId: "clockwork-forge",
     title: "The Forge's True Name",
     body:
-      "The Forge spoke its own ending: the forge breathes. the brass remembers. its makers are remembered. Wren typed it whole. The fire dimmed once and held a steadier color, the brass began to cool, and the great old place sighed for the first time in three hundred years.",
+      "The Forge spoke its own ending when the great bellows eased: the fire breathes. the brass remembers. its makers are honored. Wren typed it whole, and the great old foundry cooled to a steady, working warmth.",
   },
 
   // ─── Sky-Island of Lanterns ────────────────────────────────────────────────
@@ -160,35 +150,35 @@ export const ALMANAC_LORE_PAGES: Record<string, AlmanacLorePage> = {
     realmId: "sky-island",
     title: "The Lantern-Lighter's Vigil",
     body:
-      "A child-spirit tended the great beacon, moving along the rails with a taper that never burned down. “I light them, and I count them,” she said. “That is the whole of my work. Miscount, and the island falls.” She had been counting for two hundred years and was not tired — counting, she explained, is not the sort of thing that tires you, if you love the things you count. She let Wren help with the row along the railing, and corrected him, kindly, twice.",
+      "A child-spirit tended the great beacon, moving along the rails with a taper that never burned down. “I light them, and I count them,” she said. “That is the whole of my work. Miscount, and the island falls.” She had been counting for two hundred years and was not tired — counting, she explained, is not the sort of thing that tires you, if you love the things you count. She let Wren help with the row along the railing, and corrected {obj}, kindly, twice.",
   },
 
   "scholar-ettas-last-volume": {
     realmId: "sky-island",
     title: "Scholar Etta's Last Volume",
     body:
-      "Scholar Etta had been writing her sky-chart for forty years and was three measurements short of finished. She would not put down the pen — could not, her hand had forgotten how — until Wren typed those last three for her. Then she pressed the ledger into his arms, heavy as a paving-stone, and asked him to carry it down to the library at Holdfast. She did not seem to know, or did not wish to know, that the library had burned long ago. Wren took it anyway. Some promises are worth keeping to a place that is gone.",
+      "Scholar Etta had been writing her sky-chart for forty years and was three measurements short of finished. She would not put down the pen — could not, her hand had forgotten how — until Wren typed those last three for her. Then she pressed the ledger into {poss} arms, heavy as a paving-stone, and asked {obj} to carry it home to Holdfast, where the portal library still kept a quiet shelf waiting for her ink.",
   },
 
   "the-five-temple-riddles": {
     realmId: "sky-island",
     title: "The Five Temple Riddles",
     body:
-      "At each lantern-temple a phrase had been cut into the rim of the great lamp, longer than the one before — a line, then a couplet, then a whole verse. The lanterns would not rise until the phrase was read entire, without a stumble. By the fifth temple Wren was reading full sentences at speed, the way you read a thing you have stopped being afraid of. Each lamp he lit drew the island a little higher into the gold air, until Holdfast itself was a far green smudge below.",
+      "At each lantern-temple a phrase had been cut into the rim of the great lamp, longer than the one before — a line, then a couplet, then a whole verse. The lanterns would not rise until the phrase was read entire, without a stumble. By the fifth temple Wren was reading full sentences at speed, the way you read a thing you have stopped being afraid of. Each lamp {subj} lit drew the island a little higher into the gold air, until Holdfast itself was a far green smudge below.",
   },
 
   "the-scholar-spirits-riddles": {
     realmId: "sky-island",
     title: "The Scholar-Spirit's Riddles",
     body:
-      "The Scholar-Spirit asked three riddles, each the length of a paragraph, each wanting a whole sentence back. The first asked what survives a fire. The second asked what light owes the dark. The third Wren answered correctly and could not, afterward, remember a word of — not the question, not his answer, only that it had been true. She listened to all three with her head tilted, the way scholars do, and when he had finished she opened her hands and let the wind take her notes — two hundred years of them, out over the railing and gone.",
+      "The Scholar-Spirit asked three riddles, waiting for steady words back. The first asked what endures the dark. The second asked what a lantern owes the moth. The third Wren answered correctly and could not, afterward, remember a word of — not the question, not {poss} answer, only that it had been true. She listened to all three with her head tilted, the way scholars do, and when {subj} had finished she opened her hands and let the wind carry her notes out across the golden clouds.",
   },
 
   "the-sky-true-name": {
     realmId: "sky-island",
     title: "The Sky-Island's True Name",
     body:
-      "The Sky-Island spoke its own ending: the sky remembers every page that ever lit. nothing burned is truly gone. Wren typed it whole. The beacon flared once, the lanterns brightened in sequence along the railings, and the island rose to its proper height for the first time in years.",
+      "The Sky-Island answered when the last lantern held steady: every page that ever lit belongs to the air above. Wren typed it whole. The beacon flared once, the lanterns brightened in sequence along the railings, and the island rose to its proper height for the first time in years.",
   },
 
   // ─── Haunted Wood ──────────────────────────────────────────────────────────
@@ -197,7 +187,7 @@ export const ALMANAC_LORE_PAGES: Record<string, AlmanacLorePage> = {
     realmId: "haunted-wood",
     title: "The Crossroads Ghost",
     body:
-      "At the first crossroads a ghost stood waiting between the four paths, patient as a signpost. “I don't remember which way I came,” she said. “Could you tell me which way you came?” Wren told her — pointed back the way he had walked, the fog already closing over it. She thanked him as though he had handed her something far larger than a direction. Then she chose a fifth way, one Wren had not seen until she stepped onto it, and walked off into the trees without looking back.",
+      "At the first crossroads a ghost stood waiting between the four paths, patient as a signpost. “I don't remember which way I came,” she said. “Could you tell me which way you came?” Wren told her — pointed back the way {subj} had walked, the fog already closing over it. She thanked {obj} as though {subj} had handed her something far larger than a direction. Then she chose a fifth way, one Wren had not seen until she stepped onto it, and walked off into the trees without looking back.",
   },
 
   "ingas-name": {
@@ -211,7 +201,7 @@ export const ALMANAC_LORE_PAGES: Record<string, AlmanacLorePage> = {
     realmId: "haunted-wood",
     title: "Punctuation Warding",
     body:
-      "Each direction at the crossroads answered to a punctuation mark: a period north, a question mark east, an exclamation south, a comma west. “The marks are old wards,” Inga told him, “older than the wood. They hold open the path you face, and hold shut all the others. Mind your turning.” Wren learned to pivot mid-word — to set a comma and wheel west, to stop a charge from the north with one hard period — until the warding felt less like spelling and more like footwork.",
+      "Each direction at the crossroads answered to a punctuation mark: a period north, a question mark east, an exclamation south, a comma west. “The marks are old wards,” Inga told {obj}, “older than the wood. They hold open the path you face, and hold shut all the others. Mind your turning.” Wren learned to pivot mid-word — to set a comma and wheel west, to stop a charge from the north with one hard period — until the warding felt less like spelling and more like footwork.",
   },
 
   "ghost-kings-true-name": {
@@ -225,7 +215,7 @@ export const ALMANAC_LORE_PAGES: Record<string, AlmanacLorePage> = {
     realmId: "haunted-wood",
     title: "The Wood's True Name",
     body:
-      "The Wood spoke its own ending: we are remembered. we are quiet. but we are not silent. Wren typed it whole. The fog lifted off the path, the crossroads markers fell, and the ghosts walked at last in the directions they had always meant to.",
+      "The Wood spoke its own ending: quiet does not mean forgotten. Wren typed it whole. The fog lifted off the path, the crossroads markers fell, and the ghosts walked at last in the directions they had always meant to.",
   },
 };
 

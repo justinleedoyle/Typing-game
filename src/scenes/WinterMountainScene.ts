@@ -6,7 +6,15 @@ import { playCompanionChirp, playFrostShatter, playThunderclap } from "../audio/
 import { playClaim } from "../audio/claim";
 import { playDamageThud } from "../audio/damageThud";
 import { playWaveSting } from "../audio/waveSting";
-import { flashDamageVignette } from "../game/vfx";
+import {
+  flashDamageVignette,
+  playCameraPunch,
+  playForkedLightning,
+  playFrostShatter as playFrostShatterVfx,
+  playHitStop,
+} from "../game/vfx";
+import { loadTextureOnce, preloadPortraitBusts } from "../game/assets";
+import { attachLoadingOverlay } from "../game/ui/loadingOverlay";
 import { HeartSoulHud } from "../game/heartSoulHud";
 import { promptCompanionName } from "../game/ui/namePromptOverlay";
 import {
@@ -17,7 +25,7 @@ import { NarrationManager } from "../game/narrationManager";
 import { showAlmanacStampCard } from "../game/ui/almanacStamp";
 import { ConsoleBand } from "../game/ui/consoleBand";
 import { PauseOverlay } from "../game/ui/pauseOverlay";
-import runaPortrait from "../../art/runa/runa-front.png";
+import runaPortrait from "../../art/runa/runa-front.webp";
 import { PALETTE_HEX, SERIF } from "../game/palette";
 import { flashQuietLordFragment, playQuietLordIntrusion } from "../game/quietLordIntrusion";
 import { isPuristToggleKey, togglePuristMode } from "../game/purist";
@@ -80,8 +88,8 @@ import {
   preloadWren,
   setWrenPose,
 } from "../game/wren";
-import winterBackdrop from "../../art/references/winter-mountain-clean.png";
-import snowFoxSprite from "../../art/companions/snow-fox.png";
+import winterBackdrop from "../../art/references/winter-mountain-clean.webp";
+import snowFoxSprite from "../../art/companions/snow-fox.webp";
 
 // Danger ramps in over the LAST 60% of a wolf's advance — earlier portion
 // stays cream so players can read the word, then it shifts red as the wolf
@@ -340,12 +348,14 @@ export class WinterMountainScene extends Phaser.Scene {
   }
 
   preload(): void {
-    this.load.image("winter-backdrop", winterBackdrop);
-    this.load.image("band-portrait-runa", runaPortrait);
+    attachLoadingOverlay(this, "Climbing into the snow…");
+    loadTextureOnce(this, "winter-backdrop", winterBackdrop);
+    loadTextureOnce(this, "band-portrait-runa", runaPortrait);
+    preloadPortraitBusts(this);
     preloadWren(this);
     preloadWolves(this);
     preloadWinterNpcs(this);
-    this.load.image("winter-companion-snow-fox", snowFoxSprite);
+    loadTextureOnce(this, "winter-companion-snow-fox", snowFoxSprite);
   }
 
   create(): void {
@@ -2047,6 +2057,8 @@ export class WinterMountainScene extends Phaser.Scene {
         durationMs: 520,
       });
       this.cameras.main.shake(180, 0.003);
+      playHitStop(this, 45);
+      playCameraPunch(this, 1.024, 200);
       boss.attachWord();
     });
   }
@@ -2525,9 +2537,12 @@ export class WinterMountainScene extends Phaser.Scene {
     });
     this.cameras.main.flash(220, 240, 230, 200);
     playThunderclap();
+    playHitStop(this, 40);
+    playCameraPunch(this, 1.018, 160);
     this.playWrenTrailAction();
 
     for (const w of others) {
+      playForkedLightning(this, w.container.x, w.container.y - 88, PALETTE_HEX.frost);
       this.playWinterSpellLine(
         this.wrenContainer.x,
         this.wrenContainer.y - 116,
@@ -2563,6 +2578,7 @@ export class WinterMountainScene extends Phaser.Scene {
     });
     this.cameras.main.flash(220, 150, 200, 240);
     playFrostShatter();
+    playHitStop(this, 45);
 
     let nearest = others[0]!;
     let best = Infinity;
@@ -2573,6 +2589,7 @@ export class WinterMountainScene extends Phaser.Scene {
         nearest = w;
       }
     }
+    playFrostShatterVfx(this, nearest.container.x, nearest.container.y - 88, PALETTE_HEX.frost);
     this.playWinterSpellLine(
       source.container.x,
       source.container.y - 98,

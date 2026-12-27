@@ -68,25 +68,29 @@ import {
 } from "../game/wren";
 import { playBellToll } from "../audio/bellToll";
 import type { DevFinalePhase } from "../game/devUnlock";
-import greatBattleBackdrop from "../../art/references/great-battle-clean.png";
-import runaPortrait from "../../art/runa/runa-front.png";
-import finaleWolfSprite from "../../art/wolf/wolf-pack.png";
-import finaleBellGhostSprite from "../../art/bell/ghost.png";
-import finaleGolemSprite from "../../art/forge/golem.png";
-import finaleLanternSpiritSprite from "../../art/sky/lantern-spirit.png";
-import finaleWoodGhostSprite from "../../art/wood/ghost.png";
-import snowFoxSprite from "../../art/companions/snow-fox.png";
-import glassFishSprite from "../../art/companions/glass-fish.png";
-import brassSongbirdSprite from "../../art/companions/brass-songbird.png";
-import lanternMothSprite from "../../art/companions/lantern-moth.png";
-import wispCatSprite from "../../art/companions/wisp-cat.png";
-import allyHuntressSprite from "../../art/winter/huntress.png";
-import allyOlinSprite from "../../art/bell/olin.png";
-import allyAurlandSprite from "../../art/bell/aurland.png";
-import allyFornSprite from "../../art/forge/forn.png";
-import allyEttaSprite from "../../art/sky/etta.png";
-import allyGhostKingSprite from "../../art/wood/ghost-king.png";
-import allySiblingSprite from "../../art/sibling/sibling-front.png";
+import { loadTextureOnce, preloadPortraitBusts } from "../game/assets";
+import { attachLoadingOverlay } from "../game/ui/loadingOverlay";
+import { playCameraPunch, playHitStop } from "../game/vfx";
+import greatBattleBackdrop from "../../art/references/great-battle-clean.webp";
+import runaPortrait from "../../art/runa/runa-front.webp";
+import finaleWolfSprite from "../../art/wolf/wolf-pack.webp";
+import finaleBellGhostSprite from "../../art/bell/ghost.webp";
+import finaleGolemSprite from "../../art/forge/golem.webp";
+import finaleLanternSpiritSprite from "../../art/sky/lantern-spirit.webp";
+import finaleWoodGhostSprite from "../../art/wood/ghost.webp";
+import snowFoxSprite from "../../art/companions/snow-fox.webp";
+import glassFishSprite from "../../art/companions/glass-fish.webp";
+import brassSongbirdSprite from "../../art/companions/brass-songbird.webp";
+import lanternMothSprite from "../../art/companions/lantern-moth.webp";
+import wispCatSprite from "../../art/companions/wisp-cat.webp";
+import allyHuntressSprite from "../../art/winter/huntress.webp";
+import allyOlinSprite from "../../art/bell/olin.webp";
+import allyAurlandSprite from "../../art/bell/aurland.webp";
+import allyFornSprite from "../../art/forge/forn.webp";
+import allyEttaSprite from "../../art/sky/etta.webp";
+import allyGhostKingSprite from "../../art/wood/ghost-king.webp";
+import allySiblingSprite from "../../art/sibling/sibling-front.webp";
+import allyMagnusSprite from "../../art/sibling/magnus-front.webp";
 
 // ─── Scene data ────────────────────────────────────────────────────────────────
 
@@ -108,7 +112,6 @@ const WALL_WARD = {
 const QUIET_LORD_FOOT_Y = 660;
 const QUIET_LORD_AURA_Y = QUIET_LORD_FOOT_Y - 250;
 const QUIET_LORD_NAME_Y = QUIET_LORD_FOOT_Y - 280;
-const QUIET_LORD_EYE_Y = QUIET_LORD_FOOT_Y - 370;
 const QUIET_LORD_CLAIM_Y = QUIET_LORD_FOOT_Y - 70;
 const QUIET_LORD_HIT_Y = QUIET_LORD_FOOT_Y - 52;
 const FINAL_AGAIN_FONT_SIZE = 64;
@@ -651,26 +654,29 @@ export class GreatBattleScene extends Phaser.Scene {
   }
 
   preload(): void {
-    this.load.image("great-battle-backdrop", greatBattleBackdrop);
-    this.load.image("band-portrait-runa", runaPortrait);
-    this.load.image("finale-wolf-pack", finaleWolfSprite);
-    this.load.image("finale-bell-ghost", finaleBellGhostSprite);
-    this.load.image("finale-forge-golem", finaleGolemSprite);
-    this.load.image("finale-lantern-spirit", finaleLanternSpiritSprite);
-    this.load.image("finale-wood-ghost", finaleWoodGhostSprite);
-    this.load.image("finale-companion-snow-fox", snowFoxSprite);
-    this.load.image("finale-companion-glass-fish", glassFishSprite);
-    this.load.image("finale-companion-brass-songbird", brassSongbirdSprite);
-    this.load.image("finale-companion-lantern-moth", lanternMothSprite);
-    this.load.image("finale-companion-wisp-cat", wispCatSprite);
-    this.load.image("finale-ally-huntress", allyHuntressSprite);
-    this.load.image("finale-ally-olin", allyOlinSprite);
-    this.load.image("finale-ally-aurland", allyAurlandSprite);
-    this.load.image("finale-ally-forn", allyFornSprite);
-    this.load.image("finale-ally-etta", allyEttaSprite);
-    this.load.image("finale-ally-ghost-king", allyGhostKingSprite);
-    this.load.image("finale-ally-sibling", allySiblingSprite);
+    attachLoadingOverlay(this, "Lighting the Holdfast wall…");
+    loadTextureOnce(this, "great-battle-backdrop", greatBattleBackdrop);
+    loadTextureOnce(this, "band-portrait-runa", runaPortrait);
+    loadTextureOnce(this, "finale-wolf-pack", finaleWolfSprite);
+    loadTextureOnce(this, "finale-bell-ghost", finaleBellGhostSprite);
+    loadTextureOnce(this, "finale-forge-golem", finaleGolemSprite);
+    loadTextureOnce(this, "finale-lantern-spirit", finaleLanternSpiritSprite);
+    loadTextureOnce(this, "finale-wood-ghost", finaleWoodGhostSprite);
+    loadTextureOnce(this, "finale-companion-snow-fox", snowFoxSprite);
+    loadTextureOnce(this, "finale-companion-glass-fish", glassFishSprite);
+    loadTextureOnce(this, "finale-companion-brass-songbird", brassSongbirdSprite);
+    loadTextureOnce(this, "finale-companion-lantern-moth", lanternMothSprite);
+    loadTextureOnce(this, "finale-companion-wisp-cat", wispCatSprite);
+    loadTextureOnce(this, "finale-ally-huntress", allyHuntressSprite);
+    loadTextureOnce(this, "finale-ally-olin", allyOlinSprite);
+    loadTextureOnce(this, "finale-ally-aurland", allyAurlandSprite);
+    loadTextureOnce(this, "finale-ally-forn", allyFornSprite);
+    loadTextureOnce(this, "finale-ally-etta", allyEttaSprite);
+    loadTextureOnce(this, "finale-ally-ghost-king", allyGhostKingSprite);
+    loadTextureOnce(this, "finale-ally-sibling", allySiblingSprite);
+    loadTextureOnce(this, "finale-ally-magnus", allyMagnusSprite);
     preloadSatchelIcons(this, this.effectiveSatchel() ?? []);
+    preloadPortraitBusts(this);
     preloadQuietLord(this);
     preloadWren(this);
   }
@@ -2195,6 +2201,10 @@ export class GreatBattleScene extends Phaser.Scene {
   }
 
   private stageWallAllies(satchel: readonly string[]): void {
+    const siblingKey =
+      this.store.get().wrenGender === "boy" && this.textures.exists("finale-ally-magnus")
+        ? "finale-ally-magnus"
+        : "finale-ally-sibling";
     const specs: Array<{ id: string; key: string; required: boolean; x: number; y: number; h: number }> = [
       { id: "huntress", key: "finale-ally-huntress", required: satchel.includes("hunters-horn"), x: 240, y: 806, h: 162 },
       { id: "olin", key: "finale-ally-olin", required: satchel.includes("quiet-chant"), x: 356, y: 814, h: 154 },
@@ -2202,7 +2212,7 @@ export class GreatBattleScene extends Phaser.Scene {
       { id: "forn", key: "finale-ally-forn", required: satchel.includes("bellows-hammer"), x: 1446, y: 812, h: 164 },
       { id: "etta", key: "finale-ally-etta", required: satchel.includes("ettas-ledger"), x: 1564, y: 814, h: 148 },
       { id: "ghost-king", key: "finale-ally-ghost-king", required: satchel.includes("ghost-kings-promise"), x: 1692, y: 800, h: 184 },
-      { id: "sibling", key: "finale-ally-sibling", required: true, x: 140, y: 822, h: 142 },
+      { id: "sibling", key: siblingKey, required: true, x: 140, y: 822, h: 148 },
     ];
     for (const s of specs) {
       if (!s.required || !this.textures.exists(s.key)) continue;
@@ -3440,6 +3450,8 @@ export class GreatBattleScene extends Phaser.Scene {
 
     this.band.setObjective("Face the Quiet Lord; watch for realm facets.");
     this.drawQuietLord(this.isForceDuel, this.isKindnessDuel);
+    playHitStop(this, 50);
+    playCameraPunch(this, 1.028, 220);
 
     const lordX = this.quietLordContainer.x;
     const lordY = this.quietLordContainer.y + QUIET_LORD_FOOT_Y;
@@ -3498,14 +3510,7 @@ export class GreatBattleScene extends Phaser.Scene {
     const lordFigure = this.add.container(0, 0);
     const lordSprite = makeQuietLordSprite(this).setPosition(0, QUIET_LORD_FOOT_Y);
     if (forceDuel) lordSprite.setTint(0xd6ecff);
-
-    const eyes = this.add.graphics();
-    const eyeColor = 0x7fd4ff;
-    const eyeAlpha = forceDuel ? 1.0 : 0.9;
-    eyes.fillStyle(eyeColor, eyeAlpha);
-    eyes.fillEllipse(-26, QUIET_LORD_EYE_Y, 18, 5);
-    eyes.fillEllipse(26, QUIET_LORD_EYE_Y, 18, 5);
-    lordFigure.add([lordSprite, eyes]);
+    lordFigure.add(lordSprite);
 
     // §5.5.11 — ≥3 kindness relics: Lord is slightly smaller (he shrinks rather than cracks)
     if (kindnessDuel) {
@@ -5163,8 +5168,12 @@ export class GreatBattleScene extends Phaser.Scene {
     warm.fillRect(0, 0, width, height);
 
     // Sibling homecoming sprite.
-    if (this.textures.exists("finale-ally-sibling")) {
-      const sib = this.add.image(width * 0.25, height * 0.84, "finale-ally-sibling").setOrigin(0.5, 1).setDepth(2);
+    const sibKey =
+      isBoy && this.textures.exists("finale-ally-magnus")
+        ? "finale-ally-magnus"
+        : "finale-ally-sibling";
+    if (this.textures.exists(sibKey)) {
+      const sib = this.add.image(width * 0.25, height * 0.84, sibKey).setOrigin(0.5, 1).setDepth(2);
       sib.setScale(310 / sib.height);
     }
 

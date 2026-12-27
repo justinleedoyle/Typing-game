@@ -39,6 +39,7 @@ import {
 } from "./movingWordMath";
 import { PALETTE_HEX } from "./palette";
 import type { ClaimMods, TypingInputController } from "./typingInput";
+import { playEnemyShatter } from "./vfx";
 import { TextWordTarget } from "./wordTarget";
 
 export interface MovingWordEnemyConfig {
@@ -742,15 +743,18 @@ export class MovingWordEnemy {
   }
 
   private playDefeatImpact(): void {
+    const color =
+      this.cfg.defeatImpactColor ??
+      this.cfg.claimLineColor ??
+      (this.cfg.burstColor === null ? undefined : this.cfg.burstColor);
+    const offsetY =
+      this.cfg.defeatImpactOffsetY ??
+      Math.min(-38, this.anchorOffsetY * 0.58);
+    playEnemyShatter(this.cfg.scene, this.cfg.container.x, this.cfg.container.y + offsetY, color);
     playBodyImpact(this.cfg.scene, this.cfg.container, {
       kind: this.cfg.defeatImpactKind ?? "mote",
-      color:
-        this.cfg.defeatImpactColor ??
-        this.cfg.claimLineColor ??
-        (this.cfg.burstColor === null ? undefined : this.cfg.burstColor),
-      offsetY:
-        this.cfg.defeatImpactOffsetY ??
-        Math.min(-38, this.anchorOffsetY * 0.58),
+      color,
+      offsetY,
       depth: 51,
       ringRadius: 42,
       count: 10,

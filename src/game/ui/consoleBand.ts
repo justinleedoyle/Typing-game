@@ -13,6 +13,7 @@ import Phaser from "phaser";
 import { SERIF } from "../palette";
 import { RELICS } from "../relics";
 import { satchelIconFor } from "./satchelIcons";
+import { portraitKeyForSpeaker } from "../assets";
 import { attachRelicTooltip } from "./relicTooltips";
 import { UI_HEX } from "./uiTheme";
 
@@ -357,8 +358,10 @@ export class ConsoleBand {
    *  to an intentional monogram inside the frame instead of an empty box. */
   setPortrait(textureKey?: string, name?: string): void {
     const trimmedName = name?.trim() ?? "";
+    const bustKey = portraitKeyForSpeaker(this.scene, trimmedName);
     const resolvedTextureKey =
-      textureKey && this.scene.textures.exists(textureKey) ? textureKey : "";
+      bustKey ??
+      (textureKey && this.scene.textures.exists(textureKey) ? textureKey : "");
     const portraitKey = `${resolvedTextureKey}\n${trimmedName}`;
     if (this.portraitInitialized && portraitKey === this.renderedPortraitKey) {
       return;

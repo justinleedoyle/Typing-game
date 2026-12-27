@@ -56,47 +56,9 @@ const COMPANION_IDS: readonly string[] = [
   "wisp-cat",
 ];
 
-// Painted satchel icons — bulk-imported so a new relic/companion art file is
-// picked up without editing a list here. The relic id IS its icon filename
-// (art/relics/<id>.png); companions reuse their creature sprite
-// (art/companions/<file>.png), and only the snow-fox's file name differs from its
-// id. Missing files just fall back to a text bullet, so partial art is fine.
-const RELIC_ICON_URLS = import.meta.glob("../../art/relics/*.png", {
-  eager: true,
-  query: "?url",
-  import: "default",
-}) as Record<string, string>;
-const COMPANION_ICON_URLS = import.meta.glob("../../art/companions/*.png", {
-  eager: true,
-  query: "?url",
-  import: "default",
-}) as Record<string, string>;
-
-const COMPANION_ICON_FILE: Record<string, string> = {
-  "snow-fox-cub": "snow-fox",
-  "glass-fish": "glass-fish",
-  "brass-songbird": "brass-songbird",
-  "lantern-moth": "lantern-moth",
-  "wisp-cat": "wisp-cat",
-};
-
-/** Resolve `<dir>/<name>.png` to its bundled URL from a glob map. */
-function globUrl(urls: Record<string, string>, name: string): string | undefined {
-  for (const [path, url] of Object.entries(urls)) {
-    if (path.endsWith(`/${name}.png`)) return url;
-  }
-  return undefined;
-}
-
-/** The Phaser texture key + source URL for a satchel id's icon, or null if no
- *  art file exists for it yet. */
-function iconFor(id: string): { key: string; url: string } | null {
-  const file = COMPANION_ICON_FILE[id];
-  const url = file
-    ? globUrl(COMPANION_ICON_URLS, file)
-    : globUrl(RELIC_ICON_URLS, id);
-  return url ? { key: `almanac-icon-${id}`, url } : null;
-}
+import { loadTextureOnce } from "../game/assets";
+import { preloadSatchelIcons, satchelIconFor } from "../game/ui/satchelIcons";
+import almanacUiBackdrop from "../../art/references/almanac-ui.webp";
 
 // Quiet Lord's fragment per cleared-realm count, per §5.5.10. The period
 // only clicks in at the finale, not at the 5th realm boss — so count=5 is
@@ -149,12 +111,8 @@ export class AlmanacScene extends Phaser.Scene {
   }
 
   preload(): void {
-    // Load every satchel icon that has art (relics + companions). Keyed by id;
-    // ids without a file are simply skipped (the row falls back to a bullet).
-    for (const id of Object.keys(RELICS)) {
-      const icon = iconFor(id);
-      if (icon) this.load.image(icon.key, icon.url);
-    }
+    preloadSatchelIcons(this, Object.keys(RELICS));
+    loadTextureOnce(this, "almanac-ui-backdrop", almanacUiBackdrop);
   }
 
   create(): void {
@@ -1034,7 +992,7 @@ export class AlmanacScene extends Phaser.Scene {
     g.lineBetween(58, -height / 2 + 8, 58, height / 2 - 8);
     c.add(g);
 
-    const icon = iconFor(id);
+    const icon = satchelIconFor(id);
     if (icon && this.textures.exists(icon.key)) {
       const img = this.add.image(30, 0, icon.key).setOrigin(0.5);
       img.setScale(38 / Math.max(1, img.height));
@@ -1131,7 +1089,7 @@ export class AlmanacScene extends Phaser.Scene {
    *  Falls back to a text bullet when the id has no art yet. Both objects join
    *  pageTexts so they're cleared on page turn. */
   private addSatchelRow(x: number, y: number, id: string, name: string): void {
-    const icon = iconFor(id);
+    const icon = satchelIconFor(id);
     if (icon && this.textures.exists(icon.key)) {
       const img = this.add.image(x + 17, y + 14, icon.key).setOrigin(0.5, 0.5);
       img.setScale(34 / Math.max(1, img.height));
@@ -1595,6 +1553,19 @@ export class AlmanacScene extends Phaser.Scene {
   private drawBook(): void {
     const g = this.bookGraphics;
     g.clear();
+
+    if (
+      this.textures.exists("almanac-ui-backdrop") &&
+      !this.children.getByName("almanac-ui-art")
+    ) {
+      const art = this.add
+        .image(BOOK_X + BOOK_WIDTH / 2, BOOK_Y + BOOK_HEIGHT / 2, "almanac-ui-backdrop")
+        .setName("almanac-ui-art")
+        .setDisplaySize(BOOK_WIDTH + 96, BOOK_HEIGHT + 86)
+        .setAlpha(0.28)
+        .setDepth(-12);
+      void art;
+    }
 
     // Soft shadow under the book.
     g.fillStyle(0x000000, 0.4);

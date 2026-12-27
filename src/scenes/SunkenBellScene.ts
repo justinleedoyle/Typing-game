@@ -71,14 +71,17 @@ import {
 } from "../game/wren";
 import { ConsoleBand } from "../game/ui/consoleBand";
 import { preloadSatchelIcons } from "../game/ui/satchelIcons";
-import runaPortrait from "../../art/runa/runa-front.png";
-import sunkenBellBackdrop from "../../art/references/sunken-bell-clean.png";
-import bellGhostSprite from "../../art/bell/ghost.png";
-import bellWardenSprite from "../../art/bell/bell-warden.png";
-import olinSprite from "../../art/bell/olin.png";
-import aurlandSprite from "../../art/bell/aurland.png";
-import glassFishSprite from "../../art/companions/glass-fish.png";
-import snowFoxSprite from "../../art/companions/snow-fox.png";
+import { loadTextureOnce, preloadPortraitBusts } from "../game/assets";
+import { attachLoadingOverlay } from "../game/ui/loadingOverlay";
+import runaPortrait from "../../art/runa/runa-front.webp";
+import sunkenBellBackdrop from "../../art/references/sunken-bell-clean.webp";
+import bellGhostSprite from "../../art/bell/ghost.webp";
+import bellWardenSprite from "../../art/bell/bell-warden.webp";
+import bellWardenAwakeSprite from "../../art/bell/bell-warden-awake.webp";
+import olinSprite from "../../art/bell/olin.webp";
+import aurlandSprite from "../../art/bell/aurland.webp";
+import glassFishSprite from "../../art/companions/glass-fish.webp";
+import snowFoxSprite from "../../art/companions/snow-fox.webp";
 
 // Danger ramps in over the LAST 60% of a ghost's advance — earlier portion
 // stays cream so players can read the word, then it shifts red as the ghost
@@ -265,15 +268,18 @@ export class SunkenBellScene extends Phaser.Scene {
   }
 
   preload(): void {
-    this.load.image("sunken-bell-backdrop", sunkenBellBackdrop);
-    this.load.image("bell-ghost", bellGhostSprite);
-    this.load.image("bell-warden", bellWardenSprite);
-    this.load.image("olin", olinSprite);
-    this.load.image("aurland", aurlandSprite);
-    this.load.image("bell-companion-glass-fish", glassFishSprite);
-    this.load.image("bell-companion-snow-fox", snowFoxSprite);
-    this.load.image("band-portrait-runa", runaPortrait);
+    attachLoadingOverlay(this, "Descending to the bell…");
+    loadTextureOnce(this, "sunken-bell-backdrop", sunkenBellBackdrop);
+    loadTextureOnce(this, "bell-ghost", bellGhostSprite);
+    loadTextureOnce(this, "bell-warden", bellWardenSprite);
+    loadTextureOnce(this, "bell-warden-awake", bellWardenAwakeSprite);
+    loadTextureOnce(this, "olin", olinSprite);
+    loadTextureOnce(this, "aurland", aurlandSprite);
+    loadTextureOnce(this, "bell-companion-glass-fish", glassFishSprite);
+    loadTextureOnce(this, "bell-companion-snow-fox", snowFoxSprite);
+    loadTextureOnce(this, "band-portrait-runa", runaPortrait);
     preloadSatchelIcons(this, this.store.get().satchel ?? []);
+    preloadPortraitBusts(this);
     preloadWren(this);
   }
 
@@ -2398,6 +2404,12 @@ export class SunkenBellScene extends Phaser.Scene {
   }
 
   private startWardenPhase3(wardenSprite: Phaser.GameObjects.Image): void {
+    if (this.textures.exists("bell-warden-awake") && wardenSprite.scene) {
+      const targetH = wardenSprite.displayHeight;
+      wardenSprite.setTexture("bell-warden-awake");
+      wardenSprite.setScale(targetH / Math.max(1, wardenSprite.height));
+      wardenSprite.clearTint();
+    }
     this.setNarrator("The bell sings. Type each word on the toll.");
     this.playWardenStagePulse(wardenSprite, true);
 

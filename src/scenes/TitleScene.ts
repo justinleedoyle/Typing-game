@@ -18,7 +18,8 @@ import {
   type SaveBackend,
   type SaveState,
 } from "../game/saveState";
-import openingBackdrop from "../../art/references/opening-typewriter-study-clean.png";
+import { loadTextureOnce } from "../game/assets";
+import openingBackdrop from "../../art/references/opening-typewriter-study-clean.webp";
 
 const TITLE_TYPEWRITER = { x: 790, y: 740 } as const;
 const TITLE_PROMPT = { x: 760, y: 744 } as const;
@@ -52,7 +53,7 @@ export class TitleScene extends Phaser.Scene {
   }
 
   preload(): void {
-    this.load.image("title-backdrop", openingBackdrop);
+    loadTextureOnce(this, "title-backdrop", openingBackdrop);
   }
 
   create(): void {

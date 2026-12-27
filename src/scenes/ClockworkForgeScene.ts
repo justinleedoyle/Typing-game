@@ -84,13 +84,16 @@ import {
 import { showAlmanacStampCard } from "../game/ui/almanacStamp";
 import { ConsoleBand } from "../game/ui/consoleBand";
 import { preloadSatchelIcons } from "../game/ui/satchelIcons";
-import forgeBackdrop from "../../art/references/clockwork-forge-clean.png";
-import forgeGolemSprite from "../../art/forge/golem.png";
-import forgeCommandGolemSprite from "../../art/forge/command-golem.png";
-import fornSprite from "../../art/forge/forn.png";
-import runaPortrait from "../../art/runa/runa-front.png";
-import brassSongbirdSprite from "../../art/companions/brass-songbird.png";
-import snowFoxSprite from "../../art/companions/snow-fox.png";
+import { loadTextureOnce, preloadPortraitBusts } from "../game/assets";
+import { attachLoadingOverlay } from "../game/ui/loadingOverlay";
+import forgeBackdrop from "../../art/references/clockwork-forge-clean.webp";
+import forgeGolemSprite from "../../art/forge/golem.webp";
+import forgeCommandGolemSprite from "../../art/forge/command-golem.webp";
+import fornSprite from "../../art/forge/forn.webp";
+import gregorSprite from "../../art/forge/gregor.webp";
+import runaPortrait from "../../art/runa/runa-front.webp";
+import brassSongbirdSprite from "../../art/companions/brass-songbird.webp";
+import snowFoxSprite from "../../art/companions/snow-fox.webp";
 
 // Danger ramps in over the LAST 60% of a golem's advance — earlier portion
 // stays cream so players can read the word, then it shifts ember as the
@@ -202,6 +205,8 @@ export class ClockworkForgeScene extends Phaser.Scene {
   private fightCue: Phaser.GameObjects.Container | null = null;
   /** Smith Forn's standing portrait — only on screen during the Fork 1 beat. */
   private fornSprite?: Phaser.GameObjects.Image;
+  /** Old Gregor's standing portrait — shown on the catwalk during his lesson. */
+  private gregorSprite?: Phaser.GameObjects.Image;
 
   private waveActive = false;
   /** Recoverable 3-pip Forge Ward stake across golem waves and boss commands. */
@@ -281,6 +286,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
     this.currentBossRetry = null;
     this.waveForgivenessReady = false;
     this.fornSprite = undefined;
+    this.gregorSprite = undefined;
     this.snowFoxTripNoticed = false;
     this.shrineForgivenessNoticed = false;
     this.fork1Choice = null;
@@ -293,14 +299,17 @@ export class ClockworkForgeScene extends Phaser.Scene {
   }
 
   preload(): void {
-    this.load.image("forge-backdrop", forgeBackdrop);
-    this.load.image("forge-golem", forgeGolemSprite);
-    this.load.image("forge-command-golem", forgeCommandGolemSprite);
-    this.load.image("forn", fornSprite);
-    this.load.image("forge-companion-songbird", brassSongbirdSprite);
-    this.load.image("forge-companion-snow-fox", snowFoxSprite);
-    this.load.image("band-portrait-runa", runaPortrait);
+    attachLoadingOverlay(this, "Entering the forge…");
+    loadTextureOnce(this, "forge-backdrop", forgeBackdrop);
+    loadTextureOnce(this, "forge-golem", forgeGolemSprite);
+    loadTextureOnce(this, "forge-command-golem", forgeCommandGolemSprite);
+    loadTextureOnce(this, "forn", fornSprite);
+    loadTextureOnce(this, "forge-gregor", gregorSprite);
+    loadTextureOnce(this, "forge-companion-songbird", brassSongbirdSprite);
+    loadTextureOnce(this, "forge-companion-snow-fox", snowFoxSprite);
+    loadTextureOnce(this, "band-portrait-runa", runaPortrait);
     preloadSatchelIcons(this, this.store.get().satchel ?? []);
+    preloadPortraitBusts(this);
     preloadWren(this);
   }
 
@@ -502,6 +511,8 @@ export class ClockworkForgeScene extends Phaser.Scene {
       this.clearForgeChoiceCues(false);
       this.fornSprite?.destroy();
       this.fornSprite = undefined;
+      this.gregorSprite?.destroy();
+      this.gregorSprite = undefined;
       this.bossStrikeTimer?.remove();
       this.bossStrikeTimer = null;
       this.forgeWardHud?.destroy();
@@ -780,6 +791,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
 
   private startGregorConversation(): void {
     this.clearActiveTargets();
+    this.showGregorSprite();
     this.band.setObjective("Answer Gregor and test lowercase against capitals.");
     const machine = this.store.get().typewriterName || "Bjarn";
     this.setNarrator(
@@ -972,6 +984,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
 
   private startAct2(): void {
     this.clearActiveTargets();
+    this.hideGregorSprite();
     this.golems = [];
     this.waveActive = false;
     // Almanac lore pages 1 + 2 — Gregor's lesson is conclusively done, and
@@ -1167,6 +1180,38 @@ export class ClockworkForgeScene extends Phaser.Scene {
     this.fornSprite = undefined;
     fadeOutStagedSprite(this, sprite, {
       durationMs: 620,
+      ease: "Sine.easeIn",
+    });
+  }
+
+  /** Fade Old Gregor onto the catwalk beside Wren for his typing lesson. */
+  private showGregorSprite(): void {
+    if (this.gregorSprite?.scene || !this.textures.exists("forge-gregor")) return;
+    const sprite = this.add.image(580, CATWALK_SURFACE_Y, "forge-gregor");
+    sprite.setOrigin(0.5, 1);
+    sprite.setScale(255 / sprite.height);
+    sprite.setDepth(15);
+    stageAnchoredSprite(this, sprite, {
+      shadowWidth: 96,
+      shadowHeight: 18,
+      shadowOffsetY: 6,
+      shadowAlpha: 0.28,
+      shadowDepth: 14.9,
+      entranceOffsetY: 14,
+      entranceMs: 640,
+      breathDy: -2.5,
+      breathMs: 2200,
+    });
+    this.gregorSprite = sprite;
+  }
+
+  /** Fade Old Gregor out when Wren descends to the foundry floor. */
+  private hideGregorSprite(): void {
+    const sprite = this.gregorSprite;
+    if (!sprite) return;
+    this.gregorSprite = undefined;
+    fadeOutStagedSprite(this, sprite, {
+      durationMs: 560,
       ease: "Sine.easeIn",
     });
   }
@@ -3236,7 +3281,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
     } else if (speakerName === "Forn") {
       this.band.setPortrait("forn", "Forn");
     } else if (speakerName === "Old Gregor") {
-      this.band.setPortrait("forge-command-golem", "Old Gregor");
+      this.band.setPortrait("forge-gregor", "Old Gregor");
     } else {
       this.band.setPortrait(undefined, speakerName);
     }

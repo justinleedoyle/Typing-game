@@ -76,12 +76,15 @@ import {
 import { ConsoleBand } from "../game/ui/consoleBand";
 import { preloadSatchelIcons } from "../game/ui/satchelIcons";
 import { showAlmanacStampCard } from "../game/ui/almanacStamp";
-import hauntedWoodBackdrop from "../../art/references/haunted-wood-clean.png";
-import woodGhostSprite from "../../art/wood/ghost.png";
-import ghostKingSprite from "../../art/wood/ghost-king.png";
-import runaPortrait from "../../art/runa/runa-front.png";
-import wispCatSprite from "../../art/companions/wisp-cat.png";
-import snowFoxSprite from "../../art/companions/snow-fox.png";
+import { loadTextureOnce, preloadPortraitBusts } from "../game/assets";
+import { attachLoadingOverlay } from "../game/ui/loadingOverlay";
+import hauntedWoodBackdrop from "../../art/references/haunted-wood-clean.webp";
+import woodGhostSprite from "../../art/wood/ghost.webp";
+import ingaSprite from "../../art/wood/inga.webp";
+import ghostKingSprite from "../../art/wood/ghost-king.webp";
+import runaPortrait from "../../art/runa/runa-front.webp";
+import wispCatSprite from "../../art/companions/wisp-cat.webp";
+import snowFoxSprite from "../../art/companions/snow-fox.webp";
 
 interface HauntedWoodSceneData {
   store: SaveStore;
@@ -261,13 +264,16 @@ export class HauntedWoodScene extends Phaser.Scene {
   }
 
   preload(): void {
-    this.load.image("haunted-wood-backdrop", hauntedWoodBackdrop);
-    this.load.image("wood-ghost", woodGhostSprite);
-    this.load.image("ghost-king", ghostKingSprite);
-    this.load.image("wood-companion-wisp-cat", wispCatSprite);
-    this.load.image("wood-companion-snow-fox", snowFoxSprite);
-    this.load.image("band-portrait-runa", runaPortrait);
+    attachLoadingOverlay(this, "Stepping into the mist…");
+    loadTextureOnce(this, "haunted-wood-backdrop", hauntedWoodBackdrop);
+    loadTextureOnce(this, "wood-ghost", woodGhostSprite);
+    loadTextureOnce(this, "wood-inga", ingaSprite);
+    loadTextureOnce(this, "ghost-king", ghostKingSprite);
+    loadTextureOnce(this, "wood-companion-wisp-cat", wispCatSprite);
+    loadTextureOnce(this, "wood-companion-snow-fox", snowFoxSprite);
+    loadTextureOnce(this, "band-portrait-runa", runaPortrait);
     preloadSatchelIcons(this, this.store.get().satchel ?? []);
+    preloadPortraitBusts(this);
     preloadWren(this);
   }
 
@@ -3029,7 +3035,10 @@ export class HauntedWoodScene extends Phaser.Scene {
     } else if (speakerName === "Ghost-King") {
       this.band.setPortrait("ghost-king", "Ghost-King");
     } else if (speakerName === "Inga") {
-      this.band.setPortrait("wood-ghost", "Inga");
+      this.band.setPortrait(
+        this.textures.exists("wood-inga") ? "wood-inga" : "wood-ghost",
+        "Inga",
+      );
     } else {
       this.band.setPortrait(undefined, speakerName);
     }
@@ -3564,11 +3573,12 @@ export class HauntedWoodScene extends Phaser.Scene {
     glow.fillEllipse(0, -4, 66, 96);
     c.add(glow);
 
-    const sprite = this.add.image(0, -2, "wood-ghost");
+    const useInga = this.textures.exists("wood-inga");
+    const sprite = this.add.image(0, -2, useInga ? "wood-inga" : "wood-ghost");
     sprite
       .setScale(INGA_GHOST_SPRITE_HEIGHT / sprite.height)
-      .setTint(0xf0e8d8)
-      .setAlpha(0.72);
+      .setTint(useInga ? 0xffffff : 0xf0e8d8)
+      .setAlpha(useInga ? 0.92 : 0.72);
     c.add(sprite);
 
     const g = this.add.graphics();

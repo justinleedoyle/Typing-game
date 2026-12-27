@@ -75,12 +75,15 @@ import {
   playWrenHurt,
   preloadWren,
 } from "../game/wren";
-import skyIslandBackdrop from "../../art/references/sky-island-clean.png";
-import lanternSpiritSprite from "../../art/sky/lantern-spirit.png";
-import scholarSpiritSprite from "../../art/sky/scholar-spirit.png";
-import ettaSprite from "../../art/sky/etta.png";
-import runaPortrait from "../../art/runa/runa-front.png";
-import lanternMothSprite from "../../art/companions/lantern-moth.png";
+import { loadTextureOnce, preloadPortraitBusts } from "../game/assets";
+import { attachLoadingOverlay } from "../game/ui/loadingOverlay";
+import skyIslandBackdrop from "../../art/references/sky-island-clean.webp";
+import lanternSpiritSprite from "../../art/sky/lantern-spirit.webp";
+import lanternLighterSprite from "../../art/sky/lantern-lighter.webp";
+import scholarSpiritSprite from "../../art/sky/scholar-spirit.webp";
+import ettaSprite from "../../art/sky/etta.webp";
+import runaPortrait from "../../art/runa/runa-front.webp";
+import lanternMothSprite from "../../art/companions/lantern-moth.webp";
 
 // Danger ramps in over the LAST 60% of a spirit's advance — earlier portion
 // stays cream so players can read the word, then it shifts red as the spirit
@@ -348,13 +351,16 @@ export class SkyIslandScene extends Phaser.Scene {
   }
 
   preload(): void {
-    this.load.image("sky-island-backdrop", skyIslandBackdrop);
-    this.load.image("sky-lantern-spirit", lanternSpiritSprite);
-    this.load.image("scholar-spirit", scholarSpiritSprite);
-    this.load.image("etta", ettaSprite);
-    this.load.image("sky-companion-lantern-moth", lanternMothSprite);
-    this.load.image("band-portrait-runa", runaPortrait);
+    attachLoadingOverlay(this, "Climbing to the lanterns…");
+    loadTextureOnce(this, "sky-island-backdrop", skyIslandBackdrop);
+    loadTextureOnce(this, "sky-lantern-spirit", lanternSpiritSprite);
+    loadTextureOnce(this, "sky-lantern-lighter", lanternLighterSprite);
+    loadTextureOnce(this, "scholar-spirit", scholarSpiritSprite);
+    loadTextureOnce(this, "etta", ettaSprite);
+    loadTextureOnce(this, "sky-companion-lantern-moth", lanternMothSprite);
+    loadTextureOnce(this, "band-portrait-runa", runaPortrait);
     preloadSatchelIcons(this, this.store.get().satchel ?? []);
+    preloadPortraitBusts(this);
     preloadWren(this);
   }
 
@@ -3478,7 +3484,12 @@ export class SkyIslandScene extends Phaser.Scene {
     } else if (speakerName === "Scholar-Spirit") {
       this.band.setPortrait("scholar-spirit", "Scholar-Spirit");
     } else if (speakerName === "Lantern-Lighter") {
-      this.band.setPortrait("sky-lantern-spirit", "Lantern-Lighter");
+      this.band.setPortrait(
+        this.textures.exists("sky-lantern-lighter")
+          ? "sky-lantern-lighter"
+          : "sky-lantern-spirit",
+        "Lantern-Lighter",
+      );
     } else {
       this.band.setPortrait(undefined, speakerName);
     }
@@ -4503,7 +4514,13 @@ export class SkyIslandScene extends Phaser.Scene {
     if (this.lighterSprite?.scene) return;
 
     const sprite = this.add
-      .image(LIGHTER_SPRITE_X, LIGHTER_SPRITE_Y, "sky-lantern-spirit")
+      .image(
+        LIGHTER_SPRITE_X,
+        LIGHTER_SPRITE_Y,
+        this.textures.exists("sky-lantern-lighter")
+          ? "sky-lantern-lighter"
+          : "sky-lantern-spirit",
+      )
       .setOrigin(0.5, 1)
       .setDepth(LIGHTER_SPRITE_DEPTH);
     sprite.setScale(LIGHTER_SPRITE_HEIGHT / sprite.height);

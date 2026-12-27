@@ -20,10 +20,12 @@ import {
   type WordBodyAnchorHandle,
 } from "../game/livingScene";
 import { cornerTicks, UI_HEX } from "../game/ui/uiTheme";
-import openingBackdrop from "../../art/references/opening-typewriter-study-clean.png";
+import { loadTextureOnce } from "../game/assets";
+import openingBackdrop from "../../art/references/opening-typewriter-study-clean.webp";
 import { makeWrenSprite, preloadWren, setWrenPose } from "../game/wren";
-import runaSprite from "../../art/runa/runa-front.png";
-import siblingSprite from "../../art/sibling/sibling-front.png";
+import runaSprite from "../../art/runa/runa-front.webp";
+import siblingSprite from "../../art/sibling/sibling-front.webp";
+import magnusSprite from "../../art/sibling/magnus-front.webp";
 
 interface OpeningSceneData {
   store: SaveStore;
@@ -105,9 +107,10 @@ export class OpeningScene extends Phaser.Scene {
   }
 
   preload(): void {
-    this.load.image("opening-backdrop", openingBackdrop);
-    this.load.image("runa-sprite", runaSprite);
-    this.load.image("sibling-sprite", siblingSprite);
+    loadTextureOnce(this, "opening-backdrop", openingBackdrop);
+    loadTextureOnce(this, "runa-sprite", runaSprite);
+    loadTextureOnce(this, "sibling-sprite", siblingSprite);
+    loadTextureOnce(this, "sibling-magnus", magnusSprite);
     preloadWren(this);
   }
 
@@ -1088,16 +1091,15 @@ export class OpeningScene extends Phaser.Scene {
     actor.add(doorway);
 
     actor.add(addLocalGroundShadow(this, isBoy ? 110 : 136, 22, { y: 7, alpha: 0.28 }));
+    const useMagnus = isBoy && this.textures.exists("sibling-magnus");
     const img = this.add
-      .image(0, 0, "sibling-sprite")
+      .image(0, 0, useMagnus ? "sibling-magnus" : "sibling-sprite")
       .setOrigin(0.5, 1);
     // Magnus reads taller (older sibling) than Saga; both still sit below
     // doorway height so the painted portal stays legible past them.
-    img.setScale((isBoy ? 260 : 300) / img.height);
-    // Tint multipliers soften the bright nightgown+pale skin against the
-    // dim study palette. Saga gets a warm cream cast (sits in lamplight);
-    // Magnus gets a cool blue-gray (reads as older + a beat more distant).
-    img.setTint(isBoy ? 0xbfb0a0 : 0xa0aebf);
+    img.setScale((isBoy ? 292 : 300) / img.height);
+    // Soften slightly against the dim study palette; keep natural painted hues.
+    img.setTint(useMagnus ? 0xe6ddd0 : isBoy ? 0xbfb0a0 : 0xa0aebf);
     actor.add(img);
 
     if (isBoy) {

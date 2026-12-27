@@ -43,9 +43,15 @@ import {
   preloadWren,
   setWrenPose,
 } from "../game/wren";
-import hubBackdrop from "../../art/references/hub-portal-chamber-clean.png";
-import portalActiveSheet from "../../art/portal/portal-active-sheet.png";
-import runaSprite from "../../art/runa/runa-front.png";
+import {
+  loadSpritesheetOnce,
+  loadTextureOnce,
+  preloadPortraitBusts,
+} from "../game/assets";
+import { attachLoadingOverlay } from "../game/ui/loadingOverlay";
+import hubBackdrop from "../../art/references/hub-portal-chamber-clean.webp";
+import portalActiveSheet from "../../art/portal/portal-active-sheet.webp";
+import runaSprite from "../../art/runa/runa-front.webp";
 
 type HubArrivalSource =
   | "opening"
@@ -255,13 +261,15 @@ export class PortalChamberScene extends Phaser.Scene {
   }
 
   preload(): void {
-    this.load.image("hub-backdrop", hubBackdrop);
-    this.load.image("runa-sprite", runaSprite);
+    attachLoadingOverlay(this, "Opening the chamber…");
+    loadTextureOnce(this, "hub-backdrop", hubBackdrop);
+    loadTextureOnce(this, "runa-sprite", runaSprite);
     preloadSatchelIcons(this, this.store.get().satchel ?? []);
+    preloadPortraitBusts(this);
     // 8-frame portal swirl, re-aligned by scripts/key_portal_sheet.py so each
     // frame's arch sits at the exact same x/y within its cell — no slide
     // when cycling.
-    this.load.spritesheet("portal-active", portalActiveSheet, {
+    loadSpritesheetOnce(this, "portal-active", portalActiveSheet, {
       frameWidth: 168,
       frameHeight: 338,
     });
@@ -1566,12 +1574,11 @@ export class PortalChamberScene extends Phaser.Scene {
     this.playPortalTravelFlecks(arch, cx, cy);
 
     if (!this.wrenContainer?.active) return;
-    const startX = this.wrenContainer.x;
     const thresholdX = arch.x;
     const thresholdY = arch.baseY;
     this.tweens.killTweensOf(this.wrenContainer);
     if (this.wrenSprite?.active) {
-      setWrenPose(this.wrenSprite, "walk", thresholdX < startX);
+      setWrenPose(this.wrenSprite, "back");
     }
     this.tweens.add({
       targets: this.wrenContainer,

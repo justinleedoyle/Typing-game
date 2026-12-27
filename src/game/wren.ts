@@ -1,22 +1,30 @@
 import Phaser from "phaser";
-import wrenFront from "../../art/wren/wren-front.png";
-import wrenWalk from "../../art/wren/wren-walk-right.png";
-import wrenCast from "../../art/wren/wren-cast.png";
-import wrenHurt from "../../art/wren/wren-hurt.png";
+import { getActiveAccessibility } from "./accessibility";
+import { loadTextureOnce } from "./assets";
+import wrenFront from "../../art/wren/wren-front.webp";
+import wrenBack from "../../art/wren/wren-back.webp";
+import wrenIdleRight from "../../art/wren/wren-idle-right.webp";
+import wrenWalk from "../../art/wren/wren-walk-right.webp";
+import wrenCast from "../../art/wren/wren-cast.webp";
+import wrenHurt from "../../art/wren/wren-hurt.webp";
 
-export type WrenPose = "front" | "walk" | "cast" | "hurt";
+export type WrenPose = "front" | "back" | "idleRight" | "walk" | "cast" | "hurt";
 
 /** On-screen height of the Wren sprite at the 1920x1080 design resolution. */
 const WREN_DISPLAY_HEIGHT = 240;
 
 const TEXTURE: Record<WrenPose, string> = {
   front: "wren-front",
+  back: "wren-back",
+  idleRight: "wren-idle-right",
   walk: "wren-walk",
   cast: "wren-cast",
   hurt: "wren-hurt",
 };
 const SOURCE: Record<string, string> = {
   "wren-front": wrenFront,
+  "wren-back": wrenBack,
+  "wren-idle-right": wrenIdleRight,
   "wren-walk": wrenWalk,
   "wren-cast": wrenCast,
   "wren-hurt": wrenHurt,
@@ -51,10 +59,10 @@ function restoreBaseState(img: Phaser.GameObjects.Image): void {
   img.setPosition(baseX, baseY);
 }
 
-/** Loads every Wren pose texture. Call from a scene's preload(). */
+/** Loads every Wren pose texture once. Call from a scene's preload(). */
 export function preloadWren(scene: Phaser.Scene): void {
   for (const [key, src] of Object.entries(SOURCE)) {
-    scene.load.image(key, src);
+    loadTextureOnce(scene, key, src);
   }
 }
 
@@ -86,6 +94,16 @@ export function setWrenPose(
   img.setScale(scale);
   img.scaleX = faceLeft ? -scale : scale;
   saveBaseState(img, pose, faceLeft);
+  if (pose === "walk" && img.scene && !getActiveAccessibility().reducedMotion) {
+    img.scene.tweens.add({
+      targets: img,
+      angle: faceLeft ? -2.5 : 2.5,
+      duration: 140,
+      yoyo: true,
+      ease: "Sine.easeInOut",
+      onComplete: () => { if (img.scene) img.setAngle(0); },
+    });
+  }
 }
 
 /**

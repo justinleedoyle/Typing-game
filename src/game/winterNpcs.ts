@@ -1,14 +1,15 @@
 import Phaser from "phaser";
-import heldurSrc from "../../art/winter/heldur.png";
-import huntressSrc from "../../art/winter/huntress.png";
+import { loadTextureOnce } from "./assets";
+import heldurSrc from "../../art/winter/heldur.webp";
+import huntressSrc from "../../art/winter/huntress.webp";
 
 /** On-screen heights at the 1920x1080 design resolution. */
 const HELDUR_DISPLAY_HEIGHT = 320;
 const HUNTRESS_DISPLAY_HEIGHT = 220;
 
 export function preloadWinterNpcs(scene: Phaser.Scene): void {
-  scene.load.image("heldur", heldurSrc);
-  scene.load.image("huntress", huntressSrc);
+  loadTextureOnce(scene, "heldur", heldurSrc);
+  loadTextureOnce(scene, "huntress", huntressSrc);
 }
 
 /** Builds the frozen Wayshrine Knight sprite, feet-anchored. */

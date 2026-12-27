@@ -37,7 +37,8 @@ import {
 import { TypingInputController } from "../game/typingInput";
 import { cornerTicks, UI_CSS, UI_HEX } from "../game/ui/uiTheme";
 import { TextWordTarget } from "../game/wordTarget";
-import hubBackdrop from "../../art/references/hub-portal-chamber-clean.png";
+import { loadTextureOnce } from "../game/assets";
+import hubBackdrop from "../../art/references/hub-portal-chamber-clean.webp";
 
 interface SettingsSceneData {
   store: SaveStore;
@@ -52,13 +53,13 @@ const AUDIO_CYCLE: readonly AudioLevel[] = ["loud", "medium", "quiet", "off"] as
 const DIFFICULTY_CYCLE: readonly Difficulty[] = ["forgiving", "standard", "purist"] as const;
 const MAX_NAME_LENGTH = 16;
 
-const ROW_X = 960;
+const ROW_X = 780;
 const ROW_START_Y = 320;
 const ROW_SPACING = 110;
 const LABEL_OFFSET_X = -360;
 const VALUE_OFFSET_X = 80;
 const ACTION_OFFSET_Y = 44;
-const PANEL_W = 1180;
+const PANEL_W = 1360;
 const PANEL_H = 720;
 const PANEL_X = 960;
 const PANEL_Y = 560;
@@ -111,7 +112,7 @@ export class SettingsScene extends Phaser.Scene {
   }
 
   preload(): void {
-    this.load.image("settings-hub-backdrop", hubBackdrop);
+    loadTextureOnce(this, "settings-hub-backdrop", hubBackdrop);
   }
 
   create(): void {
@@ -357,7 +358,11 @@ export class SettingsScene extends Phaser.Scene {
     this.drawRow(2, "Names", `${state.profileName} · ${state.typewriterName || "Bjarn"}`);
     this.drawAction(2, "rename", () => this.handleRename());
     const twBtn = this.add
-      .text(this.scale.width / 2 + 215, 488, "rename typewriter", {
+      .text(
+        ROW_X + VALUE_OFFSET_X + 120,
+        ROW_START_Y + 2 * ROW_SPACING + ACTION_OFFSET_Y,
+        "rename typewriter",
+        {
         fontFamily: SERIF,
         fontSize: "20px",
         fontStyle: "italic",
@@ -377,7 +382,11 @@ export class SettingsScene extends Phaser.Scene {
     // Compact right-side Comfort & Access strip + Progress dashboard link.
     const st = this.store.get();
     const acc = st.accessibility;
-    const ax = this.scale.width / 2 + 430;
+    const ax = 1480;
+    const divider = this.add.graphics();
+    divider.lineStyle(1, UI_HEX.brass, 0.28);
+    divider.lineBetween(1322, 260, 1322, 760);
+    this.rowTexts.push(divider);
     const header = this.add
       .text(ax, 274, "Access & Notes", {
         fontFamily: SERIF,

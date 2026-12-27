@@ -1,4 +1,4 @@
-// Shared satchel-icon loader. A relic id maps to art/relics/<id>.png; a companion
+// Shared satchel-icon loader. A relic id maps to art/relics/<id>.webp; a companion
 // id maps to its creature sprite in art/companions/ (a couple of ids don't match
 // the filename — e.g. snow-fox-cub → snow-fox). Bulk-imported via Vite glob so a
 // new art file is picked up without editing a list. The Almanac collection and
@@ -6,14 +6,15 @@
 // (`almanac-icon-<id>`), so a preload in either place is reused.
 
 import type Phaser from "phaser";
+import { loadTextureOnce } from "../assets";
 
-const RELIC_ICON_URLS = import.meta.glob("../../../art/relics/*.png", {
+const RELIC_ICON_URLS = import.meta.glob("../../../art/relics/*.webp", {
   eager: true,
   query: "?url",
   import: "default",
 }) as Record<string, string>;
 
-const COMPANION_ICON_URLS = import.meta.glob("../../../art/companions/*.png", {
+const COMPANION_ICON_URLS = import.meta.glob("../../../art/companions/*.webp", {
   eager: true,
   query: "?url",
   import: "default",
@@ -29,13 +30,13 @@ const COMPANION_ICON_FILE: Record<string, string> = {
   "wisp-cat": "wisp-cat",
 };
 
-/** Resolve `<dir>/<name>.png` to its bundled URL from a glob map. */
+/** Resolve `<dir>/<name>.webp` to its bundled URL from a glob map. */
 function globUrl(
   urls: Record<string, string>,
   name: string,
 ): string | undefined {
   for (const [path, url] of Object.entries(urls)) {
-    if (path.endsWith(`/${name}.png`)) return url;
+    if (path.endsWith(`/${name}.webp`)) return url;
   }
   return undefined;
 }
@@ -60,8 +61,6 @@ export function preloadSatchelIcons(
 ): void {
   for (const id of ids) {
     const icon = satchelIconFor(id);
-    if (icon && !scene.textures.exists(icon.key)) {
-      scene.load.image(icon.key, icon.url);
-    }
+    if (icon) loadTextureOnce(scene, icon.key, icon.url);
   }
 }

@@ -1,5 +1,6 @@
 import Phaser from "phaser";
 import { getActiveAccessibility } from "./accessibility";
+import { ensureParticleTextures, type ParticleTextureKey } from "./vfx";
 
 export type AmbientKind = "ash" | "bubble" | "ember" | "mist" | "mote" | "snow";
 
@@ -1447,7 +1448,7 @@ export function addContainerWake(
   scene.events.once(Phaser.Scenes.Events.DESTROY, cleanup);
 }
 
-/** Lightweight foreground/background particles that make a painted scene move. */
+/** Lightweight GPU-accelerated ambient particles that make a painted scene live. */
 export function addAmbientDrift(
   scene: Phaser.Scene,
   opts: AmbientDriftOptions,
@@ -1462,67 +1463,52 @@ export function addAmbientDrift(
   if (getActiveAccessibility().reducedMotion) {
     return container;
   }
-  let alive = true;
-
-  const defaultColor = colorFor(opts.kind);
-  for (let i = 0; i < opts.count; i++) {
-    const particle = scene.add.graphics();
-    drawParticle(
-      particle,
-      opts.kind,
-      opts.color ?? defaultColor,
-      Phaser.Math.FloatBetween(opts.minSize ?? 2, opts.maxSize ?? 7),
-      opts.alpha ?? alphaFor(opts.kind),
-    );
-    container.add(particle);
-    launchParticle(scene, particle, opts, area, true, () => alive);
-  }
+  ensureParticleTextures(scene);
+  const texMap: Record<AmbientKind, ParticleTextureKey> = {
+    snow: "pt-snow",
+    ember: "pt-spark",
+    bubble: "pt-bubble",
+    mist: "pt-mist",
+    ash: "pt-ink",
+    mote: "pt-glow",
+  };
+  const tex = texMap[opts.kind];
+  const minDur = opts.minDurationMs ?? 5000;
+  const maxDur = opts.maxDurationMs ?? Math.max(minDur + 1500, 9000);
+  const avgSec = (minDur + maxDur) / 2000;
+  const driftX = opts.driftX ?? driftXFor(opts.kind);
+  const driftY = opts.driftY ?? driftYFor(opts.kind);
+  const baseScale = opts.kind === "mist"
+    ? Math.max(0.9, (opts.maxSize ?? 64) / 28)
+    : Math.max(0.18, ((opts.minSize ?? 2) + (opts.maxSize ?? 7)) / 22);
+  const targetAlpha = opts.alpha ?? alphaFor(opts.kind);
+  const emitter = scene.add.particles(0, 0, tex, {
+    x: { min: area.x, max: area.x + Math.max(1, area.width) },
+    y: { min: area.y, max: area.y + Math.max(1, area.height) },
+    lifespan: { min: minDur, max: maxDur },
+    frequency: Math.max(90, Math.round((avgSec * 1000) / Math.max(1, opts.count))),
+    quantity: 1,
+    speedX: { min: (driftX / avgSec) * 0.65, max: (driftX / avgSec) * 1.35 },
+    speedY: { min: (driftY / avgSec) * 0.65, max: (driftY / avgSec) * 1.35 },
+    scale: { start: baseScale * 0.85, end: opts.kind === "mist" ? baseScale * 1.2 : baseScale * 0.3 },
+    alpha: { start: targetAlpha, end: 0 },
+    tint: opts.color ?? colorFor(opts.kind),
+    blendMode: opts.kind === "ember" || opts.kind === "mote"
+      ? Phaser.BlendModes.ADD
+      : Phaser.BlendModes.NORMAL,
+    maxParticles: Math.max(6, Math.min(80, opts.count * 2)),
+  });
+  container.add(emitter);
 
   const stop = (): void => {
-    if (!alive) return;
-    alive = false;
     scene.events.off(Phaser.Scenes.Events.SHUTDOWN, stop);
     scene.events.off(Phaser.Scenes.Events.DESTROY, stop);
-    container.destroy();
+    emitter.stop();
+    if (container.active) container.destroy();
   };
   scene.events.once(Phaser.Scenes.Events.SHUTDOWN, stop);
   scene.events.once(Phaser.Scenes.Events.DESTROY, stop);
   return container;
-}
-
-function launchParticle(
-  scene: Phaser.Scene,
-  particle: Phaser.GameObjects.Graphics,
-  opts: AmbientDriftOptions,
-  area: AmbientArea,
-  initial: boolean,
-  isAlive: () => boolean,
-): void {
-  const startX = Phaser.Math.FloatBetween(area.x, area.x + area.width);
-  const startY = Phaser.Math.FloatBetween(area.y, area.y + area.height);
-  const driftX = opts.driftX ?? driftXFor(opts.kind);
-  const driftY = opts.driftY ?? driftYFor(opts.kind);
-  const duration = Phaser.Math.Between(
-    opts.minDurationMs ?? 5000,
-    opts.maxDurationMs ?? 11000,
-  );
-
-  particle.setPosition(startX, startY);
-  particle.setAlpha(Phaser.Math.FloatBetween(0.35, 1));
-
-  scene.tweens.add({
-    targets: particle,
-    x: startX + Phaser.Math.FloatBetween(driftX * 0.55, driftX * 1.25),
-    y: startY + Phaser.Math.FloatBetween(driftY * 0.65, driftY * 1.35),
-    alpha: { from: particle.alpha, to: 0 },
-    duration,
-    delay: initial ? Phaser.Math.Between(0, duration) : 0,
-    ease: "Sine.easeInOut",
-    onComplete: () => {
-      if (!isAlive()) return;
-      launchParticle(scene, particle, opts, area, false, isAlive);
-    },
-  });
 }
 
 function drawParticle(

@@ -1,7 +1,8 @@
 import Phaser from "phaser";
 import { type AmbientHandle, playAmbientBattle } from "../audio/ambient";
 import { playChime } from "../audio/chime";
-import { playClack } from "../audio/clack";
+import { playKeyHit, playKeyMiss, playSpaceClack } from "../audio/clack";
+import { playCandleRelight, playCandleSnuff } from "../audio/sfx";
 import { playDamageThud } from "../audio/damageThud";
 import { playPeriodSnapSting } from "../audio/quietLordSting";
 import { getRunaLine } from "../audio/runaLines";
@@ -770,7 +771,12 @@ export class GreatBattleScene extends Phaser.Scene {
     // each Phase 1 wave. Accuracy is still counted by recordKeystroke (inside
     // typingInput) — we only suppress the visible flinch.
     this.typingInput.setKeystrokeHooks({
+      onCorrect: (char) => {
+        if (char === " ") playSpaceClack();
+        else playKeyHit(this.typingInput.getStats().getCombo());
+      },
       onMiss: () => {
+        playKeyMiss();
         const hasShrineToken = this.store.get().satchel.includes("shrine-token");
         if (hasShrineToken && !this.shrineTokenForgivenThisWave) {
           this.shrineTokenForgivenThisWave = true;
@@ -861,9 +867,6 @@ export class GreatBattleScene extends Phaser.Scene {
     // The finale's Phase-2 climax is mixed-case caseSensitive (unMAKE): the
     // browser already encodes Shift into the keystroke's case, so no spell/Shift
     // tracking is needed here.
-    if (decoded.key.length === 1) {
-      playClack();
-    }
     this.typingInput.handleChar(decoded.key);
   }
 
@@ -2084,6 +2087,7 @@ export class GreatBattleScene extends Phaser.Scene {
   private loseCandle(): void {
     if (this.runOver) return;
     this.candles = candleAfterHit(this.candles);
+    playCandleSnuff();
     this.redrawCandles();
     this.playWallWardPulse("breach");
     if (this.candles <= 0) {
@@ -2899,6 +2903,7 @@ export class GreatBattleScene extends Phaser.Scene {
       const before = this.candles;
       this.candles = candleAfterCleanWave(this.candles, WAVE_CANDLES);
       if (this.candles !== before) {
+        playCandleRelight();
         this.redrawCandles();
         this.playWallWardPulse("clean");
       } else {
@@ -3208,6 +3213,7 @@ export class GreatBattleScene extends Phaser.Scene {
   // ─── PHASE 2 — The Duel ─────────────────────────────────────────────────────
 
   private startPhase2(): void {
+    this.ambientHandle?.setIntensity?.("boss");
     this.preparePhase2RelicState();
 
     this.band.setObjective("Face the Quiet Lord; watch for realm facets.");

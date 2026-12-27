@@ -1,7 +1,8 @@
 import Phaser from "phaser";
 import { type AmbientHandle, playAmbientBell } from "../audio/ambient";
 import { playChime } from "../audio/chime";
-import { playClack } from "../audio/clack";
+import { playKeyHit, playKeyMiss, playSpaceClack } from "../audio/clack";
+import { playCompanionChirp } from "../audio/sfx";
 import { playClaim } from "../audio/claim";
 import { playDamageThud } from "../audio/damageThud";
 import { playWaveSting } from "../audio/waveSting";
@@ -396,8 +397,13 @@ export class SunkenBellScene extends Phaser.Scene {
     // Bell is "quiet listening" — softer per-keystroke feedback than the
     // Winter Mountain default. 120ms / 0.002 shake instead of 80ms / 0.002.
     this.typingInput.setKeystrokeHooks({
-      onCorrect: () => bobWrenSprite(this.wrenSprite),
+      onCorrect: (char) => {
+        if (char === " ") playSpaceClack();
+        else playKeyHit(this.typingInput.getStats().getCombo());
+        bobWrenSprite(this.wrenSprite);
+      },
       onMiss: () => {
+        playKeyMiss();
         flashWrenMiss(this.wrenSprite);
         this.cameras.main.shake(120, 0.002);
       },
@@ -1088,8 +1094,6 @@ export class SunkenBellScene extends Phaser.Scene {
     const printable = key.length === 1 || key === " ";
     if (!printable) return;
 
-    playClack();
-
     // Resolve this encounter's accept window — on-beat normally, or the
     // half-beat during an antiphon (off-beat) wave.
     const inWindow =
@@ -1714,6 +1718,7 @@ export class SunkenBellScene extends Phaser.Scene {
   }
 
   private startWave1(): void {
+    this.ambientHandle?.setIntensity?.("combat");
     playWaveSting();
     this.cameras.main.shake(140, 0.003);
     this.pulseBellWave();
@@ -2611,6 +2616,7 @@ export class SunkenBellScene extends Phaser.Scene {
             this.store.update((s) => {
               if (!s.satchel.includes("glass-fish")) s.satchel.push("glass-fish");
             });
+            playCompanionChirp();
             this.startTrueNamePassage();
           },
         });
@@ -2767,6 +2773,7 @@ export class SunkenBellScene extends Phaser.Scene {
   // ─── Ending ──────────────────────────────────────────────────────────────
 
   private startEnding(): void {
+    this.ambientHandle?.setIntensity?.("quiet");
     this.store.update((s) => {
       s.realms["sunken-bell"] = {
         ...s.realms["sunken-bell"],

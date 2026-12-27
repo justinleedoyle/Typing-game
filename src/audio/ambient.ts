@@ -1,586 +1,285 @@
-// Ambient music synthesized entirely with the Web Audio API.
-// Disabled for now — the drone oscillators are perceived as plain humming.
-// To re-enable, remove the early-return lines from each play function.
+// Dynamic realm music & environmental ambience synthesized with Web Audio.
+// Every realm gets a distinct chamber-folk leitmotif driven by musicEngine.ts
+// (routed to `musicBus`) paired with a gentle sculpted environmental bed on
+// `ambienceBus` (library hearth hush, mountain wind, underwater currents, forge
+// bellows, high sky breeze, autumn wood rustle, wall siege wind).
 
-import { getAudioContext, getMasterGain } from "./context";
+import { getAmbienceBus, getAudioContext } from "./context";
+import { type MusicMode, type RealmScore, startRealmMusic } from "./musicEngine";
+
+export type { MusicMode };
 
 export interface AmbientHandle {
+  setIntensity?(mode: MusicMode): void;
   stop(): void;
 }
 
-const SILENT: AmbientHandle = { stop: () => {} };
+// ─── Realm Scores ─────────────────────────────────────────────────────────────
 
-// ─── Shared helpers ───────────────────────────────────────────────────────────
+const HUB_SCORE: RealmScore = {
+  id: "hub",
+  bpm: 72,
+  // Warm D Dorian / F major chamber lullaby — hearth and parchment.
+  chords: [
+    [50, 57, 62, 65], // Dm
+    [53, 57, 60, 64], // Fmaj7
+    [55, 59, 62, 67], // G
+    [52, 55, 59, 62], // Em7
+  ],
+  melody: [74, -1, 72, 69, 67, -1, 69, -1, 71, -1, 74, 72, 69, -1, -1, -1],
+  harpPattern: [0, 1, 2, 1, 3, 2, 1, 2],
+  weights: { harp: 0.78, cello: 0.68, celesta: 0.62, drum: 0.0 },
+  padCutoffHz: 680,
+  swing: 0.08,
+};
 
-/**
- * Create a looping white-noise buffer source.
- * The buffer is 2 seconds of random samples; setting loop = true makes it
- * play indefinitely without clicking.
- */
-function createNoiseSource(ctx: AudioContext): AudioBufferSourceNode {
-  const bufferSize = ctx.sampleRate * 2;
-  const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
-  const data = buffer.getChannelData(0);
-  for (let i = 0; i < bufferSize; i++) {
-    data[i] = Math.random() * 2 - 1;
-  }
-  const source = ctx.createBufferSource();
-  source.buffer = buffer;
-  source.loop = true;
-  return source;
+const WINTER_SCORE: RealmScore = {
+  id: "winter",
+  bpm: 80,
+  // Crisp A minor Nordic ballad — lantern light over snow.
+  chords: [
+    [45, 52, 57, 60], // Am
+    [41, 48, 53, 57], // F
+    [48, 55, 60, 64], // C
+    [43, 50, 55, 59], // G
+  ],
+  melody: [76, -1, 72, 74, 72, -1, 69, -1, 72, 74, 76, -1, 79, -1, 74, -1],
+  harpPattern: [0, 2, 1, 3, 0, 2, 3, 1],
+  weights: { harp: 0.75, cello: 0.72, celesta: 0.85, drum: 0.68 },
+  padCutoffHz: 760,
+};
+
+const BELL_SCORE: RealmScore = {
+  id: "bell",
+  bpm: 66,
+  // Deep E Phrygian / minor cathedral hymn under the tide.
+  chords: [
+    [40, 47, 52, 55], // Em
+    [43, 50, 55, 59], // G
+    [41, 48, 52, 57], // Fmaj7 (Phrygian breath)
+    [47, 54, 59, 62], // Bm
+  ],
+  melody: [71, -1, -1, 67, 69, -1, 64, -1, 67, -1, 71, 72, 71, -1, 64, -1],
+  harpPattern: [0, 1, 3, 2, 0, 2, 1, 3],
+  weights: { harp: 0.65, cello: 0.9, celesta: 0.82, drum: 0.62 },
+  padCutoffHz: 560,
+};
+
+const FORGE_SCORE: RealmScore = {
+  id: "forge",
+  bpm: 92,
+  // Brisk D minor clockwork waltz-march — brass gears and embers.
+  chords: [
+    [50, 57, 62, 65], // Dm
+    [46, 53, 58, 62], // Bb
+    [48, 55, 60, 64], // C
+    [45, 52, 57, 61], // A
+  ],
+  melody: [74, 77, 74, -1, 72, 74, 70, -1, 72, 76, 79, -1, 77, 76, 73, -1],
+  harpPattern: [0, 2, 3, 2, 1, 2, 3, 2],
+  weights: { harp: 0.9, cello: 0.72, celesta: 0.56, drum: 0.92 },
+  padCutoffHz: 840,
+};
+
+const SKY_SCORE: RealmScore = {
+  id: "sky",
+  bpm: 84,
+  // Airy F Lydian flight — sunlit clouds and wind banners.
+  chords: [
+    [53, 60, 65, 69], // F
+    [55, 62, 67, 71], // G (Lydian bright II)
+    [52, 59, 64, 67], // Em
+    [57, 64, 69, 72], // Am
+  ],
+  melody: [77, -1, 79, 81, 79, -1, 76, -1, 79, 81, 83, -1, 81, -1, 76, -1],
+  harpPattern: [0, 1, 2, 3, 2, 1, 3, 2],
+  weights: { harp: 0.86, cello: 0.58, celesta: 0.92, drum: 0.48 },
+  padCutoffHz: 980,
+  swing: 0.1,
+};
+
+const WOOD_SCORE: RealmScore = {
+  id: "wood",
+  bpm: 70,
+  // Hushed G Dorian forest lullaby — fireflies and crossroads fog.
+  chords: [
+    [43, 50, 55, 58], // Gm
+    [48, 55, 60, 64], // C
+    [46, 53, 58, 62], // Bb
+    [45, 52, 57, 60], // Am
+  ],
+  melody: [70, -1, 69, 67, 65, -1, 67, -1, 70, -1, 74, 72, 69, -1, 67, -1],
+  harpPattern: [0, 3, 1, 2, 0, 2, 3, 1],
+  weights: { harp: 0.72, cello: 0.78, celesta: 0.76, drum: 0.58 },
+  padCutoffHz: 620,
+  swing: 0.06,
+};
+
+const BATTLE_SCORE: RealmScore = {
+  id: "battle",
+  bpm: 96,
+  // Resolute C minor climax — Holdfast's wall holding against silence.
+  chords: [
+    [48, 55, 60, 63], // Cm
+    [44, 51, 56, 60], // Ab
+    [46, 53, 58, 62], // Bb
+    [43, 50, 55, 59], // G
+  ],
+  melody: [72, 75, 79, -1, 77, 75, 74, -1, 75, 74, 72, -1, 74, -1, 79, -1],
+  harpPattern: [0, 2, 1, 3, 0, 3, 2, 1],
+  weights: { harp: 0.92, cello: 0.95, celesta: 0.75, drum: 1.0 },
+  padCutoffHz: 920,
+};
+
+// ─── Sculpted Environmental Bed (ambienceBus) ─────────────────────────────────
+
+interface BedSpec {
+  filterType: BiquadFilterType;
+  baseHz: number;
+  lfoHz: number;
+  lfoDepthHz: number;
+  q: number;
+  gain: number;
 }
 
-/**
- * Create an LFO that modulates the gain of a target AudioParam.
- * Returns the LFO oscillator so it can be tracked and stopped.
- */
-function createLfo(
-  ctx: AudioContext,
-  rate: number,
-  depth: number,
-  targetParam: AudioParam,
-): OscillatorNode {
+function startAmbienceBed(spec: BedSpec): () => void {
+  const ctx = getAudioContext();
+  const len = ctx.sampleRate * 2;
+  const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+  const data = buf.getChannelData(0);
+  // Pink-ish warm noise via simple leaky integrator so it sounds like air/water, not harsh hiss.
+  let b0 = 0;
+  let b1 = 0;
+  let b2 = 0;
+  for (let i = 0; i < len; i++) {
+    const white = Math.random() * 2 - 1;
+    b0 = 0.997 * b0 + white * 0.029;
+    b1 = 0.985 * b1 + white * 0.032;
+    b2 = 0.95 * b2 + white * 0.048;
+    data[i] = (b0 + b1 + b2 + white * 0.02) * 2.2;
+  }
+
+  const src = ctx.createBufferSource();
+  src.buffer = buf;
+  src.loop = true;
+
+  const filter = ctx.createBiquadFilter();
+  filter.type = spec.filterType;
+  filter.frequency.value = spec.baseHz;
+  filter.Q.value = spec.q;
+
   const lfo = ctx.createOscillator();
   lfo.type = "sine";
-  lfo.frequency.value = rate;
-
+  lfo.frequency.value = spec.lfoHz;
   const lfoGain = ctx.createGain();
-  lfoGain.gain.value = depth;
+  lfoGain.gain.value = spec.lfoDepthHz;
+  lfo.connect(lfoGain).connect(filter.frequency);
 
-  lfo.connect(lfoGain);
-  lfoGain.connect(targetParam);
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.0001, ctx.currentTime);
+  g.gain.linearRampToValueAtTime(spec.gain, ctx.currentTime + 1.8);
+
+  src.connect(filter).connect(g).connect(getAmbienceBus());
+  src.start();
   lfo.start();
-  return lfo;
+
+  return () => {
+    const now = ctx.currentTime;
+    g.gain.cancelScheduledValues(now);
+    g.gain.setValueAtTime(g.gain.value, now);
+    g.gain.linearRampToValueAtTime(0.0001, now + 0.9);
+    window.setTimeout(() => {
+      try {
+        src.stop();
+        lfo.stop();
+        src.disconnect();
+        lfo.disconnect();
+        filter.disconnect();
+        lfoGain.disconnect();
+        g.disconnect();
+      } catch {
+        // already stopped
+      }
+    }, 1050);
+  };
 }
 
-/**
- * Build the stop handle for any ambient track.
- * Fades the master gain to 0 over 1.5 s then disconnects everything.
- */
-function makeHandle(
-  masterGain: GainNode,
-  nodes: Array<OscillatorNode | AudioBufferSourceNode>,
-  ctx: AudioContext,
-  extraCleanup?: () => void,
+function makeRealmHandle(
+  score: RealmScore,
+  bed: BedSpec,
+  initialMode: MusicMode = "explore",
 ): AmbientHandle {
+  const music = startRealmMusic(score, initialMode);
+  const stopBed = startAmbienceBed(bed);
+  let stopped = false;
   return {
+    setIntensity(mode: MusicMode) {
+      if (stopped) return;
+      music.setIntensity(mode);
+    },
     stop() {
-      const now = ctx.currentTime;
-      masterGain.gain.cancelScheduledValues(now);
-      masterGain.gain.setValueAtTime(masterGain.gain.value, now);
-      masterGain.gain.linearRampToValueAtTime(0, now + 1.5);
-      setTimeout(() => {
-        nodes.forEach((n) => {
-          try {
-            n.stop();
-            n.disconnect();
-          } catch {
-            // already stopped or never started — ignore
-          }
-        });
-        try { masterGain.disconnect(); } catch { /* ignore */ }
-        extraCleanup?.();
-      }, 1600);
+      if (stopped) return;
+      stopped = true;
+      music.stop();
+      stopBed();
     },
   };
 }
 
-// ─── Hub — Portal Chamber ─────────────────────────────────────────────────────
-// Mood: quiet library, warmly lit, expectant.
+// ─── Public realm tracks ──────────────────────────────────────────────────────
 
 export function playAmbientHub(): AmbientHandle {
-  return SILENT;
-  const ctx = getAudioContext();
-  const masterGain = ctx.createGain();
-  masterGain.gain.value = 0.1;
-  masterGain.connect(getMasterGain());
-
-  const nodes: Array<OscillatorNode | AudioBufferSourceNode> = [];
-
-  // Soft pad — two triangle oscillators at 110 Hz and 220 Hz, slightly detuned
-  const padFreqs = [110, 110.35, 220, 220.6];
-  const padGain = ctx.createGain();
-  padGain.gain.value = 0.45;
-  padGain.connect(masterGain);
-
-  for (const freq of padFreqs) {
-    const osc = ctx.createOscillator();
-    osc.type = "triangle";
-    osc.frequency.value = freq;
-    osc.connect(padGain);
-    osc.start();
-    nodes.push(osc);
-  }
-
-  // Very slow LFO on pad gain — 0.08 Hz breathing effect
-  const lfo = createLfo(ctx, 0.08, 0.18, padGain.gain);
-  nodes.push(lfo);
-
-  // Faint highpass-filtered noise for paper/dust texture
-  const noise = createNoiseSource(ctx);
-  const hp = ctx.createBiquadFilter();
-  hp.type = "highpass";
-  hp.frequency.value = 3000;
-  hp.Q.value = 0.5;
-  const noiseGain = ctx.createGain();
-  noiseGain.gain.value = 0.03;
-  noise.connect(hp);
-  hp.connect(noiseGain);
-  noiseGain.connect(masterGain);
-  noise.start();
-  nodes.push(noise);
-
-  return makeHandle(masterGain, nodes, ctx);
+  return makeRealmHandle(
+    HUB_SCORE,
+    { filterType: "lowpass", baseHz: 280, lfoHz: 0.14, lfoDepthHz: 60, q: 0.7, gain: 0.09 },
+    "explore",
+  );
 }
-
-// ─── Winter Mountain ──────────────────────────────────────────────────────────
-// Mood: cold, vast, slow.
 
 export function playAmbientWinter(): AmbientHandle {
-  return SILENT;
-  const ctx = getAudioContext();
-  const masterGain = ctx.createGain();
-  masterGain.gain.value = 0.09;
-  masterGain.connect(getMasterGain());
-
-  const nodes: Array<OscillatorNode | AudioBufferSourceNode> = [];
-
-  // Very low drone at 55 Hz
-  const drone = ctx.createOscillator();
-  drone.type = "sine";
-  drone.frequency.value = 55;
-  const droneGain = ctx.createGain();
-  droneGain.gain.value = 0.06 / 0.09; // normalised within masterGain
-  drone.connect(droneGain);
-  droneGain.connect(masterGain);
-  drone.start();
-  nodes.push(drone);
-
-  // Pad: two sines at 165 Hz and 220 Hz, detuned ±2 cents
-  const padFreqs: [number, number][] = [
-    [165 * Math.pow(2, 2 / 1200), 0.3],
-    [165 * Math.pow(2, -2 / 1200), 0.3],
-    [220 * Math.pow(2, 2 / 1200), 0.25],
-    [220 * Math.pow(2, -2 / 1200), 0.25],
-  ];
-  const padGain = ctx.createGain();
-  padGain.gain.value = 0.6;
-  padGain.connect(masterGain);
-
-  for (const [freq] of padFreqs) {
-    const osc = ctx.createOscillator();
-    osc.type = "sine";
-    osc.frequency.value = freq;
-    const g = ctx.createGain();
-    g.gain.value = 0.25;
-    osc.connect(g);
-    g.connect(padGain);
-    osc.start();
-    nodes.push(osc);
-  }
-
-  // Slow LFO at 0.05 Hz
-  const lfo = createLfo(ctx, 0.05, 0.2, padGain.gain);
-  nodes.push(lfo);
-
-  // Bandpass noise centered at 400 Hz (wind texture)
-  const noise = createNoiseSource(ctx);
-  const bp = ctx.createBiquadFilter();
-  bp.type = "bandpass";
-  bp.frequency.value = 400;
-  bp.Q.value = 1;
-  const noiseGain = ctx.createGain();
-  noiseGain.gain.value = 0.04 / 0.09;
-  noise.connect(bp);
-  bp.connect(noiseGain);
-  noiseGain.connect(masterGain);
-  noise.start();
-  nodes.push(noise);
-
-  return makeHandle(masterGain, nodes, ctx);
+  return makeRealmHandle(
+    WINTER_SCORE,
+    { filterType: "bandpass", baseHz: 520, lfoHz: 0.18, lfoDepthHz: 220, q: 1.4, gain: 0.12 },
+    "explore",
+  );
 }
-
-// ─── Sunken Bell ──────────────────────────────────────────────────────────────
-// Mood: underwater, slow, resonant.
 
 export function playAmbientBell(): AmbientHandle {
-  return SILENT;
-  const ctx = getAudioContext();
-  const masterGain = ctx.createGain();
-  masterGain.gain.value = 0.1;
-  masterGain.connect(getMasterGain());
-
-  const nodes: Array<OscillatorNode | AudioBufferSourceNode> = [];
-
-  // Drone at D2 (73.4 Hz)
-  const drone = ctx.createOscillator();
-  drone.type = "sine";
-  drone.frequency.value = 73.4;
-  const droneGain = ctx.createGain();
-  droneGain.gain.value = 0.07 / 0.1;
-  drone.connect(droneGain);
-  droneGain.connect(masterGain);
-  drone.start();
-  nodes.push(drone);
-
-  // Pad: 146.8 Hz and 220.2 Hz (slightly off-tune), LFO at 0.12 Hz
-  const padFreqs = [146.8, 146.4, 220.2, 219.8];
-  const padGain = ctx.createGain();
-  padGain.gain.value = 0.5;
-  padGain.connect(masterGain);
-
-  for (const freq of padFreqs) {
-    const osc = ctx.createOscillator();
-    osc.type = "sine";
-    osc.frequency.value = freq;
-    const g = ctx.createGain();
-    g.gain.value = 0.22;
-    osc.connect(g);
-    g.connect(padGain);
-    osc.start();
-    nodes.push(osc);
-  }
-
-  const lfo = createLfo(ctx, 0.12, 0.2, padGain.gain);
-  nodes.push(lfo);
-
-  // Lowpass noise for water texture
-  const noise = createNoiseSource(ctx);
-  const lp = ctx.createBiquadFilter();
-  lp.type = "lowpass";
-  lp.frequency.value = 300;
-  lp.Q.value = 1;
-  const noiseGain = ctx.createGain();
-  noiseGain.gain.value = 0.04 / 0.1;
-  noise.connect(lp);
-  lp.connect(noiseGain);
-  noiseGain.connect(masterGain);
-  noise.start();
-  nodes.push(noise);
-
-  // Occasional bell shimmer — brief sine burst at 880 Hz
-  let shimmerTimeout: ReturnType<typeof setTimeout> | null = null;
-  let stopped = false;
-
-  function scheduleShimmer(): void {
-    if (stopped) return;
-    const delayMs = 8000 + Math.random() * 4000; // 8–12 s
-    shimmerTimeout = setTimeout(() => {
-      if (stopped) return;
-      const now = ctx.currentTime;
-      const shimmerOsc = ctx.createOscillator();
-      shimmerOsc.type = "sine";
-      shimmerOsc.frequency.value = 880;
-      const shimmerGain = ctx.createGain();
-      shimmerGain.gain.setValueAtTime(0, now);
-      shimmerGain.gain.linearRampToValueAtTime(0.05, now + 0.01);
-      shimmerGain.gain.exponentialRampToValueAtTime(0.001, now + 2.0);
-      shimmerOsc.connect(shimmerGain);
-      shimmerGain.connect(getMasterGain());
-      shimmerOsc.start(now);
-      shimmerOsc.stop(now + 2.1);
-      scheduleShimmer();
-    }, delayMs);
-  }
-  scheduleShimmer();
-
-  return makeHandle(masterGain, nodes, ctx, () => {
-    stopped = true;
-    if (shimmerTimeout !== null) clearTimeout(shimmerTimeout);
-  });
+  return makeRealmHandle(
+    BELL_SCORE,
+    { filterType: "lowpass", baseHz: 320, lfoHz: 0.12, lfoDepthHz: 90, q: 1.1, gain: 0.13 },
+    "explore",
+  );
 }
-
-// ─── Clockwork Forge ─────────────────────────────────────────────────────────
-// Mood: industrial, rhythmic heat, deep rumble.
 
 export function playAmbientForge(): AmbientHandle {
-  return SILENT;
-  const ctx = getAudioContext();
-  const masterGain = ctx.createGain();
-  masterGain.gain.value = 0.1;
-  masterGain.connect(getMasterGain());
-
-  const nodes: Array<OscillatorNode | AudioBufferSourceNode> = [];
-
-  // Drone at E2 (82.4 Hz) — sawtooth filtered through lowpass
-  const drone = ctx.createOscillator();
-  drone.type = "sawtooth";
-  drone.frequency.value = 82.4;
-  const droneLp = ctx.createBiquadFilter();
-  droneLp.type = "lowpass";
-  droneLp.frequency.value = 200;
-  droneLp.Q.value = 1;
-  const droneGain = ctx.createGain();
-  droneGain.gain.value = 0.06 / 0.1;
-  drone.connect(droneLp);
-  droneLp.connect(droneGain);
-  droneGain.connect(masterGain);
-  drone.start();
-  nodes.push(drone);
-
-  // Rhythmic pulse: bandpass noise (center 800 Hz, Q=3) with LFO at 1.5 Hz
-  const pulseNoise = createNoiseSource(ctx);
-  const pulseBp = ctx.createBiquadFilter();
-  pulseBp.type = "bandpass";
-  pulseBp.frequency.value = 800;
-  pulseBp.Q.value = 3;
-  const pulseGain = ctx.createGain();
-  pulseGain.gain.value = 0.5;
-  pulseNoise.connect(pulseBp);
-  pulseBp.connect(pulseGain);
-  pulseGain.connect(masterGain);
-  pulseNoise.start();
-  nodes.push(pulseNoise);
-
-  // LFO at 1.5 Hz modulating the pulse gain
-  const pulseLfo = createLfo(ctx, 1.5, 0.45, pulseGain.gain);
-  nodes.push(pulseLfo);
-
-  // Faint high hiss: highpass noise at 4000 Hz
-  const hissNoise = createNoiseSource(ctx);
-  const hissHp = ctx.createBiquadFilter();
-  hissHp.type = "highpass";
-  hissHp.frequency.value = 4000;
-  hissHp.Q.value = 0.5;
-  const hissGain = ctx.createGain();
-  hissGain.gain.value = 0.02 / 0.1;
-  hissNoise.connect(hissHp);
-  hissHp.connect(hissGain);
-  hissGain.connect(masterGain);
-  hissNoise.start();
-  nodes.push(hissNoise);
-
-  return makeHandle(masterGain, nodes, ctx);
+  return makeRealmHandle(
+    FORGE_SCORE,
+    { filterType: "bandpass", baseHz: 210, lfoHz: 0.28, lfoDepthHz: 85, q: 1.2, gain: 0.11 },
+    "explore",
+  );
 }
-
-// ─── Sky-Island of Lanterns ───────────────────────────────────────────────────
-// Mood: golden, airy, gentle.
 
 export function playAmbientSkyIsland(): AmbientHandle {
-  return SILENT;
-  const ctx = getAudioContext();
-  const masterGain = ctx.createGain();
-  masterGain.gain.value = 0.09;
-  masterGain.connect(getMasterGain());
-
-  const nodes: Array<OscillatorNode | AudioBufferSourceNode> = [];
-
-  // Pad: E4 (329.6 Hz) and B4 (493.9 Hz), detuned ±1 cent
-  const padFreqs = [
-    329.6 * Math.pow(2, 1 / 1200),
-    329.6 * Math.pow(2, -1 / 1200),
-    493.9 * Math.pow(2, 1 / 1200),
-    493.9 * Math.pow(2, -1 / 1200),
-  ];
-  const padGain = ctx.createGain();
-  padGain.gain.value = 0.55;
-  padGain.connect(masterGain);
-
-  for (const freq of padFreqs) {
-    const osc = ctx.createOscillator();
-    osc.type = "sine";
-    osc.frequency.value = freq;
-    const g = ctx.createGain();
-    g.gain.value = 0.22;
-    osc.connect(g);
-    g.connect(padGain);
-    osc.start();
-    nodes.push(osc);
-  }
-
-  // Very slow LFO at 0.06 Hz
-  const lfo = createLfo(ctx, 0.06, 0.2, padGain.gain);
-  nodes.push(lfo);
-
-  // Highpass noise for breeze texture
-  const noise = createNoiseSource(ctx);
-  const hp = ctx.createBiquadFilter();
-  hp.type = "highpass";
-  hp.frequency.value = 2000;
-  hp.Q.value = 0.5;
-  const noiseGain = ctx.createGain();
-  noiseGain.gain.value = 0.03 / 0.09;
-  noise.connect(hp);
-  hp.connect(noiseGain);
-  noiseGain.connect(masterGain);
-  noise.start();
-  nodes.push(noise);
-
-  // Occasional lantern chime — E6 (1318.5 Hz) every 6–10 s
-  let chimeTimeout: ReturnType<typeof setTimeout> | null = null;
-  let stopped = false;
-
-  function scheduleChime(): void {
-    if (stopped) return;
-    const delayMs = 6000 + Math.random() * 4000; // 6–10 s
-    chimeTimeout = setTimeout(() => {
-      if (stopped) return;
-      const now = ctx.currentTime;
-      const chimeOsc = ctx.createOscillator();
-      chimeOsc.type = "sine";
-      chimeOsc.frequency.value = 1318.5;
-      const chimeGain = ctx.createGain();
-      chimeGain.gain.setValueAtTime(0, now);
-      chimeGain.gain.linearRampToValueAtTime(0.05, now + 0.01);
-      chimeGain.gain.exponentialRampToValueAtTime(0.001, now + 2.0);
-      chimeOsc.connect(chimeGain);
-      chimeGain.connect(getMasterGain());
-      chimeOsc.start(now);
-      chimeOsc.stop(now + 2.1);
-      scheduleChime();
-    }, delayMs);
-  }
-  scheduleChime();
-
-  return makeHandle(masterGain, nodes, ctx, () => {
-    stopped = true;
-    if (chimeTimeout !== null) clearTimeout(chimeTimeout);
-  });
+  return makeRealmHandle(
+    SKY_SCORE,
+    { filterType: "bandpass", baseHz: 780, lfoHz: 0.15, lfoDepthHz: 260, q: 1.0, gain: 0.1 },
+    "explore",
+  );
 }
-
-// ─── Haunted Wood ─────────────────────────────────────────────────────────────
-// Mood: fog, distant, uneasy stillness.
 
 export function playAmbientWood(): AmbientHandle {
-  return SILENT;
-  const ctx = getAudioContext();
-  const masterGain = ctx.createGain();
-  masterGain.gain.value = 0.1;
-  masterGain.connect(getMasterGain());
-
-  const nodes: Array<OscillatorNode | AudioBufferSourceNode> = [];
-
-  // Very low drone at C2 (65.4 Hz)
-  const drone = ctx.createOscillator();
-  drone.type = "sine";
-  drone.frequency.value = 65.4;
-  const droneGain = ctx.createGain();
-  droneGain.gain.value = 0.05 / 0.1;
-  drone.connect(droneGain);
-  droneGain.connect(masterGain);
-  drone.start();
-  nodes.push(drone);
-
-  // Pad: triangle oscillators at 130.8 Hz and 196 Hz, slightly detuned
-  const padFreqs = [130.8, 131.1, 196.0, 196.4];
-  const padGain = ctx.createGain();
-  padGain.gain.value = 0.5;
-  padGain.connect(masterGain);
-
-  for (const freq of padFreqs) {
-    const osc = ctx.createOscillator();
-    osc.type = "triangle";
-    osc.frequency.value = freq;
-    const g = ctx.createGain();
-    g.gain.value = 0.2;
-    osc.connect(g);
-    g.connect(padGain);
-    osc.start();
-    nodes.push(osc);
-  }
-
-  // LFO at 0.07 Hz
-  const lfo = createLfo(ctx, 0.07, 0.18, padGain.gain);
-  nodes.push(lfo);
-
-  // Bandpass noise (center 200 Hz, Q=0.8) for fog texture
-  const fogNoise = createNoiseSource(ctx);
-  const fogBp = ctx.createBiquadFilter();
-  fogBp.type = "bandpass";
-  fogBp.frequency.value = 200;
-  fogBp.Q.value = 0.8;
-  const fogGain = ctx.createGain();
-  fogGain.gain.value = 0.05 / 0.1;
-  fogNoise.connect(fogBp);
-  fogBp.connect(fogGain);
-  fogGain.connect(masterGain);
-  fogNoise.start();
-  nodes.push(fogNoise);
-
-  // Second bandpass noise layer (center 1200 Hz, Q=4) for distant-whisper texture
-  const whisperNoise = createNoiseSource(ctx);
-  const whisperBp = ctx.createBiquadFilter();
-  whisperBp.type = "bandpass";
-  whisperBp.frequency.value = 1200;
-  whisperBp.Q.value = 4;
-  const whisperGain = ctx.createGain();
-  whisperGain.gain.value = 0.015 / 0.1;
-  whisperNoise.connect(whisperBp);
-  whisperBp.connect(whisperGain);
-  whisperGain.connect(masterGain);
-  whisperNoise.start();
-  nodes.push(whisperNoise);
-
-  return makeHandle(masterGain, nodes, ctx);
+  return makeRealmHandle(
+    WOOD_SCORE,
+    { filterType: "bandpass", baseHz: 460, lfoHz: 0.22, lfoDepthHz: 140, q: 0.9, gain: 0.1 },
+    "explore",
+  );
 }
 
-// ─── Great Battle ─────────────────────────────────────────────────────────────
-// Mood: tense, building, ominous.
-
 export function playAmbientBattle(): AmbientHandle {
-  return SILENT;
-  const ctx = getAudioContext();
-  const masterGain = ctx.createGain();
-  masterGain.gain.value = 0.12;
-  masterGain.connect(getMasterGain());
-
-  const nodes: Array<OscillatorNode | AudioBufferSourceNode> = [];
-
-  // Low drone at D1 (36.7 Hz)
-  const drone = ctx.createOscillator();
-  drone.type = "sine";
-  drone.frequency.value = 36.7;
-  const droneGain = ctx.createGain();
-  droneGain.gain.value = 0.08 / 0.12;
-  drone.connect(droneGain);
-  droneGain.connect(masterGain);
-  drone.start();
-  nodes.push(drone);
-
-  // Pad: two sawtooth oscillators at 73.4 Hz and 110 Hz filtered through lowpass
-  const padFreqs = [73.4, 73.8, 110.0, 110.3];
-  const padFilter = ctx.createBiquadFilter();
-  padFilter.type = "lowpass";
-  padFilter.frequency.value = 400;
-  padFilter.Q.value = 1;
-  const padGain = ctx.createGain();
-  padGain.gain.value = 0.45;
-  padFilter.connect(padGain);
-  padGain.connect(masterGain);
-
-  for (const freq of padFreqs) {
-    const osc = ctx.createOscillator();
-    osc.type = "sawtooth";
-    osc.frequency.value = freq;
-    const g = ctx.createGain();
-    g.gain.value = 0.2;
-    osc.connect(g);
-    g.connect(padFilter);
-    osc.start();
-    nodes.push(osc);
-  }
-
-  // LFO at 0.15 Hz on pad gain
-  const lfo = createLfo(ctx, 0.15, 0.2, padGain.gain);
-  nodes.push(lfo);
-
-  // Bandpass noise (center 600 Hz, Q=2) with LFO at 0.2 Hz on its gain
-  const battleNoise = createNoiseSource(ctx);
-  const battleBp = ctx.createBiquadFilter();
-  battleBp.type = "bandpass";
-  battleBp.frequency.value = 600;
-  battleBp.Q.value = 2;
-  const battleNoiseGain = ctx.createGain();
-  battleNoiseGain.gain.value = 0.06 / 0.12;
-  battleNoise.connect(battleBp);
-  battleBp.connect(battleNoiseGain);
-  battleNoiseGain.connect(masterGain);
-  battleNoise.start();
-  nodes.push(battleNoise);
-
-  // LFO at 0.2 Hz on noise gain
-  const noiseLfo = createLfo(ctx, 0.2, 0.25, battleNoiseGain.gain);
-  nodes.push(noiseLfo);
-
-  return makeHandle(masterGain, nodes, ctx);
+  return makeRealmHandle(
+    BATTLE_SCORE,
+    { filterType: "bandpass", baseHz: 360, lfoHz: 0.24, lfoDepthHz: 130, q: 0.85, gain: 0.12 },
+    "combat",
+  );
 }

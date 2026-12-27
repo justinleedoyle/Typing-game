@@ -1,6 +1,7 @@
 import Phaser from "phaser";
 import { playChime } from "../audio/chime";
 import { playClack } from "../audio/clack";
+import { playPageTurn as playPageTurnSfx } from "../audio/sfx";
 import {
   ALMANAC_LORE_PAGES,
   lorePageIdsForRealm,
@@ -1082,6 +1083,7 @@ export class AlmanacScene extends Phaser.Scene {
     this.currentPage = nextPage;
     this.renderCurrentPage();
     this.placeNavigationTargets();
+    playPageTurnSfx();
     this.playPageTurn(delta);
   }
 

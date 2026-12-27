@@ -1,4 +1,5 @@
 import Phaser from "phaser";
+import { playWaxStamp } from "../../audio/sfx";
 import { SERIF } from "../palette";
 import { cornerTicks, UI_CSS, UI_HEX } from "./uiTheme";
 
@@ -70,6 +71,7 @@ export function showAlmanacStampCard(
     duration: 350,
     ease: "Back.easeOut",
     onComplete: () => {
+      playWaxStamp();
       opts.onReveal?.();
       scene.tweens.add({
         targets: seal,

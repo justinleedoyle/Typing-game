@@ -4,7 +4,7 @@
 // a fast pitch-dropping body plus a short filtered-noise transient, so a hit
 // is felt, not just seen (the camera shake was previously silent).
 
-import { getAudioContext, getMasterGain } from "./context";
+import { getAudioContext, getSfxBus } from "./context";
 
 export function playDamageThud(): void {
   const audio = getAudioContext();
@@ -16,7 +16,7 @@ export function playDamageThud(): void {
   gain.gain.setValueAtTime(0.0001, now);
   gain.gain.linearRampToValueAtTime(0.22, now + 0.008);
   gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
-  gain.connect(getMasterGain());
+  gain.connect(getSfxBus());
 
   // Thump body — a fast pitch drop from 150Hz → 48Hz reads as a punch rather
   // than a pitched tone. The exponential ramp gives it the "whump" shape.
@@ -46,7 +46,7 @@ export function playDamageThud(): void {
   noiseGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.08);
   noise.connect(lowpass);
   lowpass.connect(noiseGain);
-  noiseGain.connect(getMasterGain());
+  noiseGain.connect(getSfxBus());
   noise.start(now);
   noise.stop(now + 0.08);
 }

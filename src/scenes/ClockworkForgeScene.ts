@@ -1,7 +1,8 @@
 import Phaser from "phaser";
 import { type AmbientHandle, playAmbientForge } from "../audio/ambient";
 import { playChime } from "../audio/chime";
-import { playClack } from "../audio/clack";
+import { playClack, playKeyHit, playKeyMiss, playSpaceClack } from "../audio/clack";
+import { playCompanionChirp } from "../audio/sfx";
 import { playClaim } from "../audio/claim";
 import { playDamageThud } from "../audio/damageThud";
 import { playSparkZap } from "../audio/sparkZap";
@@ -381,8 +382,13 @@ export class ClockworkForgeScene extends Phaser.Scene {
     this.spellCost = Math.ceil(SPELL_COST * this.combat.soulThriftMult);
 
     this.typingInput.setKeystrokeHooks({
-      onCorrect: () => bobWrenSprite(this.wrenSprite),
+      onCorrect: (char) => {
+        if (char === " ") playSpaceClack();
+        else playKeyHit(this.typingInput.getStats().getCombo());
+        bobWrenSprite(this.wrenSprite);
+      },
       onMiss: () => {
+        playKeyMiss();
         // forgive-wave-miss (Shrine-Token): the first miss of a wave is spared
         // the flinch. Revisit-only (Shrine-Token is a later realm's relic).
         if (this.waveForgivenessReady) {
@@ -958,6 +964,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
   }
 
   private startWave1(): void {
+    this.ambientHandle?.setIntensity?.("combat");
     this.waveActive = true;
     this.golems = [];
     playWaveSting();
@@ -1512,6 +1519,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
   }
 
   private startBossPhase1(): void {
+    this.ambientHandle?.setIntensity?.("boss");
     this.spawnBossVisual();
     playWaveSting();
     this.cameras.main.shake(220, 0.005);
@@ -1905,6 +1913,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
       realm.choices["companion"] = "songbird";
       s.realms["clockwork-forge"] = realm;
     });
+    playCompanionChirp();
     this.setNarrator(
       "The brass bird lands on your shoulder. It trills three notes — then goes still.",
     );
@@ -1987,6 +1996,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
   }
 
   private startEnding(): void {
+    this.ambientHandle?.setIntensity?.("quiet");
     this.clearActiveTargets();
     this.setNarrator("You return to the portal. The Almanac stamps a new page.");
 
@@ -2995,9 +3005,6 @@ export class ClockworkForgeScene extends Phaser.Scene {
     }
     const decoded = decodeKeyboardEvent(event, { allowEnter: true });
     if (!decoded) return;
-    if (decoded.key.length === 1) {
-      playClack();
-    }
     this.typingInput.handleChar(decoded.key, {
       spell: decoded.spell,
       alt: decoded.alt && this.typingInput.getStats().canCast(this.spellCost),

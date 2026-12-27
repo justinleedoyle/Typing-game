@@ -3,7 +3,7 @@
 // brief descending sine sweep so it reads as an arc, not a chime.
 // Distinct from clack / chime / claim / waveSting / bellToll.
 
-import { getAudioContext, getMasterGain } from "./context";
+import { getAudioContext, getSfxBus } from "./context";
 
 export function playSparkZap(): void {
   const audio = getAudioContext();
@@ -31,7 +31,7 @@ export function playSparkZap(): void {
   noiseGain.gain.exponentialRampToValueAtTime(0.001, now + duration);
   noise.connect(noiseFilter);
   noiseFilter.connect(noiseGain);
-  noiseGain.connect(getMasterGain());
+  noiseGain.connect(getSfxBus());
   noise.start(now);
   noise.stop(now + duration);
 
@@ -45,7 +45,7 @@ export function playSparkZap(): void {
   sweepGain.gain.linearRampToValueAtTime(0.08, now + 0.01);
   sweepGain.gain.exponentialRampToValueAtTime(0.001, now + duration);
   sweep.connect(sweepGain);
-  sweepGain.connect(getMasterGain());
+  sweepGain.connect(getSfxBus());
   sweep.start(now);
   sweep.stop(now + duration);
 }

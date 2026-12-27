@@ -1,7 +1,8 @@
 import Phaser from "phaser";
 import { type AmbientHandle, playAmbientSkyIsland } from "../audio/ambient";
 import { playChime } from "../audio/chime";
-import { playClack } from "../audio/clack";
+import { playKeyHit, playKeyMiss, playSpaceClack } from "../audio/clack";
+import { playCompanionChirp } from "../audio/sfx";
 import { playClaim } from "../audio/claim";
 import { playDamageThud } from "../audio/damageThud";
 import { playWaveSting } from "../audio/waveSting";
@@ -468,8 +469,13 @@ export class SkyIslandScene extends Phaser.Scene {
 
     this.typingInput = new TypingInputController(this.store);
     this.typingInput.setKeystrokeHooks({
-      onCorrect: () => bobWrenSprite(this.wrenSprite),
+      onCorrect: (char) => {
+        if (char === " ") playSpaceClack();
+        else playKeyHit(this.typingInput.getStats().getCombo());
+        bobWrenSprite(this.wrenSprite);
+      },
       onMiss: () => {
+        playKeyMiss();
         flashWrenMiss(this.wrenSprite);
         this.cameras.main.shake(80, 0.002);
       },
@@ -2262,6 +2268,7 @@ export class SkyIslandScene extends Phaser.Scene {
   }
 
   private startBossPhase1(): void {
+    this.ambientHandle?.setIntensity?.("boss");
     // Boss-phase bookend — audio sting + shake so each riddle phase lands
     // with the same event-weight as a wave.
     playWaveSting();
@@ -2576,6 +2583,7 @@ export class SkyIslandScene extends Phaser.Scene {
                 s.satchel.push("lantern-moth");
               }
             });
+            playCompanionChirp();
             this.setNarrator(
               "The moth lands on your wrist, wings folding. She is coming with you.",
             );
@@ -2744,6 +2752,7 @@ export class SkyIslandScene extends Phaser.Scene {
   // ─── Ending ───────────────────────────────────────────────────────────────
 
   private startEnding(): void {
+    this.ambientHandle?.setIntensity?.("quiet");
     this.clearActiveTargets();
     this.narration.say("sky_almanac_stamp");
 
@@ -3284,7 +3293,6 @@ export class SkyIslandScene extends Phaser.Scene {
       togglePuristMode(this, this.store);
       return;
     }
-    if (event.key.length === 1 || event.key === " ") playClack();
     this.typingInput.handleChar(event.key);
   }
 

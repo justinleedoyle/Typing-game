@@ -1,7 +1,8 @@
 import Phaser from "phaser";
 import { type AmbientHandle, playAmbientWinter } from "../audio/ambient";
 import { playChime } from "../audio/chime";
-import { playClack } from "../audio/clack";
+import { playClack, playKeyHit, playKeyMiss, playSpaceClack } from "../audio/clack";
+import { playCompanionChirp, playFrostShatter, playThunderclap } from "../audio/sfx";
 import { playClaim } from "../audio/claim";
 import { playDamageThud } from "../audio/damageThud";
 import { playWaveSting } from "../audio/waveSting";
@@ -516,12 +517,15 @@ export class WinterMountainScene extends Phaser.Scene {
     this.typingInput = new TypingInputController(this.store);
     this.director = new WaveDirector(this.typingInput.getStats());
     this.typingInput.setKeystrokeHooks({
-      onCorrect: () => {
+      onCorrect: (char) => {
+        if (char === " ") playSpaceClack();
+        else playKeyHit(this.typingInput.getStats().getCombo());
         bobWrenSprite(this.wrenSprite);
         // A clean keystroke filled Soul — the thunder pips may have ticked up.
         this.refreshThunderPips();
       },
       onMiss: () => {
+        playKeyMiss();
         flashWrenMiss(this.wrenSprite);
         this.cameras.main.shake(80, 0.002);
       },
@@ -1457,6 +1461,7 @@ export class WinterMountainScene extends Phaser.Scene {
     // a fast clean wave can stockpile casts and a sloppy one starts dry.
     this.refreshThunderPips();
     const config = WAVES[idx];
+    this.ambientHandle?.setIntensity?.(config.hasBoss ? "boss" : "combat");
     this.setNarrator(config.intro);
     this.band.setObjective(
       idx === 0
@@ -2487,7 +2492,7 @@ export class WinterMountainScene extends Phaser.Scene {
       durationMs: 1300,
     });
     this.cameras.main.flash(220, 240, 230, 200);
-    playChime();
+    playThunderclap();
     this.playWrenTrailAction();
 
     for (const w of others) {
@@ -2525,7 +2530,7 @@ export class WinterMountainScene extends Phaser.Scene {
       durationMs: 1300,
     });
     this.cameras.main.flash(220, 150, 200, 240);
-    playChime();
+    playFrostShatter();
 
     let nearest = others[0]!;
     let best = Infinity;
@@ -2806,6 +2811,7 @@ export class WinterMountainScene extends Phaser.Scene {
         this.store.update((s) => {
           if (!s.satchel.includes("snow-fox-cub")) s.satchel.push("snow-fox-cub");
         });
+        playCompanionChirp();
         this.narration.say("winter_fox_companion_yes");
         this.band.setObjective("The snow-fox joins you; the true name waits.");
         this.time.delayedCall(2400, () => this.startTrueNamePassage());
@@ -2911,6 +2917,7 @@ export class WinterMountainScene extends Phaser.Scene {
   // ─── Ending ───────────────────────────────────────────────────────────────
 
   private startEnding(): void {
+    this.ambientHandle?.setIntensity?.("quiet");
     this.clearActiveTargets();
     this.narration.say("winter_almanac_stamp");
     this.band.setObjective("The Almanac stamps the Winter Mountain.");
@@ -3169,9 +3176,6 @@ export class WinterMountainScene extends Phaser.Scene {
     if (!decoded) return;
     this.setShiftHeld(decoded.spell);
     this.setAltHeld(decoded.alt);
-    if (decoded.key.length === 1) {
-      playClack();
-    }
     const canCast =
       this.typingInput.getStats().canCast(SPELL_COST) && this.waveActive;
     this.typingInput.handleChar(decoded.key, {

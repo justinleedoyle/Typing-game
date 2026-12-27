@@ -1,6 +1,6 @@
 import Phaser from "phaser";
 import { playClack } from "../audio/clack";
-import { setAudioLevel } from "../audio/context";
+import { setAudioLevel, setBusVolumes } from "../audio/context";
 import { applyDevUnlock, parseDevTarget } from "../game/devUnlock";
 import { SERIF } from "../game/palette";
 import {
@@ -151,7 +151,10 @@ export class TitleScene extends Phaser.Scene {
     this.storePromise = SaveStore.load(backend);
     // Apply the saved audio level the moment the store resolves, so even the
     // first title-screen clack respects "off" / "quiet".
-    void this.storePromise.then((s) => setAudioLevel(s.get().audioLevel));
+    void this.storePromise.then((s) => {
+      setAudioLevel(s.get().audioLevel);
+      setBusVolumes(s.get().audioMix);
+    });
 
     this.input.keyboard?.on("keydown", this.onKeyDown, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {

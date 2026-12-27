@@ -2,6 +2,7 @@ import Phaser from "phaser";
 import { type AmbientHandle, playAmbientHub } from "../audio/ambient";
 import { playChime } from "../audio/chime";
 import { playClack } from "../audio/clack";
+import { playPortalWhoosh } from "../audio/sfx";
 import { playClaim } from "../audio/claim";
 import { NarrationManager } from "../game/narrationManager";
 import { PALETTE, PALETTE_HEX, SERIF } from "../game/palette";
@@ -1213,6 +1214,7 @@ export class PortalChamberScene extends Phaser.Scene {
 
   private onEnterPortal(sceneKey: string, revisit: boolean): void {
     playChime();
+    playPortalWhoosh();
     this.narration.clear();
     // The selected target is complete, so leave the room input-quiet while Wren
     // crosses the visible space into the painted threshold.
@@ -1234,6 +1236,7 @@ export class PortalChamberScene extends Phaser.Scene {
     if (this.enteringGreatBattle) return;
     this.enteringGreatBattle = true;
     playChime();
+    playPortalWhoosh();
     this.narration.clear();
     this.portalFloorCallGlow?.destroy();
     this.portalFloorCallGlow = undefined;

@@ -9,9 +9,58 @@
 // scene changes needed at that point.
 
 import Phaser from "phaser";
+import { duckMusic, getAudioContext, getBusVolumes, getVoiceBus, isAudioMuted } from "../audio/context";
 import { getRunaLine } from "../audio/runaLines";
+import { playVoiceBlips, stopVoiceBlips } from "../audio/voiceBlips";
 import { PALETTE, SERIF } from "./palette";
 import { UI_CSS, UI_HEX } from "./ui/uiTheme";
+
+/** Optional map of lineId -> recorded audio URL (served under public/audio/).
+ *  When absent, NarrationManager falls back cleanly to character voice blips. */
+export const VOICE_MANIFEST: Readonly<Record<string, string>> = {};
+
+let activeVoiceEl: HTMLAudioElement | null = null;
+let activeVoiceSource: MediaElementAudioSourceNode | null = null;
+
+function stopActiveVoice(): void {
+  stopVoiceBlips();
+  if (activeVoiceEl) {
+    try {
+      activeVoiceEl.pause();
+      activeVoiceEl.src = "";
+    } catch { /* ignore */ }
+    activeVoiceEl = null;
+  }
+  if (activeVoiceSource) {
+    try { activeVoiceSource.disconnect(); } catch { /* ignore */ }
+    activeVoiceSource = null;
+  }
+}
+
+function playVoiceLine(lineId: string | null, speakerName: string | null, text: string): void {
+  stopActiveVoice();
+  if (isAudioMuted() || getBusVolumes().voice <= 0.01) return;
+  const clipUrl = lineId ? VOICE_MANIFEST[lineId] : undefined;
+  const duckMs = Math.min(3400, Math.max(1000, text.length * 42));
+  duckMusic(duckMs, 0.45);
+  if (clipUrl) {
+    try {
+      const el = new Audio(clipUrl);
+      const audio = getAudioContext();
+      const src = audio.createMediaElementSource(el);
+      src.connect(getVoiceBus());
+      activeVoiceEl = el;
+      activeVoiceSource = src;
+      void el.play().catch(() => {
+        playVoiceBlips(speakerName, text);
+      });
+      return;
+    } catch {
+      // Fall through to voice blips.
+    }
+  }
+  playVoiceBlips(speakerName, text);
+}
 
 const DEFAULT_Y = 150;
 const DEFAULT_WORD_WRAP = 1400;
@@ -130,6 +179,7 @@ export class NarrationManager {
 
     const root = this.container ?? this.text;
     const onTeardown = (): void => {
+      stopActiveVoice();
       scene.events.off(Phaser.Scenes.Events.SHUTDOWN, onTeardown);
       scene.events.off(Phaser.Scenes.Events.DESTROY, onTeardown);
       root.destroy();
@@ -208,25 +258,26 @@ export class NarrationManager {
 
   /** Render a canonical Runa line by ID. Falls back to sayRaw() if the ID is
    *  unknown (so a typo or stale ID degrades gracefully rather than blanking
-   *  the caption). When audio files land, this is the hook that plays them. */
+   *  the caption). Plays VOICE_MANIFEST[lineId] or falls back to voiceBlips. */
   say(lineId: string, opts: NarrationOptions = {}): void {
     const line = getRunaLine(lineId);
     const speakerName = opts.speakerName === undefined
       ? this.defaultSpeakerName
       : opts.speakerName;
     if (!line) {
-      // Unknown ID — render the ID itself as a hint during development.
       this.sayRaw(`[missing line: ${lineId}]`, { speakerName });
       return;
     }
-    this.sayRaw(line.text, { speakerName });
-    // Audio playback hook for when voice work resumes:
-    //   playLine(lineId);
+    this.sayRawInternal(line.text, { speakerName }, lineId);
   }
 
   /** Render an inline caption. Use for transitional/inline copy that isn't
    *  in runaLines.ts yet. Migrate to say(lineId) over time. */
   sayRaw(text: string, opts: NarrationOptions = {}): void {
+    this.sayRawInternal(text, opts, null);
+  }
+
+  private sayRawInternal(text: string, opts: NarrationOptions, lineId: string | null): void {
     if (text.trim().length === 0) {
       this.clear();
       return;
@@ -243,6 +294,7 @@ export class NarrationManager {
     const root = this.container ?? this.text;
     root.setAlpha(0);
     if (this.framed && changed) this.playCardWake();
+    if (changed) playVoiceLine(lineId, speakerName, text);
     this.renderedLineKey = lineKey;
     this.scene.tweens.add({
       targets: root,
@@ -254,6 +306,7 @@ export class NarrationManager {
 
   /** Clear the caption immediately (no fade). */
   clear(): void {
+    stopActiveVoice();
     const root = this.container ?? this.text;
     this.scene.tweens.killTweensOf(root);
     this.text.setText("");

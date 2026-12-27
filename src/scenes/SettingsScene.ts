@@ -16,7 +16,7 @@ import Phaser from "phaser";
 import { playChime } from "../audio/chime";
 import { playClack } from "../audio/clack";
 import { playClaim } from "../audio/claim";
-import { setAudioLevel } from "../audio/context";
+import { setAudioLevel, setBusVolumes } from "../audio/context";
 import {
   addAmbientDrift,
   addBackdropDrift,
@@ -1012,6 +1012,7 @@ export class SettingsScene extends Phaser.Scene {
       s.codex = fresh.codex;
     });
     setAudioLevel(fresh.audioLevel);
+    setBusVolumes(fresh.audioMix);
     playChime();
     const flushed = this.store.flushNow();
     this.cameras.main.fadeOut(600, 11, 10, 15);

@@ -1,7 +1,8 @@
 import Phaser from "phaser";
 import { type AmbientHandle, playAmbientWood } from "../audio/ambient";
 import { playChime } from "../audio/chime";
-import { playClack } from "../audio/clack";
+import { playKeyHit, playKeyMiss, playSpaceClack } from "../audio/clack";
+import { playCompanionChirp } from "../audio/sfx";
 import { playClaim } from "../audio/claim";
 import { playDamageThud } from "../audio/damageThud";
 import { playWaveSting } from "../audio/waveSting";
@@ -383,8 +384,13 @@ export class HauntedWoodScene extends Phaser.Scene {
 
     this.typingInput = new TypingInputController(this.store);
     this.typingInput.setKeystrokeHooks({
-      onCorrect: () => bobWrenSprite(this.wrenSprite),
+      onCorrect: (char) => {
+        if (char === " ") playSpaceClack();
+        else playKeyHit(this.typingInput.getStats().getCombo());
+        bobWrenSprite(this.wrenSprite);
+      },
       onMiss: () => {
+        playKeyMiss();
         // forgive-wave-miss (Shrine-Token): spare the first miss of a wave its
         // flinch. Dormant on a forward run (Shrine-Token is earned here, at the
         // end), wired for consistency + revisit-combat forward-compat.
@@ -1573,6 +1579,7 @@ export class HauntedWoodScene extends Phaser.Scene {
   // ─── Boss Fight — two waves ────────────────────────────────────────────────
 
   private startBossFight(): void {
+    this.ambientHandle?.setIntensity?.("boss");
     this.setNarrator("Then prove it.", "Ghost-King");
     this.playGhostKingStagePulse();
     this.band.setObjective("Survive the Ghost-King's warded waves.");
@@ -1803,7 +1810,7 @@ export class HauntedWoodScene extends Phaser.Scene {
               s.satchel.push("wisp-cat");
             }
           });
-          playChime();
+          playCompanionChirp();
           this.setNarrator("She trots to you and curls against your satchel, glowing.");
           this.pulseWispCatCompanion();
           this.time.delayedCall(1800, () => this.startEnding());
@@ -1872,6 +1879,7 @@ export class HauntedWoodScene extends Phaser.Scene {
   // ─── Ending ───────────────────────────────────────────────────────────────
 
   private startEnding(): void {
+    this.ambientHandle?.setIntensity?.("quiet");
     this.clearActiveTargets();
     this.narration.say("wood_almanac_stamp");
 
@@ -2301,9 +2309,6 @@ export class HauntedWoodScene extends Phaser.Scene {
     if (isPuristToggleKey(event)) {
       togglePuristMode(this, this.store);
       return;
-    }
-    if (event.key.length === 1 || event.key === " ") {
-      playClack();
     }
     this.typingInput.handleChar(event.key);
   }

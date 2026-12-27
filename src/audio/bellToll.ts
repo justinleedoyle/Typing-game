@@ -1,43 +1,38 @@
-// Deep resonant bell toll, fired on each beat of the Bell scene's BeatClock.
-// Distinct from playChime (high, bright) and playClaim (rising sine) —
-// this is the low fundamental + a metallic upper partial, slow attack,
-// long exponential tail, so it actually reads as a cathedral bell rather
-// than a chime.
+// Deep resonant cathedral bell toll with authentic inharmonic partials
+// (hum 0.5x, prime 1.0x, minor third 1.2x, fifth 1.5x, nominal 2.0x,
+// upper strike partial 2.75x) routed through `sfxBus`.
 
-import { getAudioContext, getMasterGain } from "./context";
+import { getAudioContext, getSfxBus } from "./context";
+
+const PARTIALS: ReadonlyArray<{ ratio: number; amp: number; decaySec: number }> = [
+  { ratio: 0.5, amp: 0.55, decaySec: 2.3 },
+  { ratio: 1.0, amp: 1.0, decaySec: 1.8 },
+  { ratio: 1.2, amp: 0.42, decaySec: 1.4 },
+  { ratio: 1.5, amp: 0.28, decaySec: 1.1 },
+  { ratio: 2.0, amp: 0.32, decaySec: 0.9 },
+  { ratio: 2.75, amp: 0.18, decaySec: 0.55 },
+];
 
 export function playBellToll(): void {
   const audio = getAudioContext();
   const now = audio.currentTime;
-  const duration = 1.6;
+  const baseHz = 110; // A2 cathedral nominal prime
 
-  const gain = audio.createGain();
-  gain.gain.setValueAtTime(0, now);
-  gain.gain.linearRampToValueAtTime(0.18, now + 0.04);
-  gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
-  gain.connect(getMasterGain());
+  const master = audio.createGain();
+  master.gain.setValueAtTime(0.0001, now);
+  master.gain.linearRampToValueAtTime(0.18, now + 0.018);
+  master.gain.exponentialRampToValueAtTime(0.0008, now + 2.4);
+  master.connect(getSfxBus());
 
-  // Fundamental — low E2 (82.4 Hz). The body of the toll.
-  const fundamental = audio.createOscillator();
-  fundamental.type = "sine";
-  fundamental.frequency.value = 82.4;
-  const fundGain = audio.createGain();
-  fundGain.gain.value = 1.0;
-  fundamental.connect(fundGain);
-  fundGain.connect(gain);
-  fundamental.start(now);
-  fundamental.stop(now + duration);
-
-  // Metallic upper partial — a perfect twelfth above (3x fundamental, ~247 Hz).
-  // Gives the toll its "bell" character without being shrill.
-  const upper = audio.createOscillator();
-  upper.type = "sine";
-  upper.frequency.value = 247.2;
-  const upperGain = audio.createGain();
-  upperGain.gain.setValueAtTime(0.45, now);
-  upperGain.gain.exponentialRampToValueAtTime(0.05, now + duration);
-  upper.connect(upperGain);
-  upperGain.connect(gain);
-  upper.start(now);
-  upper.stop(now + duration);
+  for (const p of PARTIALS) {
+    const osc = audio.createOscillator();
+    osc.type = "sine";
+    osc.frequency.value = baseHz * p.ratio;
+    const g = audio.createGain();
+    g.gain.setValueAtTime(p.amp, now);
+    g.gain.exponentialRampToValueAtTime(0.0008, now + p.decaySec);
+    osc.connect(g).connect(master);
+    osc.start(now);
+    osc.stop(now + p.decaySec + 0.05);
+  }
 }

@@ -72,6 +72,7 @@ import {
   playWrenFocus,
   playWrenHurt,
   preloadWren,
+  type WrenSprite,
 } from "../game/wren";
 import { ConsoleBand } from "../game/ui/consoleBand";
 import { preloadSatchelIcons } from "../game/ui/satchelIcons";
@@ -154,7 +155,7 @@ export class HauntedWoodScene extends Phaser.Scene {
   private narration!: NarrationManager;
   private band!: ConsoleBand;
   private wrenContainer!: Phaser.GameObjects.Container;
-  private wrenSprite!: Phaser.GameObjects.Image;
+  private wrenSprite!: WrenSprite;
   private ghosts: MovingWordEnemy[] = [];
   private activeTargets: TextWordTarget[] = [];
   /** Continuation to run when the current ghost wave is fully cleared. Each

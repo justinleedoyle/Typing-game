@@ -1,7 +1,10 @@
 import Phaser from "phaser";
 import { playClack } from "../audio/clack";
 import { setAudioLevel, setBusVolumes } from "../audio/context";
-import { setActiveAccessibility } from "../game/accessibility";
+import {
+  getActiveAccessibility,
+  setActiveAccessibility,
+} from "../game/accessibility";
 import { applyDevUnlock, parseDevTarget } from "../game/devUnlock";
 import { SERIF } from "../game/palette";
 import {
@@ -10,7 +13,16 @@ import {
   addContainerWake,
   addLivingLight,
 } from "../game/livingScene";
-import { cornerTicks, UI_CSS, UI_HEX } from "../game/ui/uiTheme";
+import {
+  cornerTicks,
+  makeParchmentPlate,
+  type UiPlateObject,
+  UI_CSS,
+  UI_HEX,
+  UI_TEXTURES,
+} from "../game/ui/uiTheme";
+import { preloadStorybookUi } from "../game/ui/uiTextures";
+import { ensureParticleTextures, playWordCompleteBurst } from "../game/vfx";
 import {
   emptySave,
   SaveStore,
@@ -18,19 +30,23 @@ import {
   type SaveBackend,
   type SaveState,
 } from "../game/saveState";
-import { loadTextureOnce } from "../game/assets";
+import { loadSpritesheetOnce, loadTextureOnce } from "../game/assets";
 import { isTouchDevice } from "../mobileInput";
 import openingBackdrop from "../../art/references/opening-typewriter-study-clean.webp";
+import portalActiveSheet from "../../art/portal/portal-active-sheet.webp";
 
 const TITLE_TYPEWRITER = { x: 790, y: 740 } as const;
 const TITLE_PROMPT = { x: 760, y: 744 } as const;
-const TITLE_PLATE = { x: 760, y: 528, width: 790, height: 214 } as const;
-const TITLE_PORTAL = { x: 1510, y: 610 } as const;
+const TITLE_PLATE = { x: 760, y: 528, width: 790, height: 226 } as const;
+const TITLE_PORTAL = { x: 1458, y: 526 } as const;
+const TITLE_LAMP = { x: 374, y: 614 } as const;
 const TITLE_PORTAL_BLUE = 0x9fd7ff;
+const PORTAL_SHEET_KEY = "portal-active-sheet";
+const PORTAL_ANIM_KEY = "portal-swirl-anim";
 
 export class TitleScene extends Phaser.Scene {
   private prompt!: Phaser.GameObjects.Text;
-  private promptPlate?: Phaser.GameObjects.Graphics;
+  private promptPlate?: UiPlateObject;
   private promptPlateCorners?: Phaser.GameObjects.Graphics;
   private promptPlateW = 0;
   private promptPlateH = 0;
@@ -55,10 +71,16 @@ export class TitleScene extends Phaser.Scene {
 
   preload(): void {
     loadTextureOnce(this, "title-backdrop", openingBackdrop);
+    preloadStorybookUi(this);
+    loadSpritesheetOnce(this, PORTAL_SHEET_KEY, portalActiveSheet, {
+      frameWidth: 168,
+      frameHeight: 338,
+    });
   }
 
   create(): void {
     const { width, height } = this.scale;
+    ensureParticleTextures(this);
 
     const backdrop = this.add
       .image(0, 0, "title-backdrop")
@@ -68,15 +90,70 @@ export class TitleScene extends Phaser.Scene {
     addBackdropDrift(this, backdrop, { durationMs: 16500, driftX: -5, driftY: -4 });
 
     const shade = this.add.graphics().setDepth(-10);
-    shade.fillStyle(0x0b0a0f, 0.48);
+    shade.fillStyle(0x0b0a0f, 0.44);
     shade.fillRect(0, 0, width, height);
+
+    // Animated swirling doorway portal + soft additive halo
+    if (this.textures.exists(PORTAL_SHEET_KEY)) {
+      if (!this.anims.exists(PORTAL_ANIM_KEY)) {
+        this.anims.create({
+          key: PORTAL_ANIM_KEY,
+          frames: this.anims.generateFrameNumbers(PORTAL_SHEET_KEY, { start: 0, end: 7 }),
+          frameRate: 10,
+          repeat: -1,
+        });
+      }
+      const portalGlow = this.add
+        .image(1458, 526, "pt-glow")
+        .setDisplaySize(190, 240)
+        .setTint(TITLE_PORTAL_BLUE)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setAlpha(0.28)
+        .setDepth(-6);
+      this.tweens.add({
+        targets: portalGlow,
+        alpha: { from: 0.2, to: 0.34 },
+        scaleX: portalGlow.scaleX * 1.06,
+        scaleY: portalGlow.scaleY * 1.05,
+        duration: 2800,
+        yoyo: true,
+        repeat: -1,
+        ease: "Sine.easeInOut",
+      });
+      const portalSprite = this.add
+        .sprite(1458, 528, PORTAL_SHEET_KEY)
+        .setDisplaySize(76, 110)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setAlpha(0.56)
+        .setDepth(-5);
+      portalSprite.play(PORTAL_ANIM_KEY);
+    }
+
+    // Warm flickering oil-lamp bloom on the study desk
+    const lampGlow = this.add
+      .image(TITLE_LAMP.x, TITLE_LAMP.y, "pt-glow")
+      .setDisplaySize(320, 320)
+      .setTint(0xf5b35a)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setAlpha(0.32)
+      .setDepth(-4);
+    this.tweens.add({
+      targets: lampGlow,
+      alpha: { from: 0.24, to: 0.4 },
+      scaleX: lampGlow.scaleX * 1.05,
+      scaleY: lampGlow.scaleY * 1.05,
+      duration: 1850,
+      yoyo: true,
+      repeat: -1,
+      ease: "Sine.easeInOut",
+    });
 
     addAmbientDrift(this, {
       kind: "mote",
       count: 30,
       depth: -2,
       area: { x: 90, y: 80, width: width - 180, height: height - 180 },
-      alpha: 0.2,
+      alpha: 0.24,
       minSize: 1.5,
       maxSize: 3.5,
       driftX: 42,
@@ -109,7 +186,7 @@ export class TitleScene extends Phaser.Scene {
       count: 10,
       depth: -1.4,
       area: { x: 140, y: height * 0.38, width: width - 280, height: height * 0.46 },
-      alpha: 0.14,
+      alpha: 0.16,
       minSize: 3,
       maxSize: 7,
       driftX: 26,
@@ -209,21 +286,25 @@ export class TitleScene extends Phaser.Scene {
     const w = TITLE_PLATE.width;
     const h = TITLE_PLATE.height;
     const shadow = this.add.graphics().setDepth(1);
-    shadow.fillStyle(0x000000, 0.2);
-    shadow.fillEllipse(x, y + h * 0.47, w * 0.86, h * 0.26);
+    shadow.fillStyle(0x000000, 0.34);
+    shadow.fillRoundedRect(x - w / 2 + 6, y - h / 2 + 12, w, h, 16);
 
-    const plate = this.add.graphics().setDepth(2);
-    plate.fillStyle(UI_HEX.parchment, 0.93);
-    plate.fillRoundedRect(x - w / 2, y - h / 2, w, h, 12);
-    plate.lineStyle(3, UI_HEX.frame, 0.92);
-    plate.strokeRoundedRect(x - w / 2, y - h / 2, w, h, 12);
-    plate.lineStyle(1, UI_HEX.brass, 0.3);
-    plate.lineBetween(x - w / 2 + 34, y + 48, x + w / 2 - 34, y + 48);
-    plate.lineStyle(1, UI_HEX.frame, 0.12);
-    plate.lineBetween(x - w / 2 + 44, y - 66, x + w / 2 - 44, y - 66);
-    const corners = cornerTicks(this, w, h, { inset: 10, size: 18, width: 3 })
+    const plate = makeParchmentPlate(this, w, h, { alpha: 0.97 })
       .setPosition(x, y)
-      .setDepth(3);
+      .setDepth(2);
+    const usesPainted = plate instanceof Phaser.GameObjects.NineSlice;
+
+    const rule = this.add.graphics().setDepth(3);
+    rule.lineStyle(1.5, UI_HEX.brass, 0.45);
+    rule.lineBetween(x - w / 2 + 78, y + 48, x + w / 2 - 78, y + 48);
+    rule.lineStyle(1, UI_HEX.frame, 0.16);
+    rule.lineBetween(x - w / 2 + 96, y - 72, x + w / 2 - 96, y - 72);
+
+    const corners = usesPainted
+      ? this.add.graphics().setDepth(3)
+      : cornerTicks(this, w, h, { inset: 10, size: 18, width: 3 })
+          .setPosition(x, y)
+          .setDepth(3);
 
     const titleTop = this.add
       .text(x, y - 50, "The Portalwright's", {
@@ -255,29 +336,44 @@ export class TitleScene extends Phaser.Scene {
       .setOrigin(0.5)
       .setDepth(4);
 
-    return [shadow, plate, corners, titleTop, titleBottom, subtitle];
+    const objects: Phaser.GameObjects.GameObject[] = [
+      shadow,
+      plate,
+      rule,
+      corners,
+      titleTop,
+      titleBottom,
+      subtitle,
+    ];
+    if (this.textures.exists(UI_TEXTURES.waxSeal)) {
+      const seal = this.add
+        .image(x + w / 2 - 78, y + h / 2 - 52, UI_TEXTURES.waxSeal)
+        .setDisplaySize(72, 72)
+        .setDepth(5)
+        .setAlpha(0.95);
+      objects.push(seal);
+    }
+
+    return objects;
   }
 
-  private drawPromptPlate(prompt: Phaser.GameObjects.Text): Phaser.GameObjects.Graphics {
+  private drawPromptPlate(prompt: Phaser.GameObjects.Text): UiPlateObject {
     const w = this.promptPlateWidth(prompt);
-    const h = Math.max(42, prompt.height + 18);
+    const h = Math.max(54, prompt.height + 24);
     this.promptPlateW = w;
     this.promptPlateH = h;
-    const plate = this.add.graphics().setDepth(3);
-    plate.fillStyle(0x0d0b08, 0.26);
-    plate.fillEllipse(prompt.x, prompt.y + h * 0.34, w * 0.88, h * 0.44);
-    plate.fillStyle(UI_HEX.parchment, 0.88);
-    plate.fillRoundedRect(prompt.x - w / 2, prompt.y - h / 2, w, h, 6);
-    plate.lineStyle(2, UI_HEX.brass, 0.66);
-    plate.strokeRoundedRect(prompt.x - w / 2, prompt.y - h / 2, w, h, 6);
-    plate.lineStyle(1, UI_HEX.frame, 0.18);
-    plate.lineBetween(prompt.x - w / 2 + 18, prompt.y + h * 0.18, prompt.x + w / 2 - 18, prompt.y + h * 0.18);
+    const plate = makeParchmentPlate(this, w, h, { alpha: 0.94 })
+      .setPosition(prompt.x, prompt.y)
+      .setDepth(3);
     return plate;
   }
 
   private drawPromptPlateCorners(
     prompt: Phaser.GameObjects.Text,
   ): Phaser.GameObjects.Graphics {
+    if (this.promptPlate instanceof Phaser.GameObjects.NineSlice) {
+      return this.add.graphics().setPosition(prompt.x, prompt.y).setDepth(4);
+    }
     return cornerTicks(this, this.promptPlateW, this.promptPlateH, {
       inset: 6,
       size: 7,
@@ -288,7 +384,7 @@ export class TitleScene extends Phaser.Scene {
   }
 
   private promptPlateWidth(prompt: Phaser.GameObjects.Text): number {
-    return Math.min(500, Math.max(300, prompt.width + 72));
+    return Math.min(540, Math.max(330, prompt.width + 96));
   }
 
   private redrawPromptPlate(): void {
@@ -436,6 +532,15 @@ export class TitleScene extends Phaser.Scene {
       this.prompt.setText("the cartographer is waking up...");
       this.redrawPromptPlate();
       this.playTitleStartPulse();
+      playWordCompleteBurst(this, this.prompt.x, this.prompt.y, {
+        color: UI_HEX.brass,
+        count: 14,
+        radius: 65,
+        duration: 480,
+      });
+      if (!getActiveAccessibility().reducedMotion) {
+        this.cameras.main.zoomTo(1.045, 520, "Sine.easeInOut");
+      }
     }
     void this.beginTransition();
   }

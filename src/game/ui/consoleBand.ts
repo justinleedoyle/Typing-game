@@ -15,7 +15,7 @@ import { RELICS } from "../relics";
 import { satchelIconFor } from "./satchelIcons";
 import { portraitKeyForSpeaker } from "../assets";
 import { attachRelicTooltip } from "./relicTooltips";
-import { UI_HEX } from "./uiTheme";
+import { UI_HEX, UI_TEXTURES } from "./uiTheme";
 
 /** Band height in design px (game is 1080 tall) — the bottom ~20%. */
 export const BAND_H = 220;
@@ -478,29 +478,49 @@ export class ConsoleBand {
     // Soft cast shadow rising onto the world, so the band reads as foreground.
     g.fillStyle(0x000000, 0.32);
     g.fillRect(0, -14, W, 14);
-    // Wood body (a touch darker toward the bottom).
-    g.fillStyle(0x2c2218, 1);
-    g.fillRect(0, 0, W, BAND_H);
-    g.fillStyle(0x241b12, 1);
-    g.fillRect(0, MID_Y, W, MID_Y);
-    // Quiet carved furniture. These low-contrast shelves keep sparse early
-    // scenes from reading as a flat empty HUD slab while staying behind meters,
-    // relic icons, one-shot cards, and the objective strip.
-    g.fillStyle(0x0f0c08, 0.14);
+    // Wood body (painted walnut texture when loaded; procedural fallback otherwise).
+    if (scene.textures.exists(UI_TEXTURES.consoleWood)) {
+      const wood = scene.add
+        .image(W / 2, BAND_H / 2, UI_TEXTURES.consoleWood)
+        .setDisplaySize(W, BAND_H);
+      this.container.add(wood);
+      // Soft ambient edge shadow + shelf recesses over the painted wood.
+      g.fillStyle(0x0b0806, 0.34);
+      g.fillRect(0, BAND_H - 28, W, 28);
+    } else {
+      g.fillStyle(0x2c2218, 1);
+      g.fillRect(0, 0, W, BAND_H);
+      g.fillStyle(0x241b12, 1);
+      g.fillRect(0, MID_Y, W, MID_Y);
+      g.lineStyle(1, 0x6e5a36, 0.12);
+      for (let y = 24; y < BAND_H - 18; y += 31) {
+        const inset = y % 62 === 24 ? 34 : 58;
+        g.beginPath();
+        g.moveTo(inset, y);
+        g.lineTo(W - inset, y + 3);
+        g.strokePath();
+      }
+      g.fillStyle(UI_HEX.brass, 1);
+      g.fillRect(0, 0, W, 3);
+      g.fillStyle(0x5a4a2c, 0.7);
+      g.fillRect(0, 3, W, 2);
+    }
+    // Quiet carved furniture recesses behind meters and satchel icons.
+    g.fillStyle(0x0f0c08, 0.28);
     if (showMeterShelf) {
       g.fillRoundedRect(142, 42, 336, 104, 10);
     }
     if (showSatchelShelf) {
       g.fillRoundedRect(SATCHEL_X - 22, 42, satchelShelfW, 104, 10);
     }
-    g.lineStyle(1, UI_HEX.frame, 0.2);
+    g.lineStyle(1, UI_HEX.frame, 0.34);
     if (showMeterShelf) {
       g.strokeRoundedRect(142, 42, 336, 104, 10);
     }
     if (showSatchelShelf) {
       g.strokeRoundedRect(SATCHEL_X - 22, 42, satchelShelfW, 104, 10);
     }
-    g.lineStyle(1, UI_HEX.brass, 0.12);
+    g.lineStyle(1, UI_HEX.brass, 0.18);
     g.beginPath();
     if (showMeterShelf) {
       g.moveTo(164, 63);
@@ -511,19 +531,6 @@ export class ConsoleBand {
       g.lineTo(SATCHEL_X + Math.max(0, satchelShelfW - 44), 63);
     }
     g.strokePath();
-    g.lineStyle(1, 0x6e5a36, 0.12);
-    for (let y = 24; y < BAND_H - 18; y += 31) {
-      const inset = y % 62 === 24 ? 34 : 58;
-      g.beginPath();
-      g.moveTo(inset, y);
-      g.lineTo(W - inset, y + 3);
-      g.strokePath();
-    }
-    // Brass top molding + its shadow.
-    g.fillStyle(UI_HEX.brass, 1);
-    g.fillRect(0, 0, W, 3);
-    g.fillStyle(0x5a4a2c, 0.7);
-    g.fillRect(0, 3, W, 2);
     this.container.add(g);
 
     // Brass corner brackets at the band's top corners.

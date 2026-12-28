@@ -66,6 +66,7 @@ import {
   makeWrenSprite,
   playWrenHurt,
   preloadWren,
+  type WrenSprite,
 } from "../game/wren";
 import { playBellToll } from "../audio/bellToll";
 import type { DevFinalePhase } from "../game/devUnlock";
@@ -520,7 +521,7 @@ export class GreatBattleScene extends Phaser.Scene {
   private wallWard?: Phaser.GameObjects.Container;
   private wallWardFlames: Phaser.GameObjects.Graphics[] = [];
   private wrenDefender?: Phaser.GameObjects.Container;
-  private wrenDefenderSprite?: Phaser.GameObjects.Image;
+  private wrenDefenderSprite?: WrenSprite;
   private drawnCandles: number | null = null;
   private candles = WAVE_CANDLES;
 

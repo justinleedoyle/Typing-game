@@ -58,6 +58,7 @@ const COMPANION_IDS: readonly string[] = [
 
 import { loadTextureOnce } from "../game/assets";
 import { preloadSatchelIcons, satchelIconFor } from "../game/ui/satchelIcons";
+import { preloadStorybookUi } from "../game/ui/uiTextures";
 import almanacUiBackdrop from "../../art/references/almanac-ui.webp";
 
 // Quiet Lord's fragment per cleared-realm count, per §5.5.10. The period
@@ -113,6 +114,7 @@ export class AlmanacScene extends Phaser.Scene {
   preload(): void {
     preloadSatchelIcons(this, Object.keys(RELICS));
     loadTextureOnce(this, "almanac-ui-backdrop", almanacUiBackdrop);
+    preloadStorybookUi(this);
   }
 
   create(): void {

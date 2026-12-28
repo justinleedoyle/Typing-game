@@ -80,6 +80,7 @@ import {
   playWrenHurt,
   preloadWren,
   setWrenPose,
+  type WrenSprite,
 } from "../game/wren";
 import { showAlmanacStampCard } from "../game/ui/almanacStamp";
 import { ConsoleBand } from "../game/ui/consoleBand";
@@ -193,7 +194,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
   private fornWordAnchors: WordBodyAnchorHandle[] = [];
   private forkChoiceWordAnchors: WordBodyAnchorHandle[] = [];
   private wrenContainer!: Phaser.GameObjects.Container;
-  private wrenSprite!: Phaser.GameObjects.Image;
+  private wrenSprite!: WrenSprite;
   private wrenFootLock: Phaser.GameObjects.Graphics | null = null;
   private catwalkCue: Phaser.GameObjects.Container | null = null;
   private catwalkCueIndex: number | null = null;

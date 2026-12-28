@@ -19,10 +19,18 @@ import {
   playClaimLine,
   type WordBodyAnchorHandle,
 } from "../game/livingScene";
-import { cornerTicks, UI_HEX } from "../game/ui/uiTheme";
-import { loadTextureOnce } from "../game/assets";
+import {
+  makeParchmentPlate,
+  UI_HEX,
+  UI_TEXTURES,
+} from "../game/ui/uiTheme";
+import { preloadStorybookUi } from "../game/ui/uiTextures";
+import { ensureParticleTextures, playWordCompleteBurst } from "../game/vfx";
+import { getActiveAccessibility } from "../game/accessibility";
+import { loadSpritesheetOnce, loadTextureOnce } from "../game/assets";
 import { isTouchDevice } from "../mobileInput";
 import openingBackdrop from "../../art/references/opening-typewriter-study-clean.webp";
+import portalActiveSheet from "../../art/portal/portal-active-sheet.webp";
 import { makeWrenSprite, preloadWren, setWrenPose } from "../game/wren";
 import runaSprite from "../../art/runa/runa-front.webp";
 import siblingSprite from "../../art/sibling/sibling-front.webp";
@@ -32,13 +40,15 @@ interface OpeningSceneData {
   store: SaveStore;
 }
 
-const IDENTITY_CHOICE_TARGET = { x: 790, y: 650 };
-const IDENTITY_CARD_W = 230;
-const IDENTITY_CARD_H = 124;
-const IDENTITY_CARD_OFFSET_X = 150;
+const IDENTITY_CHOICE_TARGET = { x: 960, y: 650 };
+const IDENTITY_CARD_W = 250;
+const IDENTITY_CARD_H = 132;
+const IDENTITY_CARD_OFFSET_X = 160;
 const NAME_TARGET = { x: 910, y: 640 };
 const TYPEWRITER_TARGET = { x: 790, y: 700 };
-const PORTAL_TARGET = { x: 1510, y: 610 };
+const PORTAL_TARGET = { x: 1458, y: 526 };
+const PORTAL_SHEET_KEY = "portal-active-sheet";
+const PORTAL_ANIM_KEY = "portal-swirl-anim";
 const STUDY_RESPONSE = {
   identity: { ...IDENTITY_CHOICE_TARGET, color: PALETTE_HEX.cream },
   name: { ...NAME_TARGET, color: PALETTE_HEX.cream },
@@ -74,14 +84,15 @@ export class OpeningScene extends Phaser.Scene {
   private runaActor: Phaser.GameObjects.Container | null = null;
   private siblingActor: Phaser.GameObjects.Container | null = null;
   private openingWren: Phaser.GameObjects.Container | null = null;
-  private siblingKeepsake: Phaser.GameObjects.Graphics | null = null;
+  private portalSwirl: Phaser.GameObjects.Sprite | null = null;
+  private portalSwirlGlow: Phaser.GameObjects.Image | null = null;
   private studyTypingPulseTimes = new WeakMap<StudyResponsePoint, number>();
   private studyWordAnchorReleases: Array<() => void> = [];
   private identityChoiceCards: Phaser.GameObjects.Container[] = [];
 
   // §5.5.2 — Wren is gender-selectable. Cached from saveState in init(); set
   // by Beat 2.5 on first run; used by beat3 (sibling appearance + dialogue),
-  // drawSibling() (sprite tint + scale), and beat9 (sibling farewell).
+  // drawSibling() (sprite + scale), and beat9 (sibling farewell).
   private wrenGender: "girl" | "boy" | null = null;
 
   // Beat 2.5 spawns two simultaneous targets; track them so the unpicked
@@ -101,7 +112,8 @@ export class OpeningScene extends Phaser.Scene {
     this.runaActor = null;
     this.siblingActor = null;
     this.openingWren = null;
-    this.siblingKeepsake = null;
+    this.portalSwirl = null;
+    this.portalSwirlGlow = null;
     this.studyTypingPulseTimes = new WeakMap();
     this.studyWordAnchorReleases = [];
     this.identityChoiceCards = [];
@@ -116,11 +128,17 @@ export class OpeningScene extends Phaser.Scene {
     loadTextureOnce(this, "runa-sprite", runaSprite);
     loadTextureOnce(this, "sibling-sprite", siblingSprite);
     loadTextureOnce(this, "sibling-magnus", magnusSprite);
+    preloadStorybookUi(this);
+    loadSpritesheetOnce(this, PORTAL_SHEET_KEY, portalActiveSheet, {
+      frameWidth: 168,
+      frameHeight: 338,
+    });
     preloadWren(this);
   }
 
   create(): void {
     const { width } = this.scale;
+    ensureParticleTextures(this);
 
     // ── Painted study backdrop ───────────────────────────────────────────────
     const backdrop = this.add
@@ -206,7 +224,8 @@ export class OpeningScene extends Phaser.Scene {
       this.advanceHint?.destroy();
       this.advanceHint = null;
       this.advanceCallback = null;
-      this.siblingKeepsake = null;
+      this.portalSwirl = null;
+      this.portalSwirlGlow = null;
       this.openingWren = null;
     });
 
@@ -505,8 +524,40 @@ export class OpeningScene extends Phaser.Scene {
   /** Beat 7 — First portal wakes. */
   private beat7(): void {
     this.narration.say("opening_beat7_portal_wakes");
+    this.wakeOpeningPortal();
     this.playStudyPulse(STUDY_RESPONSE.portal, { scale: 1.3, durationMs: 980 });
     this.time.delayedCall(900, () => this.beat8());
+  }
+
+  private wakeOpeningPortal(): void {
+    if (this.portalSwirl?.scene) return;
+    if (!this.textures.exists(PORTAL_SHEET_KEY)) return;
+    if (!this.anims.exists(PORTAL_ANIM_KEY)) {
+      this.anims.create({
+        key: PORTAL_ANIM_KEY,
+        frames: this.anims.generateFrameNumbers(PORTAL_SHEET_KEY, { start: 0, end: 7 }),
+        frameRate: 10,
+        repeat: -1,
+      });
+    }
+    const glow = this.add
+      .image(1458, 526, "pt-glow")
+      .setDisplaySize(210, 260)
+      .setTint(PALETTE_HEX.frost)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setAlpha(0)
+      .setDepth(-4);
+    const swirl = this.add
+      .sprite(1458, 528, PORTAL_SHEET_KEY)
+      .setDisplaySize(78, 114)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setAlpha(0)
+      .setDepth(-3);
+    swirl.play(PORTAL_ANIM_KEY);
+    this.portalSwirlGlow = glow;
+    this.portalSwirl = swirl;
+    this.tweens.add({ targets: glow, alpha: 0.36, duration: 720, ease: "Sine.easeOut" });
+    this.tweens.add({ targets: swirl, alpha: 0.85, duration: 720, ease: "Sine.easeOut" });
   }
 
   /** Beat 8 — Type the portal name. */
@@ -572,6 +623,13 @@ export class OpeningScene extends Phaser.Scene {
 
   private playOpeningPortalTravel(): void {
     const portal = STUDY_RESPONSE.portal;
+    this.wakeOpeningPortal();
+    if (this.portalSwirlGlow?.scene) {
+      this.tweens.add({ targets: this.portalSwirlGlow, alpha: 0.72, duration: 360 });
+    }
+    if (!getActiveAccessibility().reducedMotion) {
+      this.cameras.main.zoomTo(1.05, 680, "Sine.easeInOut");
+    }
     const wren = this.stageOpeningWrenDeparture();
     this.playStudyPulse(portal, {
       scale: 1.62,
@@ -581,7 +639,6 @@ export class OpeningScene extends Phaser.Scene {
     });
     playActorAttention(this, this.runaActor, { scale: 1.018, durationMs: 260 });
     playActorAttention(this, this.siblingActor, { scale: 1.035, durationMs: 300 });
-    this.pulseSiblingKeepsake();
 
     const wash = this.add.graphics().setDepth(-0.5).setAlpha(0);
     wash.fillStyle(0x0b0a0f, 0.18);
@@ -732,7 +789,6 @@ export class OpeningScene extends Phaser.Scene {
       playActorAttention(this, this.runaActor, { scale: 1.015, durationMs: 190 });
     } else if (speakerName === "Saga" || speakerName === "Magnus") {
       playActorAttention(this, this.siblingActor, { scale: 1.025, durationMs: 190 });
-      if (speakerName === "Saga") this.pulseSiblingKeepsake();
     }
   }
 
@@ -740,24 +796,6 @@ export class OpeningScene extends Phaser.Scene {
     playActorAttention(this, this.siblingActor, {
       scale: 1.03,
       durationMs: 260,
-    });
-    this.pulseSiblingKeepsake();
-  }
-
-  private pulseSiblingKeepsake(): void {
-    const prop = this.siblingKeepsake;
-    if (!prop?.scene) return;
-    const baseScaleX = prop.scaleX;
-    const baseScaleY = prop.scaleY;
-    prop.setScale(baseScaleX * 1.12, baseScaleY * 1.12);
-    prop.setAlpha(Math.min(1, prop.alpha + 0.16));
-    this.tweens.add({
-      targets: prop,
-      scaleX: baseScaleX,
-      scaleY: baseScaleY,
-      alpha: 0.92,
-      duration: 260,
-      ease: "Sine.easeOut",
     });
   }
 
@@ -829,45 +867,33 @@ export class OpeningScene extends Phaser.Scene {
   ): Phaser.GameObjects.Container {
     const card = this.add.container(x, y + 14).setDepth(-0.35).setAlpha(0);
     const shadow = this.add.graphics();
-    shadow.fillStyle(0x07050a, 0.26);
-    shadow.fillEllipse(0, IDENTITY_CARD_H / 2 - 4, IDENTITY_CARD_W * 0.86, 20);
-
-    const paper = this.add.graphics();
-    paper.fillStyle(UI_HEX.parchment, 0.92);
-    paper.fillRoundedRect(
-      -IDENTITY_CARD_W / 2,
-      -IDENTITY_CARD_H / 2,
+    shadow.fillStyle(0x07050a, 0.34);
+    shadow.fillRoundedRect(
+      -IDENTITY_CARD_W / 2 + 4,
+      -IDENTITY_CARD_H / 2 + 7,
       IDENTITY_CARD_W,
       IDENTITY_CARD_H,
-      9,
+      10,
     );
-    paper.lineStyle(2, UI_HEX.frame, 0.72);
-    paper.strokeRoundedRect(
-      -IDENTITY_CARD_W / 2,
-      -IDENTITY_CARD_H / 2,
-      IDENTITY_CARD_W,
-      IDENTITY_CARD_H,
-      9,
-    );
-    paper.lineStyle(1, UI_HEX.brass, 0.28);
-    paper.lineBetween(-IDENTITY_CARD_W / 2 + 28, -18, IDENTITY_CARD_W / 2 - 28, -18);
-    paper.lineBetween(-IDENTITY_CARD_W / 2 + 34, 30, IDENTITY_CARD_W / 2 - 34, 30);
 
-    const ticks = cornerTicks(this, IDENTITY_CARD_W, IDENTITY_CARD_H, {
-      inset: 8,
-      size: 13,
-      width: 2,
-    });
-    const seal = this.add.graphics().setPosition(-IDENTITY_CARD_W / 2 + 34, -IDENTITY_CARD_H / 2 + 32);
-    seal.fillStyle(accent, 0.22);
-    seal.fillCircle(0, 0, 17);
-    seal.lineStyle(2, accent, 0.58);
-    seal.strokeCircle(0, 0, 17);
-    seal.lineStyle(1, UI_HEX.frame, 0.34);
-    seal.lineBetween(-7, -2, 7, -2);
-    seal.lineBetween(-4, 5, 4, 5);
+    const paper = makeParchmentPlate(this, IDENTITY_CARD_W, IDENTITY_CARD_H, { alpha: 0.96 });
+    const seal = this.textures.exists(UI_TEXTURES.waxSeal)
+      ? this.add
+          .image(-IDENTITY_CARD_W / 2 + 38, -IDENTITY_CARD_H / 2 + 36, UI_TEXTURES.waxSeal)
+          .setDisplaySize(44, 44)
+          .setTint(accent)
+      : (() => {
+          const fallback = this.add
+            .graphics()
+            .setPosition(-IDENTITY_CARD_W / 2 + 38, -IDENTITY_CARD_H / 2 + 36);
+          fallback.fillStyle(accent, 0.35);
+          fallback.fillCircle(0, 0, 16);
+          fallback.lineStyle(2, UI_HEX.frame, 0.5);
+          fallback.strokeCircle(0, 0, 16);
+          return fallback;
+        })();
 
-    card.add([shadow, paper, ticks, seal]);
+    card.add([shadow, paper, seal]);
     card.setScale(0.98);
     this.tweens.add({
       targets: card,
@@ -975,24 +1001,22 @@ export class OpeningScene extends Phaser.Scene {
     if (now - last < 95) return;
     this.studyTypingPulseTimes.set(point, now);
 
-    const pulse = this.add
-      .graphics()
-      .setPosition(point.x, point.y)
+    const glow = this.add
+      .image(point.x, point.y, "pt-glow")
       .setDepth(-2)
-      .setAlpha(0.32);
-    pulse.lineStyle(1, point.color, 0.34);
-    pulse.strokeCircle(0, 0, 28);
-    pulse.lineStyle(1, point.color, 0.2);
-    pulse.strokeCircle(0, 0, 44);
+      .setDisplaySize(96, 96)
+      .setTint(point.color)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setAlpha(0.28);
 
     this.tweens.add({
-      targets: pulse,
+      targets: glow,
       alpha: 0,
-      scaleX: 1.35,
-      scaleY: 1.35,
-      duration: 210,
+      scaleX: glow.scaleX * 1.45,
+      scaleY: glow.scaleY * 1.45,
+      duration: 240,
       ease: "Sine.easeOut",
-      onComplete: () => pulse.destroy(),
+      onComplete: () => glow.destroy(),
     });
   }
 
@@ -1006,47 +1030,30 @@ export class OpeningScene extends Phaser.Scene {
     } = {},
   ): void {
     const duration = opts.durationMs ?? 620;
-    const alpha = opts.alpha ?? 0.7;
-    const pulse = this.add
-      .graphics()
-      .setPosition(point.x, point.y)
+    const alpha = opts.alpha ?? 0.55;
+    const glow = this.add
+      .image(point.x, point.y, "pt-glow")
       .setDepth(-3)
+      .setDisplaySize(160, 160)
+      .setTint(point.color)
+      .setBlendMode(Phaser.BlendModes.ADD)
       .setAlpha(alpha);
-    pulse.lineStyle(3, point.color, alpha);
-    pulse.strokeCircle(0, 0, 44);
-    pulse.lineStyle(1, point.color, alpha * 0.58);
-    pulse.strokeCircle(0, 0, 70);
     this.tweens.add({
-      targets: pulse,
+      targets: glow,
       alpha: 0,
-      scaleX: opts.scale ?? 2.2,
-      scaleY: opts.scale ?? 2.2,
+      scaleX: glow.scaleX * (opts.scale ?? 1.85),
+      scaleY: glow.scaleY * (opts.scale ?? 1.85),
       duration,
       ease: "Sine.easeOut",
-      onComplete: () => pulse.destroy(),
+      onComplete: () => glow.destroy(),
     });
 
-    const fleckCount = opts.flecks ?? 10;
-    for (let i = 0; i < fleckCount; i++) {
-      const angle =
-        (i / fleckCount) * Math.PI * 2 + Phaser.Math.FloatBetween(-0.25, 0.25);
-      const fleck = this.add
-        .graphics()
-        .setPosition(point.x, point.y)
-        .setDepth(-2)
-        .setAlpha(alpha + 0.06);
-      fleck.fillStyle(point.color, Math.min(0.84, alpha + 0.08));
-      fleck.fillCircle(0, 0, Phaser.Math.FloatBetween(2, 4));
-      this.tweens.add({
-        targets: fleck,
-        x: point.x + Math.cos(angle) * Phaser.Math.Between(80, 180),
-        y: point.y + Math.sin(angle) * Phaser.Math.Between(40, 110),
-        alpha: 0,
-        duration: duration + Phaser.Math.Between(-80, 120),
-        ease: "Sine.easeOut",
-        onComplete: () => fleck.destroy(),
-      });
-    }
+    playWordCompleteBurst(this, point.x, point.y, {
+      color: point.color,
+      count: opts.flecks ?? 10,
+      radius: 44,
+      duration,
+    });
   }
 
   // ── Drawing ────────────────────────────────────────────────────────────────
@@ -1077,6 +1084,8 @@ export class OpeningScene extends Phaser.Scene {
       .setOrigin(0.5, 1);
     // 420px tall — matches painted desk + chair proportions in this study.
     img.setScale(420 / img.height);
+    // Warm candlelight tint grounds Runa inside the study backdrop.
+    img.setTint(0xf2e4cf);
     actor.add(img);
     this.tweens.add({
       targets: actor,
@@ -1093,10 +1102,8 @@ export class OpeningScene extends Phaser.Scene {
    *  ≈x=1521; the sprite sits at x=1180 so the doorway frame, the painted
    *  portal through it, and the Quiet Lord (Beat 6) all stay visible past it.
    *
-   *  The sprite asset is the same in both branches (Saga reference); Magnus
-   *  is rendered as a programmatic placeholder via cooler tint + larger
-   *  scale to read as the older sibling. Real Magnus art is locked open per
-   *  §5.5.12 pending parent's reference photo.
+   *  Boy Wren → younger sister Saga (`sibling-sprite`);
+   *  Girl Wren → older brother Magnus (`sibling-magnus`).
    */
   private drawSibling(): void {
     const isBoy = this.wrenGender === "boy";
@@ -1117,44 +1124,25 @@ export class OpeningScene extends Phaser.Scene {
       durationMs: isBoy ? 880 : 980,
     });
 
-    const doorway = this.add.graphics().setPosition(isBoy ? 10 : -4, -142);
-    doorway.fillStyle(isBoy ? 0xeedec0 : 0x8fa4bc, isBoy ? 0.07 : 0.1);
-    doorway.fillEllipse(0, 0, isBoy ? 128 : 154, isBoy ? 248 : 290);
-    doorway.lineStyle(2, isBoy ? 0xc9a14a : 0x8fa4bc, isBoy ? 0.12 : 0.16);
-    doorway.strokeEllipse(0, 0, isBoy ? 104 : 126, isBoy ? 220 : 252);
-    actor.add(doorway);
+    const doorwayRim = this.add
+      .image(isBoy ? 12 : -4, -148, "pt-glow")
+      .setDisplaySize(isBoy ? 220 : 250, isBoy ? 320 : 350)
+      .setTint(isBoy ? 0xf5d6a4 : 0x9fd7ff)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setAlpha(0.22);
+    actor.add(doorwayRim);
 
     actor.add(addLocalGroundShadow(this, isBoy ? 110 : 136, 22, { y: 7, alpha: 0.28 }));
-    const useMagnus = isBoy && this.textures.exists("sibling-magnus");
+    const useMagnus = !isBoy && this.textures.exists("sibling-magnus");
     const img = this.add
       .image(0, 0, useMagnus ? "sibling-magnus" : "sibling-sprite")
       .setOrigin(0.5, 1);
     // Magnus reads taller (older sibling) than Saga; both still sit below
     // doorway height so the painted portal stays legible past them.
     img.setScale((isBoy ? 292 : 300) / img.height);
-    // Soften slightly against the dim study palette; keep natural painted hues.
-    img.setTint(useMagnus ? 0xe6ddd0 : isBoy ? 0xbfb0a0 : 0xa0aebf);
+    // Match ambient lamplight vs cooler doorway glow.
+    img.setTint(useMagnus ? 0xdde5f0 : 0xeee0cc);
     actor.add(img);
-
-    if (isBoy) {
-      const drawing = this.add.graphics().setPosition(24, -116).setAlpha(0.92);
-      drawing.fillStyle(0xf0dfbd, 0.92);
-      drawing.fillRoundedRect(-22, -24, 44, 36, 4);
-      drawing.lineStyle(2, 0xb98f49, 0.72);
-      drawing.strokeRoundedRect(-22, -24, 44, 36, 4);
-      drawing.lineStyle(1, 0x7b623d, 0.44);
-      drawing.lineBetween(-14, -5, -3, -14);
-      drawing.lineBetween(-3, -14, 10, 3);
-      drawing.lineBetween(-10, 6, 14, 6);
-      actor.add(drawing);
-      this.siblingKeepsake = drawing;
-    } else {
-      const doorShadow = this.add.graphics().setPosition(-18, -130).setAlpha(0.68);
-      doorShadow.fillStyle(0x273241, 0.32);
-      doorShadow.fillRoundedRect(-42, -138, 84, 260, 34);
-      actor.addAt(doorShadow, 0);
-      this.siblingKeepsake = null;
-    }
 
     this.tweens.add({
       targets: actor,

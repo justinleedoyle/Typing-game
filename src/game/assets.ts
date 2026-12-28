@@ -3,6 +3,7 @@
 // once without duplicating GPU textures across scenes.
 
 import type Phaser from "phaser";
+import { preloadStorybookUi } from "./ui/uiTextures";
 
 /** Queue a single image load only if its key is not already registered in the TextureManager. */
 export function loadTextureOnce(
@@ -66,6 +67,7 @@ export function portraitUrlFor(name: string): string | undefined {
 
 /** Preload all available NPC bust portraits once into the TextureManager. */
 export function preloadPortraitBusts(scene: Phaser.Scene): void {
+  preloadStorybookUi(scene);
   for (const [path, url] of Object.entries(PORTRAIT_URLS)) {
     const match = path.match(/\/([^/]+)\.webp$/);
     if (!match) continue;

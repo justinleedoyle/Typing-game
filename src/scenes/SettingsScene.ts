@@ -36,6 +36,7 @@ import {
 } from "../game/saveState";
 import { TypingInputController } from "../game/typingInput";
 import { cornerTicks, UI_CSS, UI_HEX } from "../game/ui/uiTheme";
+import { preloadStorybookUi } from "../game/ui/uiTextures";
 import { TextWordTarget } from "../game/wordTarget";
 import { loadTextureOnce } from "../game/assets";
 import hubBackdrop from "../../art/references/hub-portal-chamber-clean.webp";
@@ -115,6 +116,7 @@ export class SettingsScene extends Phaser.Scene {
 
   preload(): void {
     loadTextureOnce(this, "settings-hub-backdrop", hubBackdrop);
+    preloadStorybookUi(this);
   }
 
   create(): void {

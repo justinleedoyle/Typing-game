@@ -42,6 +42,7 @@ import {
   playWrenFocus,
   preloadWren,
   setWrenPose,
+  type WrenSprite,
 } from "../game/wren";
 import {
   loadSpritesheetOnce,
@@ -206,7 +207,7 @@ export class PortalChamberScene extends Phaser.Scene {
   private archSprites = new Map<string, Phaser.GameObjects.Sprite>();
   private narration!: NarrationManager;
   private wrenContainer!: Phaser.GameObjects.Container;
-  private wrenSprite!: Phaser.GameObjects.Image;
+  private wrenSprite!: WrenSprite;
   private runaSprite?: Phaser.GameObjects.Image;
   private zoneTargets: TextWordTarget[] = [];
   private portalWordAnchors: WordBodyAnchorHandle[] = [];

@@ -426,3 +426,70 @@ export function flashDamageVignette(
     onComplete: () => g.destroy(),
   });
 }
+
+/** Subtle puff of snow/dust kicked up behind footsteps while walking. */
+export function playFootstepPuff(
+  scene: Phaser.Scene,
+  x: number,
+  y: number,
+  color: number = 0xdbeeff,
+): void {
+  if (getActiveAccessibility().reducedMotion) return;
+  ensureParticleTextures(scene);
+  const emitter = scene.add.particles(x, y, "pt-snow", {
+    speedX: { min: -42, max: 42 },
+    speedY: { min: -38, max: -8 },
+    gravityY: 95,
+    scale: { start: 0.48, end: 0.08 },
+    alpha: { start: 0.65, end: 0 },
+    lifespan: { min: 260, max: 440 },
+    tint: color,
+    emitting: false,
+  });
+  emitter.setDepth(24);
+  emitter.explode(4);
+  scene.time.delayedCall(520, () => {
+    if (emitter.scene) emitter.destroy();
+  });
+}
+
+/** Directional snow spray burst when heaving a pine log or ducking a snowy bough. */
+export function playSnowSpray(
+  scene: Phaser.Scene,
+  x: number,
+  y: number,
+  count: number = 18,
+  dirX: number = 1,
+): void {
+  ensureParticleTextures(scene);
+  const reduced = getActiveAccessibility().reducedMotion;
+  const baseAngle = dirX >= 0 ? -35 : 215;
+  const emitter = scene.add.particles(x, y, "pt-snow", {
+    speed: { min: 85, max: reduced ? 130 : 280 },
+    angle: { min: baseAngle - 48, max: baseAngle + 48 },
+    gravityY: 360,
+    scale: { start: 0.72, end: 0.1 },
+    alpha: { start: 0.92, end: 0 },
+    lifespan: { min: 380, max: 760 },
+    tint: 0xeaf4ff,
+    emitting: false,
+  });
+  emitter.setDepth(34);
+  emitter.explode(reduced ? Math.min(6, count) : count);
+  scene.time.delayedCall(860, () => {
+    if (emitter.scene) emitter.destroy();
+  });
+}
+
+/** Crisp brief hit-stop pause on heavy impacts (respects Reduced Motion). */
+export function playBriefHitStop(scene: Phaser.Scene, durationMs: number = 35): void {
+  if (getActiveAccessibility().reducedMotion) return;
+  if (scene.tweens.timeScale < 0.5) return;
+  scene.tweens.timeScale = 0.08;
+  window.setTimeout(() => {
+    if (scene.sys?.isActive()) {
+      scene.tweens.timeScale = 1;
+    }
+  }, durationMs);
+}
+

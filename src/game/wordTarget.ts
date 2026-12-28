@@ -5,7 +5,7 @@
 // onComplete callback runs — that's where the scene applies the in-world
 // effect (open the portal, defeat the wolf, light the lantern, etc.).
 
-import Phaser from "phaser";
+import type Phaser from "phaser";
 import {
   getActiveAccessibility,
   getTypingFontFamily,
@@ -14,7 +14,12 @@ import {
 } from "./accessibility";
 import { PALETTE, PALETTE_HEX, SERIF } from "./palette";
 import type { WordTarget } from "./typingInput";
-import { UI_HEX } from "./ui/uiTheme";
+import {
+  isNineSlicePlate,
+  makeWordRibbon,
+  type UiPlateObject,
+  UI_HEX,
+} from "./ui/uiTheme";
 import { playWordCompleteBurst } from "./vfx";
 
 export interface TextWordTargetOptions {
@@ -172,6 +177,7 @@ export class TextWordTarget implements WordTarget {
   private suffixMasked = false;
   private bannerW = 0;
   private bannerH = 0;
+  private plateObject?: UiPlateObject;
   private idleFloatTween: Phaser.Tweens.Tween | null = null;
   private shakeOffsetX = 0;
   private shakeTween: Phaser.Tweens.Tween | null = null;
@@ -225,32 +231,29 @@ export class TextWordTarget implements WordTarget {
       this.typedText.setStroke("#0b0a0f", 5);
       this.remainingText.setStroke("#0b0a0f", 5);
     }
-    // Optional high-contrast backing plate behind standalone combat words.
+    // Painted dark word ribbon behind standalone combat/high-contrast words.
     if ((opts.highContrastPlate || useCompactHighContrastPlates()) && opts.frame !== "banner" && !this.isParchment) {
-      const pw = this.remainingText.width + 24;
-      const ph = this.remainingText.height + 12;
-      const plate = opts.scene.add.graphics();
-      plate.fillStyle(0x0b0a0f, prefs.highContrastPlates ? 0.92 : 0.84);
-      plate.fillRoundedRect(-pw / 2, -ph / 2, pw, ph, 7);
-      plate.lineStyle(1.5, UI_HEX.brass, prefs.highContrastPlates ? 0.9 : 0.7);
-      plate.strokeRoundedRect(-pw / 2, -ph / 2, pw, ph, 7);
+      const pw = Math.max(116, this.remainingText.width + 64);
+      const ph = Math.max(48, this.remainingText.height + 24);
+      const plate = makeWordRibbon(opts.scene, pw, ph, {
+        alpha: prefs.highContrastPlates ? 0.98 : 0.92,
+      });
+      this.plateObject = plate;
       this.container.addAt(plate, 0);
     }
-    // UI-cohesion: a framed plate behind the word turns a fork into a clear,
-    // pickable banner. Sized to the full word (measured at construction) and
-    // inserted behind the glyphs so the cream text reads on the dark plate.
+    // UI-cohesion: a painted hammered-brass ribbon behind the word turns a fork
+    // or prompt into a tactile storybook banner.
     if (opts.frame === "banner") {
       this.fitBannerText(fontSize);
       this.container.setSize(this.remainingText.width, this.remainingText.height);
-      const w = this.remainingText.width + BANNER_PAD_X;
-      const h = this.remainingText.height + BANNER_PAD_Y;
+      const w = Math.max(140, this.remainingText.width + Math.max(BANNER_PAD_X, 78));
+      const h = Math.max(54, this.remainingText.height + Math.max(BANNER_PAD_Y, 26));
       this.bannerW = w;
       this.bannerH = h;
-      const plate = opts.scene.add.graphics();
-      plate.fillStyle(UI_HEX.panel, prefs.highContrastPlates ? 0.96 : 0.85);
-      plate.fillRoundedRect(-w / 2, -h / 2, w, h, 9);
-      plate.lineStyle(2, UI_HEX.brass, 0.9);
-      plate.strokeRoundedRect(-w / 2, -h / 2, w, h, 9);
+      const plate = makeWordRibbon(opts.scene, w, h, {
+        alpha: prefs.highContrastPlates ? 0.99 : 0.95,
+      });
+      this.plateObject = plate;
       this.container.addAt(plate, 0);
     }
 
@@ -734,19 +737,36 @@ export class TextWordTarget implements WordTarget {
   private applyDim(): void {
     const alpha = this.dimmed ? DIMMED_ALPHA : this.restingAlpha();
     this.container.setAlpha(alpha);
-    if (this.dimmed) return;
+    const ribbon = isNineSlicePlate(this.plateObject) ? this.plateObject : null;
+    if (this.dimmed) {
+      ribbon?.clearTint();
+      return;
+    }
     // Color priority: alt > spell > candidate > danger > default.
-    if (this.altClaimed) return;
-    if (this.spellClaimed) return;
+    if (this.altClaimed) {
+      ribbon?.setTint(0xbce8ff);
+      return;
+    }
+    if (this.spellClaimed) {
+      ribbon?.setTint(0xffc99e);
+      return;
+    }
     if (this.candidate) {
       this.remainingText.setColor(
         this.isParchment ? PARCHMENT_CANDIDATE : (PALETTE.frost ?? PALETTE.cream),
       );
+      ribbon?.setTint(0xffe7b8);
       return;
     }
     if (this.danger > 0) {
       this.remainingText.setColor(this.dangerColor());
+      ribbon?.setTint(this.danger > 0.55 ? 0xff9f80 : 0xffcfb8);
       return;
+    }
+    if (this.claimed) {
+      ribbon?.setTint(0xffe9bd);
+    } else {
+      ribbon?.clearTint();
     }
     this.remainingText.setColor(this.isParchment ? PARCHMENT_INK : PALETTE.cream);
   }

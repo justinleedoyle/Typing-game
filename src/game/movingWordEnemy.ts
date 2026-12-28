@@ -39,7 +39,7 @@ import {
 } from "./movingWordMath";
 import { PALETTE_HEX } from "./palette";
 import type { ClaimMods, TypingInputController } from "./typingInput";
-import { playEnemyShatter } from "./vfx";
+import { playBriefHitStop, playEnemyShatter } from "./vfx";
 import { TextWordTarget } from "./wordTarget";
 
 export interface MovingWordEnemyConfig {
@@ -697,15 +697,32 @@ export class MovingWordEnemy {
     this.advanceTween = null;
     const c = this.cfg.container;
     this.cfg.scene.tweens.killTweensOf(c);
-    if (playerCompletion) this.playDefeatImpact();
-    this.cfg.scene.tweens.add({
-      targets: c,
-      alpha: 0,
-      y: c.y + this.defeatRiseY,
-      duration: this.defeatMs,
-      ease: "Sine.easeOut",
-      onComplete: () => c.destroy(),
-    });
+    if (playerCompletion) {
+      this.playDefeatImpact();
+      const pushDir = c.x >= this.cfg.wrenX ? 1 : -1;
+      playBriefHitStop(this.cfg.scene, 35);
+      this.cfg.scene.tweens.add({
+        targets: c,
+        alpha: 0,
+        x: c.x + pushDir * 64,
+        y: c.y + this.defeatRiseY * 0.45,
+        angle: pushDir * 12,
+        scaleX: this.baseScaleX * 0.92,
+        scaleY: this.baseScaleY * 0.92,
+        duration: Math.max(300, this.defeatMs * 0.78),
+        ease: "Cubic.easeOut",
+        onComplete: () => c.destroy(),
+      });
+    } else {
+      this.cfg.scene.tweens.add({
+        targets: c,
+        alpha: 0,
+        y: c.y + this.defeatRiseY,
+        duration: this.defeatMs,
+        ease: "Sine.easeOut",
+        onComplete: () => c.destroy(),
+      });
+    }
     // A splitter sheds children where it died — only on a real player completion,
     // not a programmatic kill. The body's current x (not its rest) anchors them,
     // matching the inline behaviour; geometry via the tested splitChildPositions.

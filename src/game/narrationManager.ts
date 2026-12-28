@@ -13,7 +13,14 @@ import { duckMusic, getAudioContext, getBusVolumes, getVoiceBus, isAudioMuted } 
 import { getRunaLine } from "../audio/runaLines";
 import { playVoiceBlips, stopVoiceBlips } from "../audio/voiceBlips";
 import { PALETTE, SERIF } from "./palette";
-import { UI_CSS, UI_HEX } from "./ui/uiTheme";
+import {
+  isNineSlicePlate,
+  makeParchmentPlate,
+  resizeUiPlate,
+  type UiPlateObject,
+  UI_CSS,
+  UI_HEX,
+} from "./ui/uiTheme";
 
 /** Optional map of lineId -> recorded audio URL (served under public/audio/).
  *  When absent, NarrationManager falls back cleanly to character voice blips. */
@@ -108,7 +115,8 @@ export class NarrationManager {
   /** Framed mode only: a container holding the card plate + corners + text, so
    *  the whole caption fades/positions as one and the plate resizes per line. */
   private container?: Phaser.GameObjects.Container;
-  private cardBg?: Phaser.GameObjects.Graphics;
+  private cardShadow?: Phaser.GameObjects.Graphics;
+  private cardPlate?: UiPlateObject;
   private cardCorners?: Phaser.GameObjects.Graphics;
   private speakerBg?: Phaser.GameObjects.Graphics;
   private speakerText?: Phaser.GameObjects.Text;
@@ -130,9 +138,10 @@ export class NarrationManager {
     const cy = config.y ?? DEFAULT_Y;
 
     if (this.framed) {
-      // Card: dark ink text on a parchment plate, sized to each line in sayRaw.
+      // Card: dark ink text on a painted parchment plaque, sized to each line.
       this.container = scene.add.container(cx, cy).setAlpha(0);
-      this.cardBg = scene.add.graphics();
+      this.cardShadow = scene.add.graphics();
+      this.cardPlate = makeParchmentPlate(scene, 360, 92, { alpha: 0.97 });
       this.cardCorners = scene.add.graphics();
       this.speakerBg = scene.add.graphics().setVisible(false);
       this.speakerText = scene.add
@@ -156,7 +165,8 @@ export class NarrationManager {
         })
         .setOrigin(0.5);
       this.container.add([
-        this.cardBg,
+        this.cardShadow,
+        this.cardPlate,
         this.cardCorners,
         this.speakerBg,
         this.speakerText,
@@ -189,42 +199,58 @@ export class NarrationManager {
   }
 
   /** Resize the parchment plate + corner brackets to wrap the current text,
-   *  drawing straight into the persistent graphics (framed mode). */
+   *  updating the painted NineSlice or Graphics fallback in place. */
   private redrawCard(): void {
-    if (!this.cardBg || !this.cardCorners) return;
+    if (!this.cardPlate || !this.cardCorners) return;
+    const usesPainted = isNineSlicePlate(this.cardPlate);
     const speakerTabW = this.speakerText?.visible
       ? Math.max(SPEAKER_TAB_MIN_W, this.speakerText.width + SPEAKER_TAB_PAD_X)
       : 0;
+    const padX = usesPainted ? 52 : CARD_PAD_X;
+    const padY = usesPainted ? 26 : CARD_PAD_Y;
     const w = Math.max(
-      120,
-      this.text.width + CARD_PAD_X * 2,
-      speakerTabW + SPEAKER_TAB_SIDE_PAD,
+      usesPainted ? 240 : 120,
+      this.text.width + padX * 2,
+      speakerTabW + SPEAKER_TAB_SIDE_PAD + (usesPainted ? 28 : 0),
     );
-    const h = Math.max(56, this.text.height + CARD_PAD_Y * 2);
+    const h = Math.max(usesPainted ? 86 : 56, this.text.height + padY * 2);
     this.cardW = w;
     this.cardH = h;
-    this.cardBg.clear();
-    this.cardBg.fillStyle(UI_HEX.parchment, 0.96);
-    this.cardBg.fillRoundedRect(-w / 2, -h / 2, w, h, 10);
-    this.cardBg.lineStyle(2, UI_HEX.frame, 0.9);
-    this.cardBg.strokeRoundedRect(-w / 2, -h / 2, w, h, 10);
 
-    this.cardCorners.clear();
-    const inset = 7, size = 8;
-    const x = w / 2 - inset, y = h / 2 - inset;
-    this.cardCorners.lineStyle(2, UI_HEX.brass, 0.9);
-    this.cardCorners.beginPath(); this.cardCorners.moveTo(-x, -y + size); this.cardCorners.lineTo(-x, -y); this.cardCorners.lineTo(-x + size, -y); this.cardCorners.strokePath();
-    this.cardCorners.beginPath(); this.cardCorners.moveTo(x - size, -y); this.cardCorners.lineTo(x, -y); this.cardCorners.lineTo(x, -y + size); this.cardCorners.strokePath();
-    this.cardCorners.beginPath(); this.cardCorners.moveTo(-x, y - size); this.cardCorners.lineTo(-x, y); this.cardCorners.lineTo(-x + size, y); this.cardCorners.strokePath();
-    this.cardCorners.beginPath(); this.cardCorners.moveTo(x - size, y); this.cardCorners.lineTo(x, y); this.cardCorners.lineTo(x, y - size); this.cardCorners.strokePath();
+    if (this.cardShadow) {
+      this.cardShadow.clear();
+      this.cardShadow.fillStyle(0x060409, 0.34);
+      this.cardShadow.fillRoundedRect(-w / 2 + 4, -h / 2 + 8, w, h, 12);
+    }
+
+    if (usesPainted) {
+      resizeUiPlate(this.cardPlate, w, h);
+      this.cardCorners.clear();
+    } else {
+      const g = this.cardPlate as Phaser.GameObjects.Graphics;
+      g.clear();
+      g.fillStyle(UI_HEX.parchment, 0.96);
+      g.fillRoundedRect(-w / 2, -h / 2, w, h, 10);
+      g.lineStyle(2, UI_HEX.frame, 0.9);
+      g.strokeRoundedRect(-w / 2, -h / 2, w, h, 10);
+
+      this.cardCorners.clear();
+      const inset = 7, size = 8;
+      const x = w / 2 - inset, y = h / 2 - inset;
+      this.cardCorners.lineStyle(2, UI_HEX.brass, 0.9);
+      this.cardCorners.beginPath(); this.cardCorners.moveTo(-x, -y + size); this.cardCorners.lineTo(-x, -y); this.cardCorners.lineTo(-x + size, -y); this.cardCorners.strokePath();
+      this.cardCorners.beginPath(); this.cardCorners.moveTo(x - size, -y); this.cardCorners.lineTo(x, -y); this.cardCorners.lineTo(x, -y + size); this.cardCorners.strokePath();
+      this.cardCorners.beginPath(); this.cardCorners.moveTo(-x, y - size); this.cardCorners.lineTo(-x, y); this.cardCorners.lineTo(-x + size, y); this.cardCorners.strokePath();
+      this.cardCorners.beginPath(); this.cardCorners.moveTo(x - size, y); this.cardCorners.lineTo(x, y); this.cardCorners.lineTo(x, y - size); this.cardCorners.strokePath();
+    }
 
     if (this.speakerBg && this.speakerText && this.speakerText.visible) {
       const tabW = Math.max(SPEAKER_TAB_MIN_W, this.speakerText.width + SPEAKER_TAB_PAD_X);
       const tabH = Math.max(28, this.speakerText.height + 10);
-      const tabX = -w / 2 + 28;
-      const tabY = -h / 2 - tabH / 2 + 5;
+      const tabX = -w / 2 + (usesPainted ? 44 : 28);
+      const tabY = -h / 2 - tabH / 2 + 6;
       this.speakerBg.clear();
-      this.speakerBg.fillStyle(UI_HEX.frame, 0.98);
+      this.speakerBg.fillStyle(0x1e1710, 0.98);
       this.speakerBg.fillRoundedRect(tabX, tabY, tabW, tabH, 6);
       this.speakerBg.lineStyle(2, UI_HEX.brass, 0.92);
       this.speakerBg.strokeRoundedRect(tabX, tabY, tabW, tabH, 6);
@@ -313,7 +339,10 @@ export class NarrationManager {
     this.renderedLineKey = "";
     if (this.framed) {
       this.setSpeaker(null);
-      this.cardBg?.clear();
+      this.cardShadow?.clear();
+      if (this.cardPlate && !isNineSlicePlate(this.cardPlate)) {
+        this.cardPlate.clear();
+      }
       this.cardCorners?.clear();
     }
     this.onSpeak?.(null, "");

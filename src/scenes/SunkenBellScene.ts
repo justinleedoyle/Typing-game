@@ -68,6 +68,7 @@ import {
   playWrenHurt,
   preloadWren,
   setWrenPose,
+  type WrenSprite,
 } from "../game/wren";
 import { ConsoleBand } from "../game/ui/consoleBand";
 import { preloadSatchelIcons } from "../game/ui/satchelIcons";
@@ -161,7 +162,7 @@ export class SunkenBellScene extends Phaser.Scene {
   private revisitMemoryCue: Phaser.GameObjects.Container | null = null;
   private revisitMemoryWordAnchor: WordBodyAnchorHandle | null = null;
   private wrenContainer!: Phaser.GameObjects.Container;
-  private wrenSprite!: Phaser.GameObjects.Image;
+  private wrenSprite!: WrenSprite;
   /** King Aurland's painted sprite — fades in when he's freed at fork 2 and is
    *  faded/destroyed when the realm moves past the fork (or on shutdown). */
   private aurlandImage?: Phaser.GameObjects.Image;

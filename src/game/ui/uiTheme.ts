@@ -6,7 +6,7 @@
 // Phaser needs hex NUMBERS for fills/strokes and CSS STRINGS for Text colors, so
 // both forms live here.
 
-import Phaser from "phaser";
+import type Phaser from "phaser";
 
 export const UI_HEX = {
   parchment: 0xe8dcc0,
@@ -80,3 +80,120 @@ export function cornerTicks(
   g.beginPath(); g.moveTo(x - size, y); g.lineTo(x, y); g.lineTo(x, y - size); g.strokePath();
   return g;
 }
+
+export const UI_TEXTURES = {
+  parchmentPanel: "ui-parchment-panel",
+  wordRibbon: "ui-word-ribbon",
+  consoleWood: "ui-console-wood",
+  waxSeal: "ui-wax-seal",
+} as const;
+
+export type UiPlateObject = Phaser.GameObjects.NineSlice | Phaser.GameObjects.Graphics;
+
+const PHASER_WEBGL = 2;
+
+function canUseNineSlice(scene: Phaser.Scene, key: string): boolean {
+  return (
+    Boolean(scene.renderer && scene.renderer.type === PHASER_WEBGL) &&
+    typeof scene.add?.nineslice === "function" &&
+    Boolean(scene.textures && scene.textures.exists(key))
+  );
+}
+
+/** Duck-typed guard so Node logic tests never import Phaser at runtime. */
+export function isNineSlicePlate(
+  plate: UiPlateObject | undefined,
+): plate is Phaser.GameObjects.NineSlice {
+  return Boolean(plate && "texture" in plate && typeof plate.setSize === "function");
+}
+
+/** Painted aged-parchment 9-slice plaque with antique brass corner filigree. */
+export function makeParchmentPlate(
+  scene: Phaser.Scene,
+  w: number,
+  h: number,
+  opts: { alpha?: number; tint?: number } = {},
+): UiPlateObject {
+  if (canUseNineSlice(scene, UI_TEXTURES.parchmentPanel)) {
+    const minW = 160;
+    const minH = 128;
+    const scale = Math.min(1, w / minW, h / minH);
+    const sliceW = Math.max(minW, w / Math.max(0.25, scale));
+    const sliceH = Math.max(minH, h / Math.max(0.25, scale));
+    const slice = scene.add.nineslice(
+      0,
+      0,
+      UI_TEXTURES.parchmentPanel,
+      undefined,
+      sliceW,
+      sliceH,
+      72,
+      72,
+      62,
+      62,
+    );
+    slice.setScale(scale);
+    if (opts.alpha !== undefined) slice.setAlpha(opts.alpha);
+    if (opts.tint !== undefined) slice.setTint(opts.tint);
+    return slice;
+  }
+  return framedPlate(scene, w, h, {
+    fill: UI_HEX.parchment,
+    fillAlpha: opts.alpha ?? 0.94,
+    border: UI_HEX.frame,
+    radius: 10,
+  });
+}
+
+/** Painted obsidian-walnut & hammered-brass 9-slice ribbon for word targets. */
+export function makeWordRibbon(
+  scene: Phaser.Scene,
+  w: number,
+  h: number,
+  opts: { alpha?: number; tint?: number } = {},
+): UiPlateObject {
+  if (canUseNineSlice(scene, UI_TEXTURES.wordRibbon)) {
+    const minW = 132;
+    const minH = 52;
+    const scale = Math.min(1, w / minW, h / minH);
+    const sliceW = Math.max(minW, w / Math.max(0.35, scale));
+    const sliceH = Math.max(minH, h / Math.max(0.35, scale));
+    const slice = scene.add.nineslice(
+      0,
+      0,
+      UI_TEXTURES.wordRibbon,
+      undefined,
+      sliceW,
+      sliceH,
+      56,
+      56,
+      22,
+      22,
+    );
+    slice.setScale(scale);
+    if (opts.alpha !== undefined) slice.setAlpha(opts.alpha);
+    if (opts.tint !== undefined) slice.setTint(opts.tint);
+    return slice;
+  }
+  return framedPlate(scene, w, h, {
+    fill: UI_HEX.panel,
+    fillAlpha: opts.alpha ?? 0.88,
+    border: UI_HEX.brass,
+    radius: 8,
+  });
+}
+
+export function resizeUiPlate(plate: UiPlateObject, w: number, h: number): void {
+  if (isNineSlicePlate(plate)) {
+    const isParchment = plate.texture.key === UI_TEXTURES.parchmentPanel;
+    const minW = isParchment ? 160 : 132;
+    const minH = isParchment ? 128 : 52;
+    const scale = Math.min(1, w / minW, h / minH);
+    plate.setSize(
+      Math.max(minW, w / Math.max(0.25, scale)),
+      Math.max(minH, h / Math.max(0.25, scale)),
+    );
+    plate.setScale(scale);
+  }
+}
+

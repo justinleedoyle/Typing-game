@@ -74,6 +74,7 @@ import {
   playWrenFocus,
   playWrenHurt,
   preloadWren,
+  type WrenSprite,
 } from "../game/wren";
 import { loadTextureOnce, preloadPortraitBusts } from "../game/assets";
 import { attachLoadingOverlay } from "../game/ui/loadingOverlay";
@@ -240,7 +241,7 @@ export class SkyIslandScene extends Phaser.Scene {
   private graceSaveNoticed = false;
 
   private wrenContainer!: Phaser.GameObjects.Container;
-  private wrenSprite!: Phaser.GameObjects.Image;
+  private wrenSprite!: WrenSprite;
   private lighterSprite: Phaser.GameObjects.Image | null = null;
   private lighterReplyAnchors: WordBodyAnchorHandle[] = [];
   private firstSpiritsEmergeFromLanterns = false;

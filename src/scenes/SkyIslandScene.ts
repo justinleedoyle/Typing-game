@@ -8,7 +8,11 @@ import { playDamageThud } from "../audio/damageThud";
 import { playWaveSting } from "../audio/waveSting";
 import { playBellToll } from "../audio/bellToll";
 import { playSparkZap } from "../audio/sparkZap";
-import { flashDamageVignette } from "../game/vfx";
+import {
+  flashDamageVignette,
+  playCameraShake,
+  playCameraFlash,
+} from "../game/vfx";
 import {
   isOffensiveOneShot,
   type OffensiveOneShot,
@@ -509,7 +513,7 @@ export class SkyIslandScene extends Phaser.Scene {
       onMiss: () => {
         playKeyMiss();
         flashWrenMiss(this.wrenSprite);
-        this.cameras.main.shake(80, 0.002);
+        playCameraShake(this, 80, 0.002);
       },
       onClaim: () => playClaim(),
     });
@@ -1353,7 +1357,7 @@ export class SkyIslandScene extends Phaser.Scene {
     // Wave-start bookend — same audio + shake pattern as the temple waves so
     // the first spirit encounter lands with the same weight.
     playWaveSting();
-    this.cameras.main.shake(220, 0.005);
+    playCameraShake(this, 220, 0.005);
     this.pulseSkyWave({ y: 710, ringWidth: 980, ringHeight: 160 });
 
     this.setNarrator("Two lantern-spirits drift from the tower path, pale and unhurried.");
@@ -1411,7 +1415,7 @@ export class SkyIslandScene extends Phaser.Scene {
     // Wave-start bookend — audio sting + screen shake so each temple feels
     // like an event, not just "more text appears."
     playWaveSting();
-    this.cameras.main.shake(220, 0.005);
+    playCameraShake(this, 220, 0.005);
     this.pulseSkyWave();
 
     if (this.templeLanterns.length === 0) {
@@ -1588,7 +1592,7 @@ export class SkyIslandScene extends Phaser.Scene {
       this.templeLanternsRemaining = Math.max(0, this.templeLanternsRemaining - 1);
       this.refreshTempleLanternHud();
       playWrenHurt(this.wrenSprite, { knockX: 0 });
-      this.cameras.main.shake(180, 0.004);
+      playCameraShake(this, 180, 0.004);
       this.typingInput.getStats().record(false);
       if (this.templeLanternsRemaining <= 0) {
         this.templeFailed = true;
@@ -1765,12 +1769,12 @@ export class SkyIslandScene extends Phaser.Scene {
     g.lineBetween(-w / 2 + 34, -h / 2 + 22, w / 2 - 34, -h / 2 + 22);
     g.lineBetween(-w / 2 + 34, h / 2 - 22, w / 2 - 34, h / 2 - 22);
     c.add(g);
-    // Wax seal motif at the bottom edge.
-    const seal = this.add.graphics();
+    // Wax seal motif at the bottom edge (centered on its own origin so pulse stays anchored).
+    const seal = this.add.graphics().setPosition(0, h / 2 - 8);
     seal.fillStyle(0xa33b2a, 0.9);
-    seal.fillCircle(0, h / 2 - 8, 16);
+    seal.fillCircle(0, 0, 16);
     seal.fillStyle(0x7a2a1e, 0.9);
-    seal.fillCircle(0, h / 2 - 8, 8);
+    seal.fillCircle(0, 0, 8);
     c.add(seal);
     this.tweens.add({
       targets: seal,
@@ -1797,7 +1801,7 @@ export class SkyIslandScene extends Phaser.Scene {
   /** Wax-red flash + shake when the sealed scroll reseals (a miss). The target's
    *  resetOnMiss has already wiped the typed progress; this is the cue. */
   private flashScrollReseal(seal: Phaser.GameObjects.Container): void {
-    this.cameras.main.shake(120, 0.003);
+    playCameraShake(this, 120, 0.003);
     // Reset any in-flight flash so a flurry of misses can't strand the alpha.
     this.tweens.killTweensOf(seal);
     seal.setAlpha(1);
@@ -1974,7 +1978,7 @@ export class SkyIslandScene extends Phaser.Scene {
         PALETTE_HEX.ember,
       );
       playBellToll();
-      this.cameras.main.shake(160, 0.004);
+      playCameraShake(this, 160, 0.004);
       target.strike();
     } else if (effect === "jam-foe") {
       this.playOneShotSourceLine(
@@ -2443,7 +2447,7 @@ export class SkyIslandScene extends Phaser.Scene {
             opts.onCorrect();
           } else {
             playKeyMiss();
-            this.cameras.main.shake(120, 0.003);
+            playCameraShake(this, 120, 0.003);
             this.setNarrator("Close, yet not the truth. Look again.", "Scholar-Spirit");
             this.typingInput.unregister(target);
             const idx = this.activeTargets.indexOf(target);
@@ -2463,7 +2467,7 @@ export class SkyIslandScene extends Phaser.Scene {
   private startBossPhase1(): void {
     this.ambientHandle?.setIntensity?.("boss");
     playWaveSting();
-    this.cameras.main.shake(220, 0.005);
+    playCameraShake(this, 220, 0.005);
     this.pulseSkyWave({ y: 560, ringWidth: 820, ringHeight: 190, count: 14 });
     this.playScholarStagePulse();
     this.setNarrator(RIDDLE_1_DISPLAY, "Scholar-Spirit");
@@ -2481,7 +2485,7 @@ export class SkyIslandScene extends Phaser.Scene {
 
   private startBossPhase2(): void {
     playWaveSting();
-    this.cameras.main.shake(220, 0.005);
+    playCameraShake(this, 220, 0.005);
     this.pulseSkyWave({ y: 560, ringWidth: 820, ringHeight: 190, count: 14 });
     this.playScholarStagePulse(true);
     this.setNarrator(RIDDLE_2_DISPLAY, "Scholar-Spirit");
@@ -2516,7 +2520,7 @@ export class SkyIslandScene extends Phaser.Scene {
 
   private startBossPhase3(): void {
     playWaveSting();
-    this.cameras.main.shake(220, 0.005);
+    playCameraShake(this, 220, 0.005);
     this.pulseSkyWave({ y: 560, ringWidth: 820, ringHeight: 190, count: 14 });
     this.playScholarStagePulse(true);
     this.setNarrator(RIDDLE_3_DISPLAY, "Scholar-Spirit");
@@ -3262,7 +3266,7 @@ export class SkyIslandScene extends Phaser.Scene {
   private spiritReachesWren(spirit: LanternSpirit): void {
     // Gentle flash — no wave reset
     this.playSpiritHitWrenCue(spirit);
-    this.cameras.main.flash(300, 26, 16, 8, false);
+    playCameraFlash(this, 300, 26, 16, 8, false);
     playWrenHurt(this.wrenSprite, { knockX: 0 });
     playDamageThud();
     flashDamageVignette(this);

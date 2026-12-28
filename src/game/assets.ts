@@ -54,7 +54,9 @@ export const SPEAKER_PORTRAIT_KEYS: Record<string, string> = {
   "ghost king": "portrait-ghost-king",
   inga: "portrait-inga",
   "quiet lord": "portrait-quiet-lord",
+  again: "portrait-quiet-lord",
   sibling: "portrait-sibling",
+  saga: "portrait-sibling",
   magnus: "portrait-magnus",
 };
 

@@ -1316,42 +1316,70 @@ export function pulseUiObject(
   });
 }
 
+const actorAttentionTweens = new WeakMap<object, Phaser.Tweens.Tween>();
+const actorAttentionBases = new WeakMap<object, { sx: number; sy: number }>();
+const actorTintRestoreTimers = new WeakMap<object, Phaser.Time.TimerEvent>();
+const actorPrevTints = new WeakMap<object, { wasTinted: boolean; tint: number }>();
+
 /** Small response for staged side characters when Wren types a line involving
- *  them. It avoids killing y-tweens, so idle breath continues underneath. */
+ *  them. It only stops its own previous scale tween, so idle breath and entry
+ *  fades continue underneath and existing ambient tints are preserved. */
 export function playActorAttention(
   scene: Phaser.Scene,
   target: ActorAttentionTarget | null | undefined,
   opts: ActorAttentionOptions = {},
 ): void {
   if (!target?.active) return;
-  const dataTarget = target as ActorAttentionTarget & {
-    getData?: (key: string) => unknown;
-    setData?: (key: string, val: unknown) => unknown;
-  };
-  let baseScaleX = dataTarget.getData?.("attnBaseScaleX") as number | undefined;
-  let baseScaleY = dataTarget.getData?.("attnBaseScaleY") as number | undefined;
-  if (baseScaleX === undefined || baseScaleY === undefined) {
-    baseScaleX = target.scaleX;
-    baseScaleY = target.scaleY;
-    dataTarget.setData?.("attnBaseScaleX", baseScaleX);
-    dataTarget.setData?.("attnBaseScaleY", baseScaleY);
+  const prevTween = actorAttentionTweens.get(target);
+  let base = actorAttentionBases.get(target);
+  if (!base || !prevTween?.isPlaying()) {
+    base = { sx: target.scaleX, sy: target.scaleY };
+    actorAttentionBases.set(target, base);
   }
+  prevTween?.stop();
+
   const scale = opts.scale ?? 1.025;
-  scene.tweens.killTweensOf(target);
-  target.setScale(baseScaleX * scale, baseScaleY * scale);
+  target.setScale(base.sx * scale, base.sy * scale);
+
   if (opts.tint !== undefined) {
+    const tintable = target as ActorAttentionTarget & {
+      isTinted?: boolean;
+      tintTopLeft?: number;
+      setTint?: (value?: number) => unknown;
+    };
+    if (!actorTintRestoreTimers.has(target)) {
+      actorPrevTints.set(target, {
+        wasTinted: Boolean(tintable.isTinted),
+        tint: typeof tintable.tintTopLeft === "number" ? tintable.tintTopLeft : 0xffffff,
+      });
+    } else {
+      actorTintRestoreTimers.get(target)?.remove();
+    }
     target.setTintFill?.(opts.tint);
-    scene.time.delayedCall(Math.min(140, opts.durationMs ?? 180), () => {
-      if (target.active) target.clearTint?.();
+    const timer = scene.time.delayedCall(Math.min(140, opts.durationMs ?? 180), () => {
+      actorTintRestoreTimers.delete(target);
+      const saved = actorPrevTints.get(target);
+      actorPrevTints.delete(target);
+      if (!target.active) return;
+      if (saved?.wasTinted && tintable.setTint) tintable.setTint(saved.tint);
+      else target.clearTint?.();
     });
+    actorTintRestoreTimers.set(target, timer);
   }
-  scene.tweens.add({
+
+  const tween = scene.tweens.add({
     targets: target,
-    scaleX: baseScaleX,
-    scaleY: baseScaleY,
+    scaleX: base.sx,
+    scaleY: base.sy,
     duration: opts.durationMs ?? 180,
     ease: "Sine.easeOut",
+    onComplete: () => {
+      if (actorAttentionTweens.get(target) === tween) {
+        actorAttentionTweens.delete(target);
+      }
+    },
   });
+  actorAttentionTweens.set(target, tween);
 }
 
 /** Meter pulse for absolute-drawn gauges (e.g. Bell's breath bar) where scaling

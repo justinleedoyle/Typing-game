@@ -285,14 +285,18 @@ export function playFrostShatter(
   }
 }
 
+const cameraPunchTweens = new WeakMap<object, Phaser.Tweens.Tween>();
+const cameraPunchBases = new WeakMap<object, number>();
+
 /** Brief 45ms impact hit-stop pulse for heavy boss/spell hits (skipped in Reduced Motion). */
 export function playHitStop(scene: Phaser.Scene, ms = 45): void {
   if (getActiveAccessibility().reducedMotion) return;
-  const prevTweenScale = scene.tweens.timeScale;
+  if (scene.tweens.timeScale < 0.5) return;
   scene.tweens.timeScale = 0.08;
   window.setTimeout(() => {
     if (scene.sys?.isActive()) {
-      scene.tweens.timeScale = prevTweenScale || 1;
+      scene.tweens.timeScale = 1;
+      scene.time.timeScale = 1;
     }
   }, ms);
 }
@@ -305,14 +309,48 @@ export function playCameraPunch(
 ): void {
   if (getActiveAccessibility().reducedMotion) return;
   const cam = scene.cameras.main;
-  scene.tweens.add({
+  const prev = cameraPunchTweens.get(cam);
+  const baseZoom = prev?.isPlaying() ? (cameraPunchBases.get(cam) ?? cam.zoom) : cam.zoom;
+  prev?.stop();
+  cameraPunchBases.set(cam, baseZoom);
+  const tween = scene.tweens.add({
     targets: cam,
-    zoom,
+    zoom: baseZoom * zoom,
     duration: durationMs * 0.45,
     yoyo: true,
     ease: "Sine.easeOut",
-    onComplete: () => cam.setZoom(1),
+    onComplete: () => {
+      if (cameraPunchTweens.get(cam) === tween) {
+        cameraPunchTweens.delete(cam);
+        cameraPunchBases.delete(cam);
+      }
+      if (cam.scene) cam.setZoom(baseZoom);
+    },
   });
+  cameraPunchTweens.set(cam, tween);
+}
+
+/** Reduced-motion-safe camera shake wrapper. */
+export function playCameraShake(
+  scene: Phaser.Scene,
+  durationMs = 140,
+  intensity = 0.004,
+): void {
+  if (getActiveAccessibility().reducedMotion) return;
+  scene.cameras?.main?.shake(durationMs, intensity);
+}
+
+/** Reduced-motion-safe camera flash wrapper. */
+export function playCameraFlash(
+  scene: Phaser.Scene,
+  durationMs = 200,
+  r = 255,
+  g = 255,
+  b = 255,
+  force = false,
+): void {
+  if (getActiveAccessibility().reducedMotion) return;
+  scene.cameras?.main?.flash(durationMs, r, g, b, force);
 }
 
 /** Subtle low-alpha atmospheric color-grading overlay wash per Act (1/2/3). */

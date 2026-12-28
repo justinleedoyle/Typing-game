@@ -172,7 +172,7 @@ export class NarrationManager {
         this.speakerText,
         this.text,
       ]);
-      if (config.depth !== undefined) this.container.setDepth(config.depth);
+      this.container.setScrollFactor(0).setDepth(config.depth ?? 1350);
     } else {
       this.text = scene.add
         .text(cx, cy, "", {
@@ -184,7 +184,7 @@ export class NarrationManager {
           wordWrap: { width: config.wordWrapWidth ?? DEFAULT_WORD_WRAP },
         })
         .setOrigin(0.5);
-      if (config.depth !== undefined) this.text.setDepth(config.depth);
+      this.text.setScrollFactor(0).setDepth(config.depth ?? 1350);
     }
 
     const root = this.container ?? this.text;
@@ -318,6 +318,7 @@ export class NarrationManager {
     if (this.framed) this.redrawCard();
     if (text) this.onSpeak?.(speakerName, text);
     const root = this.container ?? this.text;
+    this.scene.tweens.killTweensOf(root);
     root.setAlpha(0);
     if (this.framed && changed) this.playCardWake();
     if (changed) playVoiceLine(lineId, speakerName, text);

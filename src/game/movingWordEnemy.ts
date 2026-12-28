@@ -39,7 +39,7 @@ import {
 } from "./movingWordMath";
 import { PALETTE_HEX } from "./palette";
 import type { ClaimMods, TypingInputController } from "./typingInput";
-import { playBriefHitStop, playEnemyShatter } from "./vfx";
+import { playEnemyShatter } from "./vfx";
 import { TextWordTarget } from "./wordTarget";
 
 export interface MovingWordEnemyConfig {
@@ -186,6 +186,9 @@ export class MovingWordEnemy {
   private readonly cfg: MovingWordEnemyConfig;
   private wordTarget: TextWordTarget | null = null;
   private advanceTween: Phaser.Tweens.Tween | null = null;
+  private idleYTween: Phaser.Tweens.Tween | null = null;
+  private idleScaleTween: Phaser.Tweens.Tween | null = null;
+  private arrivalSettleTween: Phaser.Tweens.Tween | null = null;
   private wordAnchor: WordBodyAnchorHandle | null = null;
   private defeated = false;
   private completedByPlayer = false;
@@ -237,7 +240,7 @@ export class MovingWordEnemy {
     this.baseScaleX = config.container.scaleX;
     this.baseScaleY = config.container.scaleY;
     this.bodyBreathScale = config.bodyBreathScale ?? 0.018;
-    this.wordAttachDelayMs = config.wordAttachDelayMs ?? 140;
+    this.wordAttachDelayMs = config.wordAttachDelayMs ?? 80;
     this.arrivalSettleScale = config.arrivalSettleScale ?? 0.026;
     this.holdingForAttach = Boolean(config.manualAttach && config.holdUntilAttached);
 
@@ -309,6 +312,29 @@ export class MovingWordEnemy {
     }
   }
 
+  private stopIdleTweens(): void {
+    this.idleYTween?.stop();
+    this.idleYTween = null;
+    this.idleScaleTween?.stop();
+    this.idleScaleTween = null;
+    this.arrivalSettleTween?.stop();
+    this.arrivalSettleTween = null;
+  }
+
+  private setChildAnimsPaused(paused: boolean): void {
+    for (const child of this.cfg.container.list) {
+      const sprite = child as Phaser.GameObjects.Sprite;
+      if (!sprite?.anims) continue;
+      if (paused) {
+        if (sprite.anims.isPlaying && !sprite.anims.isPaused) {
+          sprite.anims.pause();
+        }
+      } else if (sprite.anims.isPaused) {
+        sprite.anims.resume();
+      }
+    }
+  }
+
   /** Shove the body back to its rest point and re-advance after a pause, KEEPING
    *  the word — the Winter thunderclap's pack-wide knock-back (breathing room, not
    *  a kill, no candle cost, unlike reaching Wren). No-op once defeated. */
@@ -317,8 +343,11 @@ export class MovingWordEnemy {
     this.clearDelayedAction();
     this.advanceTween?.stop();
     this.advanceTween = null;
+    this.stopIdleTweens();
     const c = this.cfg.container;
     this.cfg.scene.tweens.killTweensOf(c);
+    c.setScale(this.baseScaleX, this.baseScaleY);
+    this.setChildAnimsPaused(true);
     this.cfg.scene.tweens.add({
       targets: c,
       x: this.knockbackToX,
@@ -336,6 +365,7 @@ export class MovingWordEnemy {
         this.delayedActionTimer = this.cfg.scene.time.delayedCall(pauseMs, () => {
           this.delayedActionTimer = null;
           if (this.defeated || this.frozen || this.holdingForAttach || !this.waveActive()) return;
+          this.setChildAnimsPaused(false);
           this.idleBob();
           this.startAdvance();
         });
@@ -355,6 +385,7 @@ export class MovingWordEnemy {
     this.dropTarget(true);
     this.advanceTween?.stop();
     this.advanceTween = null;
+    this.stopIdleTweens();
     const c = this.cfg.container;
     this.cfg.scene.tweens.killTweensOf(c);
     playBodyImpact(this.cfg.scene, c, {
@@ -392,8 +423,11 @@ export class MovingWordEnemy {
     this.clearDelayedAction();
     this.advanceTween?.stop();
     this.advanceTween = null;
+    this.stopIdleTweens();
     const c = this.cfg.container;
     this.cfg.scene.tweens.killTweensOf(c);
+    c.setScale(this.baseScaleX, this.baseScaleY);
+    this.setChildAnimsPaused(true);
     if (!this.frostOverlay) {
       const frost = this.cfg.scene.add.graphics();
       frost.fillStyle(PALETTE_HEX.frost, 0.16);
@@ -417,6 +451,7 @@ export class MovingWordEnemy {
     this.frozen = false;
     this.clearFreeze();
     const c = this.cfg.container;
+    this.setChildAnimsPaused(false);
     playBodyImpact(this.cfg.scene, c, {
       kind: "snow",
       color: PALETTE_HEX.frost,
@@ -544,10 +579,14 @@ export class MovingWordEnemy {
 
   private beginArrivalBeat(): void {
     this.playArrivalImpact();
-    this.playArrivalSettle();
+    const settling = this.playArrivalSettle(() => {
+      if (this.wordAttachDelayMs <= 0) {
+        this.beginLiveAdvance();
+      }
+    });
 
     if (this.wordAttachDelayMs <= 0) {
-      this.beginLiveAdvance();
+      if (!settling) this.beginLiveAdvance();
       return;
     }
 
@@ -565,19 +604,21 @@ export class MovingWordEnemy {
     if (this.defeated || this.frozen || !this.waveActive()) return;
     // A ward-gated enemy (the Winter boss) advances mute until attachWord().
     if (!this.cfg.manualAttach) this.attachTarget();
+    this.setChildAnimsPaused(false);
     this.idleBob();
     this.startAdvance();
   }
 
-  private playArrivalSettle(): void {
-    if (this.arrivalSettleScale <= 0 || this.wordAttachDelayMs <= 0) return;
+  private playArrivalSettle(onSettled?: () => void): boolean {
+    if (this.arrivalSettleScale <= 0 || this.wordAttachDelayMs <= 0) return false;
     const c = this.cfg.container;
     const halfSettleMs = Math.max(
-      45,
-      Math.min(85, Math.round(this.wordAttachDelayMs / 2)),
+      28,
+      Math.min(60, Math.floor((this.wordAttachDelayMs - 10) / 2)),
     );
+    this.arrivalSettleTween?.stop();
     c.setScale(this.baseScaleX, this.baseScaleY);
-    this.cfg.scene.tweens.add({
+    this.arrivalSettleTween = this.cfg.scene.tweens.add({
       targets: c,
       scaleX: this.baseScaleX * (1 + this.arrivalSettleScale),
       scaleY: this.baseScaleY * (1 - this.arrivalSettleScale * 0.46),
@@ -585,25 +626,32 @@ export class MovingWordEnemy {
       yoyo: true,
       ease: "Sine.easeOut",
       onComplete: () => {
+        this.arrivalSettleTween = null;
         if (!c.scene || this.defeated || this.frozen) return;
         c.setScale(this.baseScaleX, this.baseScaleY);
+        onSettled?.();
       },
     });
+    return true;
   }
 
   private idleBob(): void {
+    this.stopIdleTweens();
     const c = this.cfg.container;
     c.setScale(this.baseScaleX, this.baseScaleY);
-    this.cfg.scene.tweens.add({
-      targets: c,
-      y: { from: c.y, to: c.y - this.idleBobDy },
-      duration: this.idleBobMs,
-      yoyo: true,
-      repeat: -1,
-      ease: "Sine.easeInOut",
-    });
+    // Skip Y-bob when a diagonal (wrenY) or weave (verticalOffset) advance owns container.y.
+    if (this.cfg.wrenY === undefined && !this.cfg.verticalOffset && this.idleBobDy > 0) {
+      this.idleYTween = this.cfg.scene.tweens.add({
+        targets: c,
+        y: { from: c.y, to: c.y - this.idleBobDy },
+        duration: this.idleBobMs,
+        yoyo: true,
+        repeat: -1,
+        ease: "Sine.easeInOut",
+      });
+    }
     if (this.bodyBreathScale > 0) {
-      this.cfg.scene.tweens.add({
+      this.idleScaleTween = this.cfg.scene.tweens.add({
         targets: c,
         scaleX: this.baseScaleX * (1 - this.bodyBreathScale * 0.42),
         scaleY: this.baseScaleY * (1 + this.bodyBreathScale),
@@ -619,6 +667,7 @@ export class MovingWordEnemy {
     // Frozen enemies hold position — every re-advance path (entrance/knock-back/
     // reach-Wren resume, and thaw) funnels through here, so one guard covers them.
     if (this.defeated || this.frozen || !this.waveActive()) return;
+    this.setChildAnimsPaused(false);
     const { container, wrenX } = this.cfg;
     const wrenY = this.cfg.wrenY;
     // A diagonal close (Wood) scales duration by Euclidean distance; a straight or
@@ -671,10 +720,10 @@ export class MovingWordEnemy {
     if (!this.cfg.verticalOffset && this.cfg.wrenY !== undefined) {
       props.y = this.cfg.wrenY;
     }
-    // A weave owns the body's y, so clear the idle-bob y-tween first — otherwise
-    // the two fight over container.y (the Winter circler did this inline).
-    if (this.cfg.verticalOffset) {
-      this.cfg.scene.tweens.killTweensOf(container);
+    // Diagonal or weave advances own container.y, so stop ONLY idleYTween first.
+    if (this.cfg.verticalOffset || this.cfg.wrenY !== undefined) {
+      this.idleYTween?.stop();
+      this.idleYTween = null;
     }
     this.advanceTween = this.cfg.scene.tweens.add(props);
   }
@@ -695,12 +744,12 @@ export class MovingWordEnemy {
     this.dropTarget(!this.completedByPlayer);
     this.advanceTween?.stop();
     this.advanceTween = null;
+    this.stopIdleTweens();
     const c = this.cfg.container;
     this.cfg.scene.tweens.killTweensOf(c);
     if (playerCompletion) {
       this.playDefeatImpact();
       const pushDir = c.x >= this.cfg.wrenX ? 1 : -1;
-      playBriefHitStop(this.cfg.scene, 35);
       this.cfg.scene.tweens.add({
         targets: c,
         alpha: 0,
@@ -747,6 +796,7 @@ export class MovingWordEnemy {
     this.dropTarget(true);
     this.advanceTween?.stop();
     this.advanceTween = null;
+    this.stopIdleTweens();
     const c = this.cfg.container;
     this.cfg.scene.tweens.killTweensOf(c);
     if (c.scene) c.destroy();
@@ -787,8 +837,11 @@ export class MovingWordEnemy {
     this.cfg.onReachWren?.(this);
     if (this.defeated || !this.waveActive()) return;
     this.dropTarget(true);
+    this.stopIdleTweens();
     const c = this.cfg.container;
     this.cfg.scene.tweens.killTweensOf(c);
+    c.setScale(this.baseScaleX, this.baseScaleY);
+    this.setChildAnimsPaused(true);
     this.cfg.scene.tweens.add({
       targets: c,
       x: this.knockbackToX,
@@ -801,6 +854,7 @@ export class MovingWordEnemy {
         this.delayedActionTimer = this.cfg.scene.time.delayedCall(this.knockbackPauseMs, () => {
           this.delayedActionTimer = null;
           if (this.defeated || this.frozen || !this.waveActive()) return;
+          this.setChildAnimsPaused(false);
           this.idleBob();
           this.attachTarget();
           this.startAdvance();

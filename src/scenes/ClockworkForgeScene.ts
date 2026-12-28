@@ -12,6 +12,8 @@ import {
   flashDamageVignette,
   playChainSpark,
   playWordCompleteBurst,
+  playCameraShake,
+  playCameraFlash,
 } from "../game/vfx";
 import { HeartSoulHud } from "../game/heartSoulHud";
 import { PauseOverlay } from "../game/ui/pauseOverlay";
@@ -431,7 +433,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
           return;
         }
         flashWrenMiss(this.wrenSprite);
-        this.cameras.main.shake(80, 0.002);
+        playCameraShake(this, 80, 0.002);
       },
       onClaim: () => playClaim(),
     });
@@ -1014,7 +1016,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
     this.ensureForgeWardHud();
     this.golems = [];
     playWaveSting();
-    this.cameras.main.shake(220, 0.005);
+    playCameraShake(this, 220, 0.005);
     this.pulseForgeWave();
     this.narration.say("forge_wave1_intro");
     this.band.setObjective("Type each mixed-case command cleanly.");
@@ -1070,7 +1072,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
     this.ensureForgeWardHud();
     this.golems = [];
     playWaveSting();
-    this.cameras.main.shake(220, 0.005);
+    playCameraShake(this, 220, 0.005);
     this.pulseForgeWave();
     this.narration.say("forge_wave2_intro");
     this.band.setObjective("Use Shift for CAPITAL order fragments.");
@@ -1594,7 +1596,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
     this.golems = [];
     this.waveActive = false;
     this.playCommandGolemRiseCue();
-    this.cameras.main.shake(300, 0.006);
+    playCameraShake(this, 300, 0.006);
     this.narration.say("forge_command_golem_rise");
     this.time.delayedCall(2800, () => this.startBossPhase1());
   }
@@ -1654,7 +1656,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
     this.ambientHandle?.setIntensity?.("boss");
     this.spawnBossVisual();
     playWaveSting();
-    this.cameras.main.shake(220, 0.005);
+    playCameraShake(this, 220, 0.005);
     this.pulseForgeWave({ y: FLOOR_Y - 130, ringWidth: 980, ringHeight: 150, count: 16 });
     this.setNarrator(
       "The Command-Golem — massive, iron-crowned, its eye burning orange. It draws breath to give its first order.",
@@ -1678,7 +1680,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
           this.bossStrikeTimer?.remove();
           this.bossStrikeTimer = null;
           playChime();
-          this.cameras.main.shake(120, 0.003);
+          playCameraShake(this, 120, 0.003);
           phaseIdx++;
           this.time.delayedCall(700, nextWord);
         },
@@ -1686,8 +1688,8 @@ export class ClockworkForgeScene extends Phaser.Scene {
           this.bossStrikeTimer?.remove();
           this.bossStrikeTimer = null;
           playChime();
-          this.cameras.main.flash(200, 200, 120, 20);
-          this.cameras.main.shake(200, 0.005);
+          playCameraFlash(this, 200, 200, 120, 20);
+          playCameraShake(this, 200, 0.005);
           phaseIdx++;
           this.time.delayedCall(700, nextWord);
         },
@@ -1728,7 +1730,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
           this.bossStrikeTimer?.remove();
           this.bossStrikeTimer = null;
           playChime();
-          this.cameras.main.shake(140, 0.003);
+          playCameraShake(this, 140, 0.003);
           phaseIdx++;
           this.time.delayedCall(700, nextWord);
         },
@@ -1736,8 +1738,8 @@ export class ClockworkForgeScene extends Phaser.Scene {
           this.bossStrikeTimer?.remove();
           this.bossStrikeTimer = null;
           // Camera flash — the command lands hard
-          this.cameras.main.flash(280, 220, 160, 20);
-          this.cameras.main.shake(280, 0.006);
+          playCameraFlash(this, 280, 220, 160, 20);
+          playCameraShake(this, 280, 0.006);
           playChime();
           // Golem staggers — brief displacement tween
           this.tweens.add({
@@ -1783,8 +1785,8 @@ export class ClockworkForgeScene extends Phaser.Scene {
           this.bossStrikeTimer?.remove();
           this.bossStrikeTimer = null;
           playChime();
-          this.cameras.main.flash(300, 220, 160, 20);
-          this.cameras.main.shake(260, 0.006);
+          playCameraFlash(this, 300, 220, 160, 20);
+          playCameraShake(this, 260, 0.006);
           repeatCount++;
           if (repeatCount >= 2) {
             this.forgeWardHud?.destroy();
@@ -1922,7 +1924,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
           this.time.delayedCall(1800, () => this.afterFork2("peaceful", "master-key"));
         },
         onSpellComplete: () => {
-          this.cameras.main.flash(350, 200, 180, 40);
+          playCameraFlash(this, 350, 200, 180, 40);
           this.setNarrator("The command rings out. Every golem in the forge stills at once.");
           this.time.delayedCall(2000, () => this.afterFork2("peaceful", "master-key"));
         },
@@ -2290,7 +2292,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
           sourceRadius: 32,
           targetRadius: 36,
         });
-        this.cameras.main.shake(180, 0.004);
+        playCameraShake(this, 180, 0.004);
         playWrenHurt(this.wrenSprite, { knockX: 0 });
         playDamageThud();
         flashDamageVignette(this);
@@ -2372,7 +2374,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
       this.director.advanceMs(16000),
       () => {
         if (!this.scene.isActive()) return;
-        this.cameras.main.shake(200, 0.005);
+        playCameraShake(this, 200, 0.005);
         playDamageThud();
         flashDamageVignette(this);
         this.band.showNotice("The Command-Golem strikes — a Forge Ward dims!", { label: "boss" });
@@ -2492,7 +2494,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
   /** Visual "command" effect when the player uses Shift on a golem — the camera
    *  flash and the golem flaring brass before the body falls. */
   private commandEffect(sprite: Phaser.GameObjects.Image): void {
-    this.cameras.main.flash(180, 200, 140, 20);
+    playCameraFlash(this, 180, 200, 140, 20);
     this.flashGolemCommanded(sprite);
   }
 
@@ -2509,7 +2511,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
 
   /** Visual effect for full-command response. */
   private golemCommandFlash(golem: StaticGolem): void {
-    this.cameras.main.flash(200, 200, 140, 20);
+    playCameraFlash(this, 200, 200, 140, 20);
     this.flashGolemCommanded(golem.sprite);
     this.tweens.add({
       targets: golem.container,
@@ -3561,7 +3563,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
       count: 16,
       radius: 60,
     });
-    this.cameras.main.shake(160, 0.004);
+    playCameraShake(this, 160, 0.004);
     target.defeat();
   }
 

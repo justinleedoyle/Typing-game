@@ -29,6 +29,8 @@ export interface TextWordTargetOptions {
   y: number;
   /** Optional render depth for scenes where the word must sit above an actor/body. */
   depth?: number;
+  /** Optional scroll factor (use 0 for screen-locked HUD/one-shot targets). */
+  scrollFactor?: number;
   fontSize?: number;
   /** Higher wins on first-letter ties. Default 0. */
   priority?: number;
@@ -179,6 +181,8 @@ export class TextWordTarget implements WordTarget {
   private bannerH = 0;
   private plateObject?: UiPlateObject;
   private idleFloatTween: Phaser.Tweens.Tween | null = null;
+  private claimScaleTween: Phaser.Tweens.Tween | null = null;
+  private hiddenTween: Phaser.Tweens.Tween | null = null;
   private shakeOffsetX = 0;
   private shakeTween: Phaser.Tweens.Tween | null = null;
   // Tier 4 `unseal`: number of cursor-resets to PARDON (keep progress) before
@@ -224,6 +228,7 @@ export class TextWordTarget implements WordTarget {
       .container(opts.x, opts.y, [this.typedText, this.remainingText, this.caretBar])
       .setSize(this.remainingText.width, this.remainingText.height);
     if (opts.depth !== undefined) this.container.setDepth(opts.depth);
+    if (opts.scrollFactor !== undefined) this.container.setScrollFactor(opts.scrollFactor);
 
     // UI-cohesion: a dark stroke makes the word legible on busy painted art.
     // Parchment-theme ink omits the heavy dark halo so it reads as clean ink.
@@ -232,9 +237,10 @@ export class TextWordTarget implements WordTarget {
       this.remainingText.setStroke("#0b0a0f", 5);
     }
     // Painted dark word ribbon behind standalone combat/high-contrast words.
+    // Generous horizontal padding clears the hammered-brass rivet end-caps.
     if ((opts.highContrastPlate || useCompactHighContrastPlates()) && opts.frame !== "banner" && !this.isParchment) {
-      const pw = Math.max(116, this.remainingText.width + 64);
-      const ph = Math.max(48, this.remainingText.height + 24);
+      const pw = Math.max(150, this.remainingText.width + 104);
+      const ph = Math.max(50, this.remainingText.height + 24);
       const plate = makeWordRibbon(opts.scene, pw, ph, {
         alpha: prefs.highContrastPlates ? 0.98 : 0.92,
       });
@@ -246,8 +252,8 @@ export class TextWordTarget implements WordTarget {
     if (opts.frame === "banner") {
       this.fitBannerText(fontSize);
       this.container.setSize(this.remainingText.width, this.remainingText.height);
-      const w = Math.max(140, this.remainingText.width + Math.max(BANNER_PAD_X, 78));
-      const h = Math.max(54, this.remainingText.height + Math.max(BANNER_PAD_Y, 26));
+      const w = Math.max(176, this.remainingText.width + Math.max(BANNER_PAD_X, 118));
+      const h = Math.max(56, this.remainingText.height + Math.max(BANNER_PAD_Y, 28));
       this.bannerW = w;
       this.bannerH = h;
       const plate = makeWordRibbon(opts.scene, w, h, {
@@ -278,12 +284,12 @@ export class TextWordTarget implements WordTarget {
     hit.on("pointerover", () => {
       if (this.complete) return;
       this.remainingText.setColor(this.isParchment ? PARCHMENT_TYPED : "#ffe6a0");
-      this.container.setScale(1.03);
+      this.tweenScaleTo(1.03, 90);
     });
     hit.on("pointerout", () => {
       if (this.complete) return;
       this.applyDim();
-      this.container.setScale(1);
+      this.tweenScaleTo(1, 90);
     });
     hit.on("pointerdown", () => {
       if (this.complete) return;
@@ -491,7 +497,7 @@ export class TextWordTarget implements WordTarget {
 
   onRelease(): void {
     if (this.complete) return;
-    this.container.setScale(1);
+    this.tweenScaleTo(1, 100);
     this.cursor = 0;
     this.claimed = false;
     this.spellClaimed = false;
@@ -507,6 +513,12 @@ export class TextWordTarget implements WordTarget {
     const spell = this.spellClaimed;
     const alt = this.altClaimed;
     this.complete = true;
+    this.idleFloatTween?.stop();
+    this.idleFloatTween = null;
+    this.claimScaleTween?.stop();
+    this.claimScaleTween = null;
+    this.hiddenTween?.stop();
+    this.hiddenTween = null;
     this.caretBar.setVisible(false);
 
     // Burst on completion — turns "text fades" into "you hit the thing."
@@ -526,7 +538,7 @@ export class TextWordTarget implements WordTarget {
     const fadeContainer = this.container;
     this.opts.scene.tweens.add({
       targets: fadeContainer,
-      alpha: { from: 1, to: 0 },
+      alpha: { from: fadeContainer.alpha, to: 0 },
       y: { from: fadeContainer.y, to: fadeContainer.y - 30 },
       duration: 240,
       ease: "Sine.easeOut",
@@ -555,11 +567,15 @@ export class TextWordTarget implements WordTarget {
    *  with setDimmed. Typing input is unaffected — the word is just hidden. */
   setHidden(hidden: boolean, durationMs = 220): void {
     const targetAlpha = hidden ? 0 : this.dimmed ? DIMMED_ALPHA : this.restingAlpha();
-    this.opts.scene.tweens.add({
+    this.hiddenTween?.stop();
+    this.hiddenTween = this.opts.scene.tweens.add({
       targets: this.container,
       alpha: targetAlpha,
       duration: durationMs,
       ease: "Sine.easeInOut",
+      onComplete: () => {
+        this.hiddenTween = null;
+      },
     });
   }
 
@@ -653,19 +669,41 @@ export class TextWordTarget implements WordTarget {
   destroy(): void {
     this.idleFloatTween?.stop();
     this.idleFloatTween = null;
+    this.claimScaleTween?.stop();
+    this.claimScaleTween = null;
+    this.hiddenTween?.stop();
+    this.hiddenTween = null;
     this.shakeTween?.stop();
     this.shakeTween = null;
     this.container.destroy();
   }
 
+  private tweenScaleTo(scale: number, durationMs: number): void {
+    this.claimScaleTween?.stop();
+    this.claimScaleTween = this.opts.scene.tweens.add({
+      targets: this.container,
+      scaleX: scale,
+      scaleY: scale,
+      duration: durationMs,
+      ease: "Sine.easeOut",
+      onComplete: () => {
+        this.claimScaleTween = null;
+      },
+    });
+  }
+
   private playClaimPulse(): void {
-    this.container.setScale(1.055);
-    this.opts.scene.tweens.add({
+    this.claimScaleTween?.stop();
+    this.container.setScale(1.05);
+    this.claimScaleTween = this.opts.scene.tweens.add({
       targets: this.container,
       scaleX: 1,
       scaleY: 1,
       duration: 180,
-      ease: "Back.easeOut",
+      ease: "Sine.easeOut",
+      onComplete: () => {
+        this.claimScaleTween = null;
+      },
     });
   }
 

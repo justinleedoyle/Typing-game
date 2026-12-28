@@ -52,11 +52,36 @@ const SOURCE: Record<string, string> = {
   "wren-lift": wrenLift,
 };
 const HURT_TIMER_KEY = "wrenHurtTimer";
+const HURT_TINT_TIMER_KEY = "wrenHurtTintTimer";
+const BOB_TWEEN_KEY = "wrenBobTween";
+const ACTION_TIMER_KEY = "wrenActionTimer";
+const BUSY_ACTION_KEY = "wrenBusyAction";
 const BASE_POSE_KEY = "wrenBasePose";
 const BASE_FACE_LEFT_KEY = "wrenBaseFaceLeft";
 const BASE_X_KEY = "wrenBaseX";
 const BASE_Y_KEY = "wrenBaseY";
 const AMBIENT_TINT_KEY = "wrenAmbientTint";
+
+function clearBobAndAction(img: WrenSprite): void {
+  const prevBob = img.getData(BOB_TWEEN_KEY) as Phaser.Tweens.Tween | null | undefined;
+  if (prevBob) {
+    prevBob.stop();
+    img.setData(BOB_TWEEN_KEY, null);
+  }
+  const prevTimer = img.getData(ACTION_TIMER_KEY) as Phaser.Time.TimerEvent | null | undefined;
+  if (prevTimer) {
+    prevTimer.remove();
+    img.setData(ACTION_TIMER_KEY, null);
+  }
+}
+
+function clearHurtTintTimer(img: WrenSprite): void {
+  const prev = img.getData(HURT_TINT_TIMER_KEY) as Phaser.Time.TimerEvent | null | undefined;
+  if (prev) {
+    prev.remove();
+    img.setData(HURT_TINT_TIMER_KEY, null);
+  }
+}
 
 function applyAmbientTint(img: WrenSprite): void {
   const tint = img.getData(AMBIENT_TINT_KEY) as number | undefined;
@@ -170,6 +195,8 @@ export function setWrenPose(
   pose: WrenPose,
   faceLeft = false,
 ): void {
+  clearBobAndAction(img);
+  img.setData(BUSY_ACTION_KEY, false);
   if (img.scene) img.scene.tweens.killTweensOf(img);
   img.setPosition(
     (img.getData(BASE_X_KEY) as number | undefined) ?? 0,
@@ -191,29 +218,47 @@ export function setWrenPose(
 }
 
 /**
- * Per-keystroke feedback on the Wren sprite — a 5% Y squat paired with a
- * 2% X widen (classic squash-stretch), 60ms each way against the feet anchor.
+ * Per-keystroke feedback on the Wren sprite — a subtle, non-destructive
+ * squash-stretch pulse against the feet anchor that never interrupts walk
+ * animations or active duck/lift/cast/hurt choreography.
  */
 export function bobWrenSprite(img: WrenSprite): void {
-  if (!img.scene || isWrenHurtPlaying(img)) return;
-  restoreBaseState(img);
+  if (!img.scene || isWrenHurtPlaying(img) || getActiveAccessibility().reducedMotion) {
+    return;
+  }
+  if (img.getData(BUSY_ACTION_KEY)) return;
   const pose = (img.getData(BASE_POSE_KEY) as WrenPose | undefined) ?? "front";
-  const baseScale = displayHeightForPose(pose) / img.height;
-  const facingLeft = img.scaleX < 0;
+  const baseScale = displayHeightForPose(pose) / Math.max(1, img.height);
+  const facingLeft = Boolean(img.getData(BASE_FACE_LEFT_KEY));
   const baseScaleX = facingLeft ? -baseScale : baseScale;
-  img.scene.tweens.killTweensOf(img);
-  img.scene.tweens.add({
+
+  const prevBob = img.getData(BOB_TWEEN_KEY) as Phaser.Tweens.Tween | null | undefined;
+  if (prevBob) {
+    prevBob.stop();
+    img.setData(BOB_TWEEN_KEY, null);
+  }
+  img.setScale(baseScaleX, baseScale);
+
+  const squashY = pose === "walk" ? 0.975 : 0.96;
+  const widenX = pose === "walk" ? 1.012 : 1.018;
+  const tween = img.scene.tweens.add({
     targets: img,
-    scaleY: baseScale * 0.95,
-    scaleX: baseScaleX * 1.02,
-    duration: 60,
+    scaleY: baseScale * squashY,
+    scaleX: baseScaleX * widenX,
+    duration: 65,
     yoyo: true,
-    ease: "Sine.out",
+    ease: "Sine.easeOut",
     onComplete: () => {
       if (!img.scene) return;
-      restoreBaseState(img);
+      if (img.getData(BOB_TWEEN_KEY) === tween) {
+        img.setData(BOB_TWEEN_KEY, null);
+      }
+      if (!img.getData(BUSY_ACTION_KEY) && !isWrenHurtPlaying(img)) {
+        img.setScale(baseScaleX, baseScale);
+      }
     },
   });
+  img.setData(BOB_TWEEN_KEY, tween);
 }
 
 /** Readable completion flourish for non-combat typed actions. */
@@ -225,17 +270,21 @@ export function playWrenAction(
   const baseFaceLeft = Boolean(img.getData(BASE_FACE_LEFT_KEY));
   const baseY = (img.getData(BASE_Y_KEY) as number | undefined) ?? img.y;
   const scene = img.scene;
+  clearBobAndAction(img);
+  img.setData(BUSY_ACTION_KEY, true);
   scene.tweens.killTweensOf(img);
   const faceLeft = opts.faceLeft ?? baseFaceLeft;
   applyPoseTexture(img, "cast", faceLeft);
+  applyAmbientTint(img);
   scene.tweens.add({
     targets: img,
     y: baseY - 8,
     duration: opts.durationMs ?? 180,
     yoyo: true,
-    ease: "Sine.easeOut",
+    ease: "Sine.easeInOut",
     onComplete: () => {
       if (!img.scene || isWrenHurtPlaying(img)) return;
+      img.setData(BUSY_ACTION_KEY, false);
       restoreBaseState(img);
     },
   });
@@ -250,25 +299,43 @@ export function playWrenDuck(
   const baseFaceLeft = Boolean(img.getData(BASE_FACE_LEFT_KEY));
   const baseY = (img.getData(BASE_Y_KEY) as number | undefined) ?? img.y;
   const scene = img.scene;
+  clearBobAndAction(img);
+  img.setData(BUSY_ACTION_KEY, true);
   scene.tweens.killTweensOf(img);
   const faceLeft = opts.faceLeft ?? baseFaceLeft;
   applyPoseTexture(img, "duck", faceLeft);
-  const scale = displayHeightForPose("duck") / img.height;
-  img.scaleY = scale * 0.9;
-  img.scaleX = (faceLeft ? -scale : scale) * 1.06;
+  applyAmbientTint(img);
+  const scale = displayHeightForPose("duck") / Math.max(1, img.height);
+  const signedX = faceLeft ? -scale : scale;
+  img.scaleY = scale * 0.92;
+  img.scaleX = signedX * 1.05;
   scene.tweens.add({
     targets: img,
     scaleY: scale,
-    scaleX: faceLeft ? -scale : scale,
+    scaleX: signedX,
     y: baseY + 6,
-    duration: 140,
+    duration: 130,
     ease: "Sine.easeOut",
   });
-  scene.time.delayedCall(opts.durationMs ?? 520, () => {
+  const timer = scene.time.delayedCall(opts.durationMs ?? 520, () => {
+    img.setData(ACTION_TIMER_KEY, null);
     if (!img.scene || isWrenHurtPlaying(img)) return;
-    restoreBaseState(img);
-    opts.onComplete?.();
+    scene.tweens.add({
+      targets: img,
+      scaleY: scale * 1.04,
+      scaleX: signedX * 0.98,
+      y: baseY,
+      duration: 160,
+      ease: "Sine.easeInOut",
+      onComplete: () => {
+        if (!img.scene || isWrenHurtPlaying(img)) return;
+        img.setData(BUSY_ACTION_KEY, false);
+        restoreBaseState(img);
+        opts.onComplete?.();
+      },
+    });
   });
+  img.setData(ACTION_TIMER_KEY, timer);
 }
 
 /** Physical brace-and-heave choreography for lifting logs/obstacles. */
@@ -281,24 +348,29 @@ export function playWrenLift(
   const baseX = (img.getData(BASE_X_KEY) as number | undefined) ?? img.x;
   const baseY = (img.getData(BASE_Y_KEY) as number | undefined) ?? img.y;
   const scene = img.scene;
+  clearBobAndAction(img);
+  img.setData(BUSY_ACTION_KEY, true);
   scene.tweens.killTweensOf(img);
   const faceLeft = opts.faceLeft ?? baseFaceLeft;
   applyPoseTexture(img, "lift", faceLeft);
-  const scale = displayHeightForPose("lift") / img.height;
+  applyAmbientTint(img);
+  const scale = displayHeightForPose("lift") / Math.max(1, img.height);
+  const signedX = faceLeft ? -scale : scale;
   const dir = faceLeft ? -1 : 1;
-  img.scaleY = scale * 0.93;
-  img.scaleX = (faceLeft ? -scale : scale) * 1.05;
+  img.scaleY = scale * 0.94;
+  img.scaleX = signedX * 1.04;
   scene.tweens.add({
     targets: img,
     x: baseX + dir * 10,
     y: baseY - 12,
-    scaleY: scale * 1.04,
-    scaleX: (faceLeft ? -scale : scale) * 0.97,
-    duration: 190,
+    scaleY: scale * 1.03,
+    scaleX: signedX * 0.98,
+    duration: 210,
     yoyo: true,
-    ease: "Back.easeOut",
+    ease: "Sine.easeInOut",
     onComplete: () => {
       if (!img.scene || isWrenHurtPlaying(img)) return;
+      img.setData(BUSY_ACTION_KEY, false);
       restoreBaseState(img);
       opts.onComplete?.();
     },
@@ -315,19 +387,23 @@ export function playWrenFocus(
   const baseX = (img.getData(BASE_X_KEY) as number | undefined) ?? img.x;
   const baseY = (img.getData(BASE_Y_KEY) as number | undefined) ?? img.y;
   const scene = img.scene;
+  clearBobAndAction(img);
+  img.setData(BUSY_ACTION_KEY, true);
   scene.tweens.killTweensOf(img);
   const faceLeft = opts.faceLeft ?? baseFaceLeft;
   applyPoseTexture(img, "walk", faceLeft);
   img.stop();
+  applyAmbientTint(img);
   scene.tweens.add({
     targets: img,
     x: baseX + (faceLeft ? -5 : 5),
     y: baseY - 3,
     duration: opts.durationMs ?? 120,
     yoyo: true,
-    ease: "Sine.easeOut",
+    ease: "Sine.easeInOut",
     onComplete: () => {
       if (!img.scene || isWrenHurtPlaying(img)) return;
+      img.setData(BUSY_ACTION_KEY, false);
       restoreBaseState(img);
     },
   });
@@ -356,6 +432,9 @@ export function playWrenHurt(
     | Phaser.Time.TimerEvent
     | undefined;
   priorTimer?.remove();
+  clearHurtTintTimer(img);
+  clearBobAndAction(img);
+  img.setData(BUSY_ACTION_KEY, true);
 
   const baseFaceLeft = Boolean(img.getData(BASE_FACE_LEFT_KEY));
   const baseX = (img.getData(BASE_X_KEY) as number | undefined) ?? 0;
@@ -375,10 +454,19 @@ export function playWrenHurt(
     ease: "Sine.easeOut",
   });
 
-  const timer = scene.time.delayedCall(opts.durationMs ?? 420, () => {
+  const tintTimer = scene.time.delayedCall(180, () => {
+    img.setData(HURT_TINT_TIMER_KEY, null);
     if (!img.scene) return;
-    img.clearTint();
+    applyAmbientTint(img);
+  });
+  img.setData(HURT_TINT_TIMER_KEY, tintTimer);
+
+  const timer = scene.time.delayedCall(opts.durationMs ?? 360, () => {
+    clearHurtTintTimer(img);
+    if (!img.scene) return;
+    applyAmbientTint(img);
     img.setData(HURT_TIMER_KEY, undefined);
+    img.setData(BUSY_ACTION_KEY, false);
     restoreBaseState(img);
     opts.onComplete?.();
   });

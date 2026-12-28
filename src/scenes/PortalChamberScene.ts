@@ -1,4 +1,5 @@
 import Phaser from "phaser";
+import { playCameraShake } from "../game/vfx";
 import { type AmbientHandle, playAmbientHub } from "../audio/ambient";
 import { playChime } from "../audio/chime";
 import { playClack } from "../audio/clack";
@@ -324,7 +325,7 @@ export class PortalChamberScene extends Phaser.Scene {
       onCorrect: () => bobWrenSprite(this.wrenSprite),
       onMiss: () => {
         flashWrenMiss(this.wrenSprite);
-        this.cameras.main.shake(80, 0.002);
+        playCameraShake(this, 80, 0.002);
       },
       onClaim: () => playClaim(),
     });
@@ -397,7 +398,7 @@ export class PortalChamberScene extends Phaser.Scene {
   private walkWrenTo(targetX: number, animate: boolean): void {
     this.tweens.killTweensOf(this.wrenContainer);
     if (!animate || targetX === this.wrenContainer.x) {
-      this.wrenContainer.x = targetX;
+      this.wrenContainer.setPosition(targetX, WREN_Y);
       setWrenPose(this.wrenSprite, "front");
       addIdleBreath(this, this.wrenContainer, { dy: -4, durationMs: 2100 });
       return;
@@ -406,9 +407,11 @@ export class PortalChamberScene extends Phaser.Scene {
     this.tweens.add({
       targets: this.wrenContainer,
       x: targetX,
+      y: WREN_Y,
       duration: 600,
       ease: "Sine.easeInOut",
       onComplete: () => {
+        this.wrenContainer.y = WREN_Y;
         setWrenPose(this.wrenSprite, "front");
         addIdleBreath(this, this.wrenContainer, { dy: -4, durationMs: 2100 });
       },
@@ -539,8 +542,8 @@ export class PortalChamberScene extends Phaser.Scene {
     } else {
       this.registerNavTarget(
         "old paths",
-        HUB_STATIONS.portalFloor.x - 170,
-        HUB_STATIONS.portalFloor.y - 120,
+        HUB_STATIONS.portalFloor.x - 245,
+        HUB_STATIONS.portalFloor.y - 148,
         () => {
           this.showPortalRevisits = true;
           this.enterZone("portals", false);
@@ -902,7 +905,15 @@ export class PortalChamberScene extends Phaser.Scene {
     const { x, y, width, height } = DESK_REFLECTION_CARD;
     const card = this.add.container(x, y).setDepth(-0.18).setAlpha(0.9).setRotation(-0.035);
     this.deskDisplayObjects.push(card);
-    this.stageDeskObject(card, 45);
+    this.stageDeskObject(card, 45, () => {
+      if (card.scene) {
+        addIdleBreath(this, card, {
+          dy: -1.5,
+          durationMs: 2400,
+          delayMs: 60,
+        });
+      }
+    });
 
     const paper = this.add.graphics();
     paper.fillStyle(UI_HEX.parchment, 0.66);
@@ -944,12 +955,6 @@ export class PortalChamberScene extends Phaser.Scene {
       }
     }
     card.add(stamps);
-
-    addIdleBreath(this, card, {
-      dy: -1.5,
-      durationMs: 2400,
-      delayMs: 250,
-    });
   }
 
   private clearDeskDisplay(): void {
@@ -963,6 +968,7 @@ export class PortalChamberScene extends Phaser.Scene {
   private stageDeskObject(
     object: Phaser.GameObjects.GameObject,
     delayMs: number,
+    onComplete?: () => void,
   ): void {
     const item = object as Phaser.GameObjects.GameObject & {
       alpha: number;
@@ -984,6 +990,7 @@ export class PortalChamberScene extends Phaser.Scene {
         y: baseY,
         duration: 220,
         ease: "Sine.easeOut",
+        onComplete: () => onComplete?.(),
       });
     });
   }

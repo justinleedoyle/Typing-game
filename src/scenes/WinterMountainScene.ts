@@ -15,6 +15,8 @@ import {
   playFrostShatter as playFrostShatterVfx,
   playHitStop,
   playSnowSpray,
+  playCameraShake,
+  playCameraFlash,
 } from "../game/vfx";
 import { getActiveAccessibility } from "../game/accessibility";
 import { loadTextureOnce, preloadPortraitBusts } from "../game/assets";
@@ -578,7 +580,7 @@ export class WinterMountainScene extends Phaser.Scene {
       onMiss: () => {
         playKeyMiss();
         flashWrenMiss(this.wrenSprite);
-        this.cameras.main.shake(80, 0.002);
+        playCameraShake(this, 80, 0.002);
       },
       onClaim: () => playClaim(),
     });
@@ -940,10 +942,12 @@ export class WinterMountainScene extends Phaser.Scene {
       this.tweens.add({
         targets: this.wrenContainer,
         x: this.wrenContainer.x + 120,
+        y: WINTER_WREN_STAGE_Y,
         duration: 540,
         ease: "Sine.easeOut",
         onComplete: () => {
           if (this.wrenContainer?.scene) {
+            this.wrenContainer.y = WINTER_WREN_STAGE_Y;
             addIdleBreath(this, this.wrenContainer, { dy: -4, durationMs: 2100 });
           }
         },
@@ -1523,7 +1527,7 @@ export class WinterMountainScene extends Phaser.Scene {
     if (this.cameras.main.zoom !== 1) {
       this.cameras.main.zoomTo(1, getActiveAccessibility().reducedMotion ? 0 : 480, "Sine.easeOut");
     }
-    this.cameras.main.shake(220, 0.005);
+    playCameraShake(this, 220, 0.005);
     playSceneEventPulse(this, {
       kind: "snow",
       color: 0xb7dcff,
@@ -2093,9 +2097,8 @@ export class WinterMountainScene extends Phaser.Scene {
         count: 14,
         durationMs: 520,
       });
-      this.cameras.main.shake(180, 0.003);
+      playCameraShake(this, 180, 0.003);
       playHitStop(this, 45);
-      playCameraPunch(this, 1.024, 200);
       boss.attachWord();
     });
   }
@@ -2139,21 +2142,29 @@ export class WinterMountainScene extends Phaser.Scene {
     this.tweens.add({
       targets: this.wrenContainer,
       x: restX + lean,
+      y: WINTER_WREN_STAGE_Y,
       duration: 240,
       ease: "Sine.easeOut",
     });
   }
 
   private returnWrenToRest(): void {
-    if (this.wrenContainer.x === this.scale.width / 2) return;
+    if (this.wrenContainer.x === this.scale.width / 2 && this.wrenContainer.y === WINTER_WREN_STAGE_Y) {
+      return;
+    }
     this.tweens.killTweensOf(this.wrenContainer);
     this.tweens.add({
       targets: this.wrenContainer,
       x: this.scale.width / 2,
+      y: WINTER_WREN_STAGE_Y,
       duration: 280,
       ease: "Sine.easeOut",
-      onComplete: () =>
-        addIdleBreath(this, this.wrenContainer, { dy: -4, durationMs: 2100 }),
+      onComplete: () => {
+        if (this.wrenContainer?.scene) {
+          this.wrenContainer.y = WINTER_WREN_STAGE_Y;
+          addIdleBreath(this, this.wrenContainer, { dy: -4, durationMs: 2100 });
+        }
+      },
     });
   }
 
@@ -2169,7 +2180,7 @@ export class WinterMountainScene extends Phaser.Scene {
       sourceRadius: 34,
       targetRadius: 38,
     });
-    this.cameras.main.shake(220, 0.005);
+    playCameraShake(this, 220, 0.005);
     playDamageThud();
     flashDamageVignette(this);
     this.snuffCandle(true);
@@ -2529,7 +2540,7 @@ export class WinterMountainScene extends Phaser.Scene {
 
     for (const w of this.wolves) w.dismiss();
 
-    this.cameras.main.flash(300, 20, 18, 30);
+    playCameraFlash(this, 300, 20, 18, 30);
     this.time.delayedCall(1600, () => {
       this.wolves = [];
       this.boss = null;
@@ -2573,7 +2584,7 @@ export class WinterMountainScene extends Phaser.Scene {
       label: "spell",
       durationMs: 1300,
     });
-    this.cameras.main.flash(220, 240, 230, 200);
+    playCameraFlash(this, 220, 240, 230, 200);
     playThunderclap();
     playHitStop(this, 40);
     playCameraPunch(this, 1.018, 160);
@@ -2614,7 +2625,7 @@ export class WinterMountainScene extends Phaser.Scene {
       label: "spell",
       durationMs: 1300,
     });
-    this.cameras.main.flash(220, 150, 200, 240);
+    playCameraFlash(this, 220, 150, 200, 240);
     playFrostShatter();
     playHitStop(this, 45);
 

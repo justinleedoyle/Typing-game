@@ -8,7 +8,12 @@ import { playDamageThud } from "../audio/damageThud";
 import { playWaveSting } from "../audio/waveSting";
 import { playBellToll } from "../audio/bellToll";
 import { playSparkZap } from "../audio/sparkZap";
-import { flashDamageVignette, playWordCompleteBurst } from "../game/vfx";
+import {
+  flashDamageVignette,
+  playWordCompleteBurst,
+  playCameraShake,
+  playCameraFlash,
+} from "../game/vfx";
 import { HeartSoulHud } from "../game/heartSoulHud";
 import { promptCompanionName } from "../game/ui/namePromptOverlay";
 import { showLowHeartFeedback } from "../game/lowHeartFeedback";
@@ -430,7 +435,7 @@ export class HauntedWoodScene extends Phaser.Scene {
           return;
         }
         flashWrenMiss(this.wrenSprite);
-        this.cameras.main.shake(80, 0.002);
+        playCameraShake(this, 80, 0.002);
       },
       onClaim: () => playClaim(),
     });
@@ -1230,7 +1235,7 @@ export class HauntedWoodScene extends Phaser.Scene {
 
   private beginCrossroads1(): void {
     playWaveSting();
-    this.cameras.main.shake(220, 0.005);
+    playCameraShake(this, 220, 0.005);
     this.pulseWoodWave();
     this.band.setObjective("Use the compass marks to clear each warded word.");
 
@@ -1262,7 +1267,7 @@ export class HauntedWoodScene extends Phaser.Scene {
   private startCrossroads2(): void {
     this.narration.say("wood_crossroads2_intro");
     playWaveSting();
-    this.cameras.main.shake(220, 0.005);
+    playCameraShake(this, 220, 0.005);
     this.pulseWoodWave();
     this.band.setObjective("Watch all four compass marks through the mist.");
 
@@ -1320,7 +1325,7 @@ export class HauntedWoodScene extends Phaser.Scene {
   private startCrossroads3(): void {
     this.setNarrator("Older things stir. They come in pairs now.");
     playWaveSting();
-    this.cameras.main.shake(220, 0.005);
+    playCameraShake(this, 220, 0.005);
     this.pulseWoodWave();
     this.band.setObjective("Handle paired directions before the mist closes.");
 
@@ -1474,7 +1479,7 @@ export class HauntedWoodScene extends Phaser.Scene {
             "haunted-wood",
           );
           playChime();
-          this.cameras.main.flash(400, 200, 220, 180, false);
+          playCameraFlash(this, 400, 200, 220, 180, false);
           this.setNarrator("The lost ghost stirs. The shrine keeper whispers a name.");
           this.returnIngaToForeground();
           this.fadeOutForkCue(this.offeringCue);
@@ -1618,7 +1623,7 @@ export class HauntedWoodScene extends Phaser.Scene {
               if (!s.satchel.includes("ash-vial")) s.satchel.push("ash-vial");
             });
             playChime();
-            this.cameras.main.flash(360, 255, 196, 120, false);
+            playCameraFlash(this, 360, 255, 196, 120, false);
             this.attendGhostKing();
             this.startBossFight();
           },
@@ -1685,7 +1690,7 @@ export class HauntedWoodScene extends Phaser.Scene {
 
   private spawnBossWaveA(): void {
     playWaveSting();
-    this.cameras.main.shake(220, 0.005);
+    playCameraShake(this, 220, 0.005);
     this.pulseWoodWave({ y: 650, ringWidth: 900, ringHeight: 210, count: 14 });
     // Wave A: three directions, slower spawn pace. The player should still
     // recognize the learned punctuation-direction mapping from Act 2.
@@ -1706,7 +1711,7 @@ export class HauntedWoodScene extends Phaser.Scene {
 
   private spawnBossWaveB(): void {
     playWaveSting();
-    this.cameras.main.shake(220, 0.005);
+    playCameraShake(this, 220, 0.005);
     this.pulseWoodWave({ y: 650, ringWidth: 900, ringHeight: 210, count: 14 });
     this.band.setObjective("South-heavy wards rise from below.");
     // Wave B: south-heavy attack — two from below + one from above. Reads
@@ -1841,7 +1846,7 @@ export class HauntedWoodScene extends Phaser.Scene {
       ? Phaser.Math.Clamp(ghostKing.y - 92, 260, this.scale.height - 360)
       : this.scale.height / 2 - 40;
     // Ghost-King dissolves
-    this.cameras.main.flash(500, 220, 230, 210, false);
+    playCameraFlash(this, 500, 220, 230, 210, false);
     this.fadeGhostKingBody();
     this.narration.say("wood_ghost_king_defeated");
     // Almanac lore page 5 — the Wood's true name, stamped when the realm's
@@ -2122,7 +2127,7 @@ export class HauntedWoodScene extends Phaser.Scene {
           sourceRadius: 32,
           targetRadius: 36,
         });
-        this.cameras.main.shake(180, 0.004);
+        playCameraShake(this, 180, 0.004);
         playWrenHurt(this.wrenSprite, { knockX: 0 });
         playDamageThud();
         flashDamageVignette(this);
@@ -2240,8 +2245,8 @@ export class HauntedWoodScene extends Phaser.Scene {
   private ensureCompassDrawn(): void {
     if (this.compassGlyphs.length > 0) return;
     const RADIUS_X = 150;
-    const RADIUS_Y = 104;
-    const compassCenterY = WREN_Y - 84;
+    const RADIUS_Y = 92;
+    const compassCenterY = WREN_Y - 104;
     const positions: Array<{ dir: WoodDirection; x: number; y: number }> = [
       { dir: "north", x: WREN_X, y: compassCenterY - RADIUS_Y },
       // Keep the south mark in the painted scene instead of under the console.
@@ -3163,7 +3168,7 @@ export class HauntedWoodScene extends Phaser.Scene {
         count: 16,
         radius: 60,
       });
-      this.cameras.main.shake(160, 0.004);
+      playCameraShake(this, 160, 0.004);
       t.defeat();
     } else if (effect === "jam-foe") {
       const t = targets[0];
@@ -3187,7 +3192,7 @@ export class HauntedWoodScene extends Phaser.Scene {
       t.freeze();
     } else if (effect === "bind-beat") {
       playWaveSting();
-      this.cameras.main.shake(220, 0.004);
+      playCameraShake(this, 220, 0.004);
       for (const g of targets) {
         if (!g.isDefeated()) {
           this.playOneShotSourceLine(

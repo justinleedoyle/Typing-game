@@ -25,7 +25,12 @@ import {
   UI_TEXTURES,
 } from "../game/ui/uiTheme";
 import { preloadStorybookUi } from "../game/ui/uiTextures";
-import { ensureParticleTextures, playWordCompleteBurst } from "../game/vfx";
+import {
+  ensureParticleTextures,
+  playWordCompleteBurst,
+  playCameraShake,
+  playCameraFlash,
+} from "../game/vfx";
 import { getActiveAccessibility } from "../game/accessibility";
 import { loadSpritesheetOnce, loadTextureOnce } from "../game/assets";
 import { isTouchDevice } from "../mobileInput";
@@ -206,7 +211,7 @@ export class OpeningScene extends Phaser.Scene {
     this.typingInput = new TypingInputController(this.store);
     // No Wren in the opening study; miss feedback is camera-only.
     this.typingInput.setKeystrokeHooks({
-      onMiss: () => this.cameras.main.shake(80, 0.002),
+      onMiss: () => playCameraShake(this, 80, 0.002),
       onClaim: () => playClaim(),
     });
     this.input.keyboard?.on("keydown", this.onKeyDown, this);
@@ -267,11 +272,11 @@ export class OpeningScene extends Phaser.Scene {
 
   // ── Beats ──────────────────────────────────────────────────────────────────
 
-  /** Beat 1 — Narrator intro, 3 s delay, no input. */
+  /** Beat 1 — Narrator intro, comfortable reading delay, no input. */
   private beat1(): void {
     this.narration.say("opening_beat1_intro");
     this.playStudyPrelude();
-    this.time.delayedCall(3000, () => this.beat2());
+    this.time.delayedCall(4200, () => this.beat2());
   }
 
   private playStudyPrelude(): void {
@@ -298,7 +303,7 @@ export class OpeningScene extends Phaser.Scene {
     }
   }
 
-  /** Beat 2 — Runa descends the staircase (2 s). Branches forward: if Wren's
+  /** Beat 2 — Runa descends the staircase. Branches forward: if Wren's
    *  gender is already in saveState (revisit / New Game+), skip the identity
    *  prompt and go straight to the sibling appearance; otherwise route through
    *  Beat 2.5 to capture the choice. */
@@ -306,8 +311,7 @@ export class OpeningScene extends Phaser.Scene {
     this.narration.say("opening_beat2_runa_descends");
     this.drawRuna();
     const next = this.wrenGender === null ? () => this.beat2_5() : () => this.beat3();
-    // 2.8 s (was 2 s): the richer Runa-introduction caption needs room to read.
-    this.time.delayedCall(2800, () => next());
+    this.time.delayedCall(4200, () => next());
   }
 
   /** Beat 2.5 — §5.5.2 gender choice. Runa asks who Wren is; player types
@@ -368,9 +372,10 @@ export class OpeningScene extends Phaser.Scene {
     this.beat2_5Targets = [boy, girl];
   }
 
-  /** Beat 3 — Sibling appears in the doorway (2 s). Branches on wrenGender:
+  /** Beat 3 — Sibling appears in the doorway. Branches on wrenGender:
    *  boy Wren → Saga (small, curious, drawing); girl Wren → Magnus (taller,
-   *  half-amused, half-worried). Dialogue lines are spec-locked per §5.5.2. */
+   *  half-amused, half-worried). Auto-advances after 5.2 s, or early on Space /
+   *  Enter / pointer tap after 1.2 s so readers aren't rushed. */
   private beat3(): void {
     const isBoy = this.wrenGender === "boy";
     this.setNarrator(
@@ -380,7 +385,51 @@ export class OpeningScene extends Phaser.Scene {
       isBoy ? "Saga" : "Magnus",
     );
     this.drawSibling();
-    this.time.delayedCall(2000, () => this.beat4());
+
+    let advanced = false;
+    let allowSkip = false;
+    const hint = this.add
+      .text(this.scale.width / 2, 232, "Space or click to continue", {
+        fontFamily: SERIF,
+        fontSize: "16px",
+        fontStyle: "italic",
+        color: "#d8c8a3",
+      })
+      .setOrigin(0.5)
+      .setAlpha(0)
+      .setDepth(1355);
+    this.tweens.add({
+      targets: hint,
+      alpha: 0.78,
+      delay: 1200,
+      duration: 380,
+      ease: "Sine.easeOut",
+    });
+
+    const cleanup = (): void => {
+      autoTimer.remove();
+      skipGate.remove();
+      this.input.keyboard?.off("keydown", onKey);
+      this.input.off("pointerdown", onPointer);
+      if (hint.scene) hint.destroy();
+    };
+    const advance = (force = false): void => {
+      if (advanced || (!force && !allowSkip)) return;
+      advanced = true;
+      cleanup();
+      this.beat4();
+    };
+    const onKey = (ev: KeyboardEvent): void => {
+      if (ev.key === " " || ev.key === "Enter") advance(false);
+    };
+    const onPointer = (): void => advance(false);
+    const skipGate = this.time.delayedCall(1200, () => {
+      allowSkip = true;
+    });
+    const autoTimer = this.time.delayedCall(5200, () => advance(true));
+    this.input.keyboard?.on("keydown", onKey);
+    this.input.on("pointerdown", onPointer);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, cleanup);
   }
 
   /** Beat 4 — Type your name. */
@@ -425,7 +474,7 @@ export class OpeningScene extends Phaser.Scene {
     playChime();
     this.playStudyPulse(STUDY_RESPONSE.typewriter);
     // Warm gold camera flash.
-    this.cameras.main.flash(320, 201, 161, 74); // PALETTE_HEX.brass split to r/g/b
+    playCameraFlash(this, 320, 201, 161, 74); // PALETTE_HEX.brass split to r/g/b
     this.time.delayedCall(400, () => this.beat6());
   }
 
@@ -708,22 +757,25 @@ export class OpeningScene extends Phaser.Scene {
     actor.add(sprite);
     this.openingWren = actor;
 
+    setWrenPose(sprite, "walk");
     this.tweens.add({
       targets: actor,
       alpha: 0.96,
       duration: 120,
       ease: "Sine.easeOut",
-    });
-    setWrenPose(sprite, "walk");
-    this.tweens.add({
-      targets: actor,
-      x: PORTAL_TARGET.x - 20,
-      y: PORTAL_TARGET.y + 130,
-      alpha: 0.14,
-      scaleX: 0.9,
-      scaleY: 0.9,
-      duration: 520,
-      ease: "Sine.easeIn",
+      onComplete: () => {
+        if (!actor.scene) return;
+        this.tweens.add({
+          targets: actor,
+          x: PORTAL_TARGET.x - 20,
+          y: PORTAL_TARGET.y + 130,
+          alpha: 0.14,
+          scaleX: 0.9,
+          scaleY: 0.9,
+          duration: 520,
+          ease: "Sine.easeIn",
+        });
+      },
     });
     return actor;
   }

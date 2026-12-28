@@ -597,27 +597,27 @@ export class ConsoleBand {
   private playPortraitWake(): void {
     const x = PORTRAIT_CX;
     const y = MID_Y;
-    const frame = this.scene.add.graphics().setAlpha(0.68);
+    const frame = this.scene.add.graphics().setPosition(x, y).setAlpha(0.68);
     frame.lineStyle(2, UI_HEX.brass, 0.64);
     frame.strokeRoundedRect(
-      x - PORTRAIT_W / 2 - 4,
-      y - PORTRAIT_H / 2 - 4,
+      -PORTRAIT_W / 2 - 4,
+      -PORTRAIT_H / 2 - 4,
       PORTRAIT_W + 8,
       PORTRAIT_H + 8,
       9,
     );
     frame.lineStyle(1, UI_HEX.parchment, 0.28);
     frame.strokeRoundedRect(
-      x - PORTRAIT_W / 2 + 5,
-      y - PORTRAIT_H / 2 + 5,
+      -PORTRAIT_W / 2 + 5,
+      -PORTRAIT_H / 2 + 5,
       PORTRAIT_W - 10,
       PORTRAIT_H - 10,
       5,
     );
     frame.fillStyle(UI_HEX.brass, 0.08);
     frame.fillRoundedRect(
-      x - PORTRAIT_W / 2 - 2,
-      y - PORTRAIT_H / 2 - 2,
+      -PORTRAIT_W / 2 - 2,
+      -PORTRAIT_H / 2 - 2,
       PORTRAIT_W + 4,
       PORTRAIT_H + 4,
       8,
@@ -713,7 +713,7 @@ export class ConsoleBand {
         scaleY: 1,
         delay: SATCHEL_WAKE_DELAY_MS + i * 65,
         duration: 220,
-        ease: "Back.easeOut",
+        ease: "Sine.easeOut",
       });
     });
     if (overflowCount > 0) {
@@ -751,7 +751,7 @@ export class ConsoleBand {
         scaleY: 1,
         delay: SATCHEL_WAKE_DELAY_MS + i * 65,
         duration: 220,
-        ease: "Back.easeOut",
+        ease: "Sine.easeOut",
       });
     }
   }
@@ -784,27 +784,20 @@ export class ConsoleBand {
 
   private playSatchelRowWake(count: number): void {
     const rowW = count * TILE + Math.max(0, count - 1) * TILE_GAP;
-    const wake = this.scene.add.graphics().setAlpha(0);
+    const w = rowW + 16;
+    const h = TILE + 16;
+    const wake = this.scene.add
+      .graphics()
+      .setPosition(SATCHEL_X + rowW / 2, TILE_Y)
+      .setAlpha(0);
     wake.fillStyle(UI_HEX.brass, 0.08);
-    wake.fillRoundedRect(
-      SATCHEL_X - 8,
-      TILE_Y - TILE / 2 - 8,
-      rowW + 16,
-      TILE + 16,
-      8,
-    );
+    wake.fillRoundedRect(-w / 2, -h / 2, w, h, 8);
     wake.lineStyle(1, UI_HEX.brass, 0.36);
-    wake.strokeRoundedRect(
-      SATCHEL_X - 8,
-      TILE_Y - TILE / 2 - 8,
-      rowW + 16,
-      TILE + 16,
-      8,
-    );
+    wake.strokeRoundedRect(-w / 2, -h / 2, w, h, 8);
     wake.lineStyle(1, UI_HEX.parchment, 0.22);
     wake.beginPath();
-    wake.moveTo(SATCHEL_X, TILE_Y + TILE / 2 + 10);
-    wake.lineTo(SATCHEL_X + rowW, TILE_Y + TILE / 2 + 10);
+    wake.moveTo(-rowW / 2, TILE / 2 + 10);
+    wake.lineTo(rowW / 2, TILE / 2 + 10);
     wake.strokePath();
     this.container.add(wake);
 
@@ -832,17 +825,20 @@ export class ConsoleBand {
     const rowW = hasTiles
       ? this.satchelTileCount * TILE + Math.max(0, this.satchelTileCount - 1) * TILE_GAP
       : Math.max(TILE, this.satchelShelfWidth - 20);
-    const x = SATCHEL_X - 10;
-    const y = TILE_Y - TILE / 2 - 10;
-    const wake = this.scene.add.graphics().setAlpha(0);
+    const w = rowW + 20;
+    const h = TILE + 20;
+    const wake = this.scene.add
+      .graphics()
+      .setPosition(SATCHEL_X + rowW / 2, TILE_Y)
+      .setAlpha(0);
     wake.fillStyle(UI_HEX.brass, hasTiles ? 0.075 : 0.045);
-    wake.fillRoundedRect(x, y, rowW + 20, TILE + 20, 8);
+    wake.fillRoundedRect(-w / 2, -h / 2, w, h, 8);
     wake.lineStyle(1, UI_HEX.brass, hasTiles ? 0.4 : 0.24);
-    wake.strokeRoundedRect(x, y, rowW + 20, TILE + 20, 8);
+    wake.strokeRoundedRect(-w / 2, -h / 2, w, h, 8);
     wake.lineStyle(1, UI_HEX.parchment, hasTiles ? 0.2 : 0.12);
     wake.beginPath();
-    wake.moveTo(x + 10, y + TILE + 26);
-    wake.lineTo(x + rowW + 10, y + TILE + 26);
+    wake.moveTo(-rowW / 2, TILE / 2 + 16);
+    wake.lineTo(rowW / 2, TILE / 2 + 16);
     wake.strokePath();
     this.container.add(wake);
 
@@ -912,29 +908,30 @@ export class ConsoleBand {
   }
 
   private playSatchelTileWake(tile: Phaser.GameObjects.Container): void {
-    const x = tile.x;
-    const y = tile.y;
-    const wake = this.scene.add.graphics().setAlpha(0);
+    const wake = this.scene.add
+      .graphics()
+      .setPosition(tile.x, tile.y)
+      .setAlpha(0);
     wake.fillStyle(UI_HEX.brass, 0.12);
     wake.fillRoundedRect(
-      x - TILE / 2 - 8,
-      y - TILE / 2 - 8,
+      -TILE / 2 - 8,
+      -TILE / 2 - 8,
       TILE + 16,
       TILE + 16,
       8,
     );
     wake.lineStyle(2, UI_HEX.brass, 0.58);
     wake.strokeRoundedRect(
-      x - TILE / 2 - 8,
-      y - TILE / 2 - 8,
+      -TILE / 2 - 8,
+      -TILE / 2 - 8,
       TILE + 16,
       TILE + 16,
       8,
     );
     wake.lineStyle(1, UI_HEX.parchment, 0.24);
     wake.strokeRoundedRect(
-      x - TILE / 2 + 4,
-      y - TILE / 2 + 4,
+      -TILE / 2 + 4,
+      -TILE / 2 + 4,
       TILE - 8,
       TILE - 8,
       4,
@@ -951,6 +948,8 @@ export class ConsoleBand {
       ease: "Sine.easeOut",
       onComplete: () => wake.destroy(),
     });
+    this.scene.tweens.killTweensOf(tile);
+    tile.setScale(1);
     this.scene.tweens.add({
       targets: tile,
       scaleX: 1.08,
@@ -1016,26 +1015,16 @@ export class ConsoleBand {
       onComplete: () => rail.destroy(),
     });
 
+    const w = this.objectiveWidth + 20;
+    const h = OBJECTIVE_H + 6;
     const strip = this.scene.add
       .graphics()
-      .setPosition(OBJECTIVE_X, OBJECTIVE_Y)
+      .setPosition(OBJECTIVE_X + this.objectiveWidth / 2, OBJECTIVE_Y)
       .setAlpha(0.62);
     strip.fillStyle(color, notice ? 0.12 : 0.08);
-    strip.fillRoundedRect(
-      -10,
-      -OBJECTIVE_H / 2 - 3,
-      this.objectiveWidth + 20,
-      OBJECTIVE_H + 6,
-      8,
-    );
+    strip.fillRoundedRect(-w / 2, -h / 2, w, h, 8);
     strip.lineStyle(1, color, notice ? 0.42 : 0.28);
-    strip.strokeRoundedRect(
-      -10,
-      -OBJECTIVE_H / 2 - 3,
-      this.objectiveWidth + 20,
-      OBJECTIVE_H + 6,
-      8,
-    );
+    strip.strokeRoundedRect(-w / 2, -h / 2, w, h, 8);
     this.container.add(strip);
     this.container.bringToTop(this.objectiveContainer);
 

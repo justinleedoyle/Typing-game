@@ -6,7 +6,11 @@ import { playCompanionChirp } from "../audio/sfx";
 import { playClaim } from "../audio/claim";
 import { playDamageThud } from "../audio/damageThud";
 import { playWaveSting } from "../audio/waveSting";
-import { flashDamageVignette } from "../game/vfx";
+import {
+  flashDamageVignette,
+  playCameraShake,
+  playCameraFlash,
+} from "../game/vfx";
 import { BeatClock } from "../game/beatClock";
 import { decideBeatGate } from "../game/beatGate";
 import { BreathMeter } from "../game/breathMeter";
@@ -425,7 +429,7 @@ export class SunkenBellScene extends Phaser.Scene {
       onMiss: () => {
         playKeyMiss();
         flashWrenMiss(this.wrenSprite);
-        this.cameras.main.shake(120, 0.002);
+        playCameraShake(this, 120, 0.002);
       },
       onClaim: () => playClaim(),
     });
@@ -469,7 +473,7 @@ export class SunkenBellScene extends Phaser.Scene {
       x: band.satchelAnchor.x + 520,
       y: band.satchelAnchor.y,
     };
-    this.breathBar = this.add.graphics().setDepth(1500).setAlpha(0);
+    this.breathBar = this.add.graphics().setDepth(1500).setAlpha(0).setScrollFactor(0);
     this.breathLabel = this.add
       .text(this.breathAnchor.x, this.breathAnchor.y - 38, "air", {
         fontFamily: SERIF,
@@ -479,7 +483,8 @@ export class SunkenBellScene extends Phaser.Scene {
       })
       .setOrigin(0.5)
       .setDepth(1500)
-      .setAlpha(0);
+      .setAlpha(0)
+      .setScrollFactor(0);
 
     this.beatClock = new BeatClock(this, {
       tempoMs: 2000,
@@ -741,7 +746,7 @@ export class SunkenBellScene extends Phaser.Scene {
     // Tier 4 — warm-light (Firefly Lantern / Beacon Spark / Pelt) shortens the
     // per-toll echo-dim so words stay readable a little longer. Bounded to ≤33%,
     // so the dim never disappears (it stays a real read-ahead hazard).
-    this.cameras.main.flash(300 * (1 - this.combat.warmLight), 0, 0, 0, false);
+    playCameraFlash(this, 300 * (1 - this.combat.warmLight), 0, 0, 0, false);
   }
 
   /** Half-beat "answer now" pulse for the antiphon wave — ember, so it reads
@@ -769,6 +774,8 @@ export class SunkenBellScene extends Phaser.Scene {
       this.breathMeterWakeToken += 1;
       this.tweens.killTweensOf(this.breathBar);
       this.tweens.killTweensOf(this.breathLabel);
+      this.breathBar.setY(0);
+      this.breathLabel.setY(this.breathAnchor.y - 38);
     }
     this.breathActive = active;
     if (active) this.breath.reset();
@@ -785,8 +792,8 @@ export class SunkenBellScene extends Phaser.Scene {
     if (!this.breathActive) {
       this.tweens.killTweensOf(bar);
       this.tweens.killTweensOf(this.breathLabel);
-      bar.setAlpha(0);
-      this.breathLabel.setAlpha(0);
+      bar.setAlpha(0).setY(0);
+      this.breathLabel.setAlpha(0).setY(this.breathAnchor.y - 38);
       this.drawnBreathFraction = null;
       return;
     }
@@ -819,15 +826,21 @@ export class SunkenBellScene extends Phaser.Scene {
 
   private stageBreathMeterEntry(): void {
     const wakeToken = ++this.breathMeterWakeToken;
-    this.stageBreathMeterObject(this.breathLabel, wakeToken, 70, { offsetY: 5 });
-    this.stageBreathMeterObject(this.breathBar, wakeToken, 95, { offsetY: 8 });
+    this.stageBreathMeterObject(this.breathLabel, wakeToken, 70, {
+      baseY: this.breathAnchor.y - 38,
+      offsetY: 5,
+    });
+    this.stageBreathMeterObject(this.breathBar, wakeToken, 95, {
+      baseY: 0,
+      offsetY: 8,
+    });
   }
 
   private stageBreathMeterObject(
     object: Phaser.GameObjects.GameObject,
     wakeToken: number,
     delayMs: number,
-    opts: { offsetY?: number } = {},
+    opts: { baseY?: number; offsetY?: number } = {},
   ): void {
     const item = object as Phaser.GameObjects.GameObject & {
       alpha: number;
@@ -838,7 +851,7 @@ export class SunkenBellScene extends Phaser.Scene {
     if (typeof item.y !== "number" || !item.setAlpha || !item.setY) return;
 
     this.tweens.killTweensOf(item);
-    const baseY = item.y;
+    const baseY = opts.baseY ?? item.y;
     const finalAlpha = item.alpha;
     item.setAlpha(0);
     item.setY(baseY + (opts.offsetY ?? 8));
@@ -871,7 +884,7 @@ export class SunkenBellScene extends Phaser.Scene {
       return;
     }
     this.playBreathGaspCue();
-    this.cameras.main.flash(280, 0, 0, 0, false);
+    playCameraFlash(this, 280, 0, 0, 0, false);
     playWrenHurt(this.wrenSprite, { knockX: 0 });
     playDamageThud();
     flashDamageVignette(this);
@@ -942,7 +955,7 @@ export class SunkenBellScene extends Phaser.Scene {
    *  legible "your relic just did something" beat, distinct from the harsh
    *  damage cue. */
   private flashGraceCue(label: "held" | "forgiven"): void {
-    this.cameras.main.flash(160, 120, 170, 200, false);
+    playCameraFlash(this, 160, 120, 170, 200, false);
     const anchorX = this.wrenContainer?.scene ? this.wrenContainer.x : WREN_X;
     const anchorY = this.wrenContainer?.scene
       ? Math.max(300, Math.min(this.scale.height - 330, this.wrenContainer.y - 116))
@@ -1171,7 +1184,7 @@ export class SunkenBellScene extends Phaser.Scene {
     }
     this.playRhythmStumbleCue(isDesync);
     flashWrenMiss(this.wrenSprite);
-    this.cameras.main.shake(80, 0.0025);
+    playCameraShake(this, 80, 0.0025);
     this.typingInput.getStats().record(false);
     if (isDesync) this.typingInput.resetClaimedProgress();
     if (this.breathActive) {
@@ -1345,6 +1358,8 @@ export class SunkenBellScene extends Phaser.Scene {
       onComplete?.();
       return;
     }
+    const faceLeft = x < this.wrenContainer.x;
+    if (this.wrenSprite?.scene) setWrenPose(this.wrenSprite, "walk", faceLeft);
     playActorAttention(this, this.wrenContainer, {
       scale: 1.012,
       durationMs: 240,
@@ -1354,7 +1369,10 @@ export class SunkenBellScene extends Phaser.Scene {
       x,
       duration: Phaser.Math.Clamp(distance * 1.9, 320, 780),
       ease: "Sine.easeInOut",
-      onComplete,
+      onComplete: () => {
+        if (this.wrenSprite?.scene) setWrenPose(this.wrenSprite, "front", false);
+        onComplete?.();
+      },
     });
   }
 
@@ -1717,7 +1735,7 @@ export class SunkenBellScene extends Phaser.Scene {
     // moments earlier in Act 1 (descent, Olin); fires here because this is
     // where the realm tips into combat.
     playWaveSting();
-    this.cameras.main.shake(140, 0.003);
+    playCameraShake(this, 140, 0.003);
     this.pulseBellWave();
     this.dismissOlin();
     this.setBandSpeaker("Runa");
@@ -1761,7 +1779,7 @@ export class SunkenBellScene extends Phaser.Scene {
   private startWave1(): void {
     this.ambientHandle?.setIntensity?.("combat");
     playWaveSting();
-    this.cameras.main.shake(140, 0.003);
+    playCameraShake(this, 140, 0.003);
     this.pulseBellWave();
     this.currentWaveRetry = () => this.startWave1();
     this.onWaveCleared = () => {
@@ -1800,7 +1818,7 @@ export class SunkenBellScene extends Phaser.Scene {
 
   private startAntiphon(): void {
     playWaveSting();
-    this.cameras.main.shake(140, 0.003);
+    playCameraShake(this, 140, 0.003);
     this.pulseBellWave();
     this.ghosts = [];
     // Flip the accept window to the half-beat — answer BETWEEN the tolls.
@@ -1842,7 +1860,7 @@ export class SunkenBellScene extends Phaser.Scene {
 
   private startWave2(): void {
     playWaveSting();
-    this.cameras.main.shake(140, 0.003);
+    playCameraShake(this, 140, 0.003);
     this.pulseBellWave();
     this.currentWaveRetry = () => this.startWave2();
     this.onWaveCleared = () => {
@@ -2159,7 +2177,7 @@ export class SunkenBellScene extends Phaser.Scene {
         burstColor: BELL_BURST_COLOR,
         onComplete: () => {
           this.clearActiveTargets();
-          this.cameras.main.shake(240, 0.006);
+          playCameraShake(this, 240, 0.006);
           playDamageThud();
           this.startFork1ForceBreak();
         },
@@ -2290,7 +2308,7 @@ export class SunkenBellScene extends Phaser.Scene {
 
   private startAct3(): void {
     playWaveSting();
-    this.cameras.main.shake(140, 0.003);
+    playCameraShake(this, 140, 0.003);
     this.pulseBellWave({ y: 640, ringWidth: 900, ringHeight: 180, count: 14 });
     this.ghosts = [];
     const wardenSprite = this.drawWarden();
@@ -2407,9 +2425,26 @@ export class SunkenBellScene extends Phaser.Scene {
   private startWardenPhase3(wardenSprite: Phaser.GameObjects.Image): void {
     if (this.textures.exists("bell-warden-awake") && wardenSprite.scene) {
       const targetH = wardenSprite.displayHeight;
-      wardenSprite.setTexture("bell-warden-awake");
-      wardenSprite.setScale(targetH / Math.max(1, wardenSprite.height));
-      wardenSprite.clearTint();
+      const awakeClone = this.add
+        .image(wardenSprite.x, wardenSprite.y, "bell-warden-awake")
+        .setOrigin(wardenSprite.originX, wardenSprite.originY)
+        .setDepth(wardenSprite.depth + 0.05)
+        .setAlpha(0);
+      awakeClone.setScale(targetH / Math.max(1, awakeClone.height));
+      this.tweens.add({
+        targets: awakeClone,
+        alpha: 1,
+        duration: 420,
+        ease: "Sine.easeInOut",
+        onComplete: () => {
+          if (wardenSprite.scene) {
+            wardenSprite.setTexture("bell-warden-awake");
+            wardenSprite.setScale(targetH / Math.max(1, wardenSprite.height));
+            wardenSprite.clearTint();
+          }
+          if (awakeClone.scene) awakeClone.destroy();
+        },
+      });
     }
     this.setNarrator("The bell sings. Type each word on the toll.");
     this.playWardenStagePulse(wardenSprite, true);
@@ -2469,7 +2504,7 @@ export class SunkenBellScene extends Phaser.Scene {
           wordEpoch += 1;
           this.clearActiveTargets();
           wordIndex = sentenceCheckpoint;
-          this.cameras.main.flash(200, 0, 0, 0, false);
+          playCameraFlash(this, 200, 0, 0, 0, false);
           this.beatClock.onNextBeat(advanceWord);
         });
       });
@@ -3683,7 +3718,7 @@ export class SunkenBellScene extends Phaser.Scene {
           sourceRadius: 32,
           targetRadius: 36,
         });
-        this.cameras.main.flash(300, 0, 0, 0, false);
+        playCameraFlash(this, 300, 0, 0, 0, false);
         playWrenHurt(this.wrenSprite, { knockX: 0 });
         playDamageThud();
         flashDamageVignette(this);

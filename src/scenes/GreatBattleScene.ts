@@ -11,7 +11,11 @@ import { ConsoleBand } from "../game/ui/consoleBand";
 import { PauseOverlay } from "../game/ui/pauseOverlay";
 import { preloadSatchelIcons } from "../game/ui/satchelIcons";
 import { cornerTicks, UI_CSS, UI_HEX } from "../game/ui/uiTheme";
-import { flashDamageVignette } from "../game/vfx";
+import {
+  flashDamageVignette,
+  playCameraShake,
+  playCameraFlash,
+} from "../game/vfx";
 import { flashQuietLordFragment } from "../game/quietLordIntrusion";
 import { PALETTE, PALETTE_HEX, SERIF } from "../game/palette";
 import { getSlowModeDurationMult } from "../game/accessibility";
@@ -775,9 +779,9 @@ export class GreatBattleScene extends Phaser.Scene {
 
     // Narrator (framed dialogue card)
     this.narration = new NarrationManager(this, {
-      y: 90,
+      y: 112,
       wordWrapWidth: 1500,
-      depth: 5,
+      depth: 1350,
       framed: true,
       onSpeak: (speakerName) => this.attendSpeaker(speakerName),
     });
@@ -834,7 +838,7 @@ export class GreatBattleScene extends Phaser.Scene {
           this.playShrineForgivenessCue();
           return;
         }
-        this.cameras.main.shake(100, 0.003);
+        playCameraShake(this, 100, 0.003);
         // Damage-feedback parity (#73): a slip under the Lord's pressure reads
         // as a hit — same thud + edge vignette the five realms use. Throttled so
         // a burst of mistyping doesn't strobe (onMiss is per-keystroke).
@@ -926,7 +930,7 @@ export class GreatBattleScene extends Phaser.Scene {
 
   private ensureResolveBar(): void {
     if (this.resolveHud?.scene) return;
-    const hud = this.add.container(this.scale.width / 2, 198).setDepth(1500).setScrollFactor(0);
+    const hud = this.add.container(this.scale.width / 2, 204).setDepth(1500).setScrollFactor(0);
     const barW = 368;
     const bg = this.add.graphics();
     bg.fillStyle(UI_HEX.panel, 0.86);
@@ -968,6 +972,8 @@ export class GreatBattleScene extends Phaser.Scene {
     this.lordResolve = Math.max(0, this.lordResolve - amount);
     this.refreshResolveBar();
     if (this.resolveHud?.scene) {
+      this.tweens.killTweensOf(this.resolveHud);
+      this.resolveHud.setScale(1);
       this.tweens.add({
         targets: this.resolveHud,
         scaleX: 1.04,
@@ -2313,7 +2319,7 @@ export class GreatBattleScene extends Phaser.Scene {
       enemy.target.destroy();
       enemy.target = null;
     }
-    this.cameras.main.shake(180, 0.006);
+    playCameraShake(this, 180, 0.006);
     playDamageThud();
     flashDamageVignette(this);
     const wake = finaleWakeForRealm(enemy.realmId);
@@ -2352,7 +2358,7 @@ export class GreatBattleScene extends Phaser.Scene {
     this.input.keyboard?.off("keydown", this.onKeyDown, this);
     this.ambientHandle?.stop();
 
-    this.cameras.main.shake(260, 0.008);
+    playCameraShake(this, 260, 0.008);
     const dim = this.add.graphics().setDepth(40).setAlpha(0);
     dim.fillStyle(0x05050a, 1);
     dim.fillRect(0, 0, this.scale.width, this.scale.height);
@@ -3625,9 +3631,9 @@ export class GreatBattleScene extends Phaser.Scene {
     this.strikeLineGraphic.clear();
     const ql = this.quietLordContainer;
     if (!ql) return;
-    const tx = ql.x + this.againText.x;
-    const ty = ql.y + this.againText.y;
-    const hw = this.againText.width / 2;
+    const tx = ql.x + this.againText.x * ql.scaleX;
+    const ty = ql.y + this.againText.y * ql.scaleY;
+    const hw = (this.againText.width * Math.abs(ql.scaleX)) / 2;
     this.strikeLineGraphic.lineStyle(3, 0x2f2457, 0.96);
     this.strikeLineGraphic.beginPath();
     this.strikeLineGraphic.moveTo(tx - hw, ty);
@@ -3750,7 +3756,7 @@ export class GreatBattleScene extends Phaser.Scene {
       this.playFacetImpact(facet, "landed");
       this.clearFacetSigil();
       // It lands — the realms' hit cue + a candle gutters.
-      this.cameras.main.shake(220, 0.006);
+      playCameraShake(this, 220, 0.006);
       playDamageThud();
       flashDamageVignette(this);
       this.narration.say("finale_facet_lands");
@@ -3848,14 +3854,17 @@ export class GreatBattleScene extends Phaser.Scene {
       alpha: mode === "countered" ? 0.34 : 0.46,
       duration: 520,
       ease: "Sine.easeOut",
-    });
-    this.tweens.add({
-      targets: channel,
-      alpha: mode === "countered" ? 0.18 : 0.28,
-      duration: 1400,
-      yoyo: true,
-      repeat: -1,
-      ease: "Sine.easeInOut",
+      onComplete: () => {
+        if (!channel.scene || this.facetChannel !== channel) return;
+        this.tweens.add({
+          targets: channel,
+          alpha: mode === "countered" ? 0.18 : 0.28,
+          duration: 1400,
+          yoyo: true,
+          repeat: -1,
+          ease: "Sine.easeInOut",
+        });
+      },
     });
     this.tweens.add({
       targets: g,
@@ -4036,7 +4045,7 @@ export class GreatBattleScene extends Phaser.Scene {
       this.time.delayedCall(1800, () => {
         this.damageLordResolve(2);
         this.playBellsTongueStrikeCue();
-        this.cameras.main.flash(300, 200, 200, 255, false);
+        playCameraFlash(this, 300, 200, 200, 255, false);
         this.tweens.add({
           targets: this.quietLordContainer,
           alpha: 0.5,
@@ -4089,8 +4098,8 @@ export class GreatBattleScene extends Phaser.Scene {
         // §5.5.11 — force duel: camera flash + shake on each defeat
         if (this.isForceDuel) {
           this.playForceLordCrackCue("strike");
-          this.cameras.main.flash(200, 255, 180, 100, false);
-          this.cameras.main.shake(180, 0.006);
+          playCameraFlash(this, 200, 255, 180, 100, false);
+          playCameraShake(this, 180, 0.006);
         }
 
         this.tweens.add({
@@ -4254,7 +4263,7 @@ export class GreatBattleScene extends Phaser.Scene {
     this.band.setObjective("Type light while the glass-fish opens the corridor.");
     const companion = this.showFinaleCompanionAction("glass-fish");
     // Flash the screen briefly (light corridor effect)
-    this.cameras.main.flash(400, 160, 220, 255, false);
+    playCameraFlash(this, 400, 160, 220, 255, false);
     this.time.delayedCall(500, () => {
       const wordPos = { x: this.scale.width * 0.64, y: 560 };
       this.playGlassFishCorridorCue();
@@ -4393,7 +4402,7 @@ export class GreatBattleScene extends Phaser.Scene {
       swirl.strokeCircle(0, 0, r);
     }
     swirl.x = this.scale.width / 2;
-    swirl.y = 250;
+    swirl.y = 330;
 
     this.tweens.add({
       targets: [overlay, swirl],
@@ -4406,7 +4415,7 @@ export class GreatBattleScene extends Phaser.Scene {
       duration: 6000,
     });
 
-    this.cameras.main.shake(240, 0.004);
+    playCameraShake(this, 240, 0.004);
 
     const wordPos = this.lordDuelWordPosition(1, 2, 480);
     const windowMs = Math.round(9500 * getSlowModeDurationMult());
@@ -4582,7 +4591,7 @@ export class GreatBattleScene extends Phaser.Scene {
     // §5.5.11 — force duel: Lord visually cracks open (camera shake)
     if (this.isForceDuel) {
       this.playForceLordCrackCue("open");
-      this.cameras.main.shake(300, 0.01);
+      playCameraShake(this, 300, 0.01);
     }
 
     // §5.5.11 — kindness duel: Lord shrinks rather than cracks
@@ -4996,7 +5005,7 @@ export class GreatBattleScene extends Phaser.Scene {
     // A still beat on "Again" (no period) so the absence registers — then snap.
     this.time.delayedCall(800, () => {
       playPeriodSnapSting();
-      this.cameras.main.shake(120, 0.004);
+      playCameraShake(this, 120, 0.004);
       playBodyImpact(this, this.againText, {
         kind: "mote",
         color: 0xd4b8ff,
@@ -5200,9 +5209,9 @@ export class GreatBattleScene extends Phaser.Scene {
     warm.fillGradientStyle(0x281e1c, 0x281e1c, 0x5c3e26, 0x5c3e26, 1, 1, 0.9, 0.9);
     warm.fillRect(0, 0, width, height);
 
-    // Sibling homecoming sprite.
+    // Sibling homecoming sprite (boy Wren → Saga, girl Wren → Magnus).
     const sibKey =
-      isBoy && this.textures.exists("finale-ally-magnus")
+      !isBoy && this.textures.exists("finale-ally-magnus")
         ? "finale-ally-magnus"
         : "finale-ally-sibling";
     if (this.textures.exists(sibKey)) {

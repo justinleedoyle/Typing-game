@@ -1309,7 +1309,6 @@ export class SkyIslandScene extends Phaser.Scene {
     this.firstSpiritsEmergeFromLanterns = true;
 
     playActorAttention(this, this.lighterSprite, {
-      tint: PALETTE_HEX.brass,
       scale: 1.04,
       durationMs: 300,
     });
@@ -3469,8 +3468,7 @@ export class SkyIslandScene extends Phaser.Scene {
       });
     } else if (speakerName === "Lantern-Lighter") {
       playActorAttention(this, this.lighterSprite, {
-        tint: PALETTE_HEX.brass,
-        scale: 1.025,
+        scale: 1.03,
         durationMs: 220,
       });
     }

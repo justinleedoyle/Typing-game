@@ -94,11 +94,11 @@ interface ArchSpec {
 // width × height ≈ painted arch silhouette so the portal sprite fills the
 // painted stone frame instead of floating inside it.
 const ARCHES: readonly ArchSpec[] = [
-  { id: "winter-mountain", x: 655,  width: 280, height: 360, baseY: 680, label: "Winter Mountain", sceneKey: "WinterMountainScene"  },
-  { id: "sunken-bell",     x: 913,  width: 280, height: 360, baseY: 680, label: "Sunken Bell",     sceneKey: "SunkenBellScene"      },
-  { id: "clockwork-forge", x: 1147, width: 280, height: 360, baseY: 680, label: "Clockwork Forge", sceneKey: "ClockworkForgeScene"   },
-  { id: "sky-island",      x: 1381, width: 280, height: 360, baseY: 680, label: "Sky Island",      sceneKey: "SkyIslandScene"        },
-  { id: "haunted-wood",    x: 1638, width: 280, height: 360, baseY: 680, label: "Haunted Wood",    sceneKey: "HauntedWoodScene"      },
+  { id: "winter-mountain", x: 462,  width: 156, height: 344, baseY: 740, label: "Winter Mountain", sceneKey: "WinterMountainScene"  },
+  { id: "sunken-bell",     x: 711,  width: 156, height: 344, baseY: 740, label: "Sunken Bell",     sceneKey: "SunkenBellScene"      },
+  { id: "clockwork-forge", x: 960,  width: 156, height: 344, baseY: 740, label: "Clockwork Forge", sceneKey: "ClockworkForgeScene"   },
+  { id: "sky-island",      x: 1209, width: 156, height: 344, baseY: 740, label: "Sky Island",      sceneKey: "SkyIslandScene"        },
+  { id: "haunted-wood",    x: 1458, width: 156, height: 344, baseY: 740, label: "Haunted Wood",    sceneKey: "HauntedWoodScene"      },
 ] as const;
 
 const REALM_SEQUENCE = ARCHES.map((a) => a.id);
@@ -432,10 +432,11 @@ export class PortalChamberScene extends Phaser.Scene {
     const allRealmsCleared = REALM_SEQUENCE.every((id) => state.realms[id]?.cleared);
 
     if (!allRealmsCleared) {
+      const labelFontSize = unlockedUncleared.length > 1 ? 22 : 30;
       unlockedUncleared.forEach(({ idx }, order) => {
         const arch = ARCHES[idx];
         this.registerRealmPortalTarget(arch, idx, false, {
-          fontSize: 30,
+          fontSize: labelFontSize,
           entryDelayMs: 40 + order * 35,
         });
       });
@@ -1303,7 +1304,7 @@ export class PortalChamberScene extends Phaser.Scene {
     this.typingInput.reset();
     const { width, height } = this.scale;
     const modal = this.add.container(width / 2, height / 2).setDepth(1800);
-    const dim = this.add.rectangle(0, 0, width * 2, height * 2, 0x05050a, 0.56).setInteractive();
+    const dim = this.add.rectangle(0, 0, width * 2, height * 2, 0x05050a, 0.76).setInteractive();
     const panelW = 540;
     const panelH = 260;
     const bg = this.add.graphics();
@@ -1973,13 +1974,13 @@ export class PortalChamberScene extends Phaser.Scene {
     const nextIdx = firstUnclearedIdx === -1 ? REALM_SEQUENCE.length : firstUnclearedIdx;
     const allRealmsCleared = nextIdx >= REALM_SEQUENCE.length;
 
-    ARCHES.forEach((arch, i) => {
-      const isNext    = i === nextIdx;
+    ARCHES.forEach((arch) => {
       const isCleared = state.realms[arch.id]?.cleared === true;
-      const isLocked  = i > nextIdx;
+      const isUnlocked = this.isRealmUnlocked(arch.id, state);
+      const isOpen = isUnlocked && !isCleared;
       this.renderArch(
         arch,
-        isNext ? "next" : isCleared ? "cleared" : isLocked ? "locked" : "dark",
+        isOpen ? "next" : isCleared ? "cleared" : "locked",
         allRealmsCleared,
       );
     });
@@ -2124,7 +2125,7 @@ export class PortalChamberScene extends Phaser.Scene {
       if (!arch.label) return;
       const isNext    = i === nextIdx;
       const isCleared = state.realms[arch.id]?.cleared === true;
-      const isLocked  = i > nextIdx;
+      const isLocked  = !this.isRealmUnlocked(arch.id, state);
 
       if (isNext) {
         this.drawArchStatusPlaque(arch, "open passage", "type name", "next");

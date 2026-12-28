@@ -1,7 +1,7 @@
 import { defineConfig } from "vite";
 
 // Use a relative base so built assets resolve cleanly at the custom domain
-// (https://almanac.justindoyle.io/), GitHub Pages subpaths, and local preview.
+// (https://portalwright.justindoyle.io/), GitHub Pages subpaths, and local preview.
 export default defineConfig({
   base: "./",
   build: {

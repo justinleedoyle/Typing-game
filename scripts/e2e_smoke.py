@@ -29,7 +29,7 @@ OUT_DIR = Path(
     )
 )
 PORT = 4174
-BASE_URL = f"http://localhost:{PORT}/Typing-game/"
+BASE_URL = f"http://localhost:{PORT}/"
 
 
 def wait_for_server(url: str, timeout_s: float = 20.0) -> None:

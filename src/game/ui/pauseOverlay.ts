@@ -47,22 +47,22 @@ export class PauseOverlay {
     // Sync active accessibility cache whenever a realm mounts.
     setActiveAccessibility(opts.store.get().accessibility);
 
-    // Top-right clickable brass "II" Pause badge.
-    const bx = scene.scale.width - 42;
-    const by = 40;
+    // Top-right clickable brass "II" Pause badge (generous touch target for thumbs).
+    const bx = scene.scale.width - 46;
+    const by = 42;
     const badgeBg = scene.add.graphics();
-    badgeBg.fillStyle(UI_HEX.panel, 0.78);
-    badgeBg.fillRoundedRect(-22, -20, 44, 40, 8);
-    badgeBg.lineStyle(1.5, UI_HEX.brass, 0.85);
-    badgeBg.strokeRoundedRect(-22, -20, 44, 40, 8);
+    badgeBg.fillStyle(UI_HEX.panel, 0.82);
+    badgeBg.fillRoundedRect(-27, -24, 54, 48, 9);
+    badgeBg.lineStyle(1.5, UI_HEX.brass, 0.88);
+    badgeBg.strokeRoundedRect(-27, -24, 54, 48, 9);
     const badgeTxt = scene.add
       .text(0, -1, "II", {
         fontFamily: SERIF,
-        fontSize: "19px",
+        fontSize: "21px",
         color: UI_CSS.parchment,
       })
       .setOrigin(0.5);
-    const hit = scene.add.rectangle(0, 0, 48, 44, 0, 0).setInteractive({ useHandCursor: true });
+    const hit = scene.add.rectangle(0, 0, 72, 64, 0, 0).setInteractive({ useHandCursor: true });
     hit.on("pointerdown", () => this.toggle());
     hit.on("pointerover", () => badgeTxt.setColor("#ffe6a0"));
     hit.on("pointerout", () => badgeTxt.setColor(UI_CSS.parchment));

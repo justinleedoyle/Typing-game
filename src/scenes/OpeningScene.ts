@@ -21,6 +21,7 @@ import {
 } from "../game/livingScene";
 import { cornerTicks, UI_HEX } from "../game/ui/uiTheme";
 import { loadTextureOnce } from "../game/assets";
+import { isTouchDevice } from "../mobileInput";
 import openingBackdrop from "../../art/references/opening-typewriter-study-clean.webp";
 import { makeWrenSprite, preloadWren, setWrenPose } from "../game/wren";
 import runaSprite from "../../art/runa/runa-front.webp";
@@ -68,6 +69,8 @@ export class OpeningScene extends Phaser.Scene {
 
   private advanceCallback: (() => void) | null = null;
   private advanceHint: Phaser.GameObjects.Text | null = null;
+  private advancePointerListener: (() => void) | null = null;
+  private advancePointerTimer: Phaser.Time.TimerEvent | null = null;
   private runaActor: Phaser.GameObjects.Container | null = null;
   private siblingActor: Phaser.GameObjects.Container | null = null;
   private openingWren: Phaser.GameObjects.Container | null = null;
@@ -93,6 +96,8 @@ export class OpeningScene extends Phaser.Scene {
     this.store = data.store;
     this.advanceCallback = null;
     this.advanceHint = null;
+    this.advancePointerListener = null;
+    this.advancePointerTimer = null;
     this.runaActor = null;
     this.siblingActor = null;
     this.openingWren = null;
@@ -190,6 +195,12 @@ export class OpeningScene extends Phaser.Scene {
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.typingInput.reset();
       this.input.keyboard?.off("keydown", this.onKeyDown, this);
+      this.advancePointerTimer?.remove();
+      this.advancePointerTimer = null;
+      if (this.advancePointerListener) {
+        this.input.off("pointerdown", this.advancePointerListener);
+        this.advancePointerListener = null;
+      }
       this.clearStudyWordAnchors();
       this.clearIdentityChoiceCards();
       this.advanceHint?.destroy();
@@ -399,11 +410,16 @@ export class OpeningScene extends Phaser.Scene {
     this.time.delayedCall(400, () => this.beat6());
   }
 
-  private waitForAdvance(next: () => void, label = "Press Space or Enter to continue"): void {
+  private waitForAdvance(next: () => void, label?: string): void {
     this.advanceCallback?.();
     this.advanceHint?.destroy();
+    const text =
+      label ??
+      (isTouchDevice()
+        ? "Tap anywhere or press Space to continue"
+        : "Press Space or Enter to continue");
     const hint = this.add
-      .text(this.scale.width / 2, this.scale.height - 54, label, {
+      .text(this.scale.width / 2, this.scale.height - 54, text, {
         fontFamily: SERIF,
         fontSize: "21px",
         fontStyle: "italic",
@@ -423,6 +439,12 @@ export class OpeningScene extends Phaser.Scene {
       if (fired) return;
       fired = true;
       this.advanceCallback = null;
+      this.advancePointerTimer?.remove();
+      this.advancePointerTimer = null;
+      if (this.advancePointerListener) {
+        this.input.off("pointerdown", this.advancePointerListener);
+        this.advancePointerListener = null;
+      }
       this.tweens.killTweensOf(hint);
       hint.destroy();
       if (this.advanceHint === hint) this.advanceHint = null;
@@ -430,6 +452,13 @@ export class OpeningScene extends Phaser.Scene {
     };
     this.advanceCallback = fire;
     hint.once("pointerdown", fire);
+    this.advancePointerTimer?.remove();
+    this.advancePointerTimer = this.time.delayedCall(420, () => {
+      this.advancePointerTimer = null;
+      if (fired) return;
+      this.advancePointerListener = fire;
+      this.input.once("pointerdown", fire);
+    });
   }
 
   /** Beat 6 — The Almanac speech. Subtle ink-flicker of a crossed-out "A"
@@ -512,7 +541,12 @@ export class OpeningScene extends Phaser.Scene {
       isBoy ? "Saga" : "Magnus",
     );
     this.playSiblingFarewell();
-    this.waitForAdvance(() => this.beat10(), "Press Space or Enter to step through");
+    this.waitForAdvance(
+      () => this.beat10(),
+      isTouchDevice()
+        ? "Tap anywhere or press Space to step through"
+        : "Press Space or Enter to step through",
+    );
   }
 
   /** Beat 10 — Smash-cut directly into the Winter Mountain first realm. */

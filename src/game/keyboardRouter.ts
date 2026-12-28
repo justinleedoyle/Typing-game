@@ -11,6 +11,8 @@
 //   so macOS Option+letter dead-keys (å, ß, ç, "Dead") still produce clean ASCII
 //   letters for Alt/Wild spell claims.
 
+import { applyMobileModifiers } from "./mobileModifiers";
+
 export interface DecodedKeyEvent {
   /** Character string to pass to TypingInputController (or "Backspace"/"Escape"). */
   key: string;
@@ -52,6 +54,9 @@ export function decodeKeyboardEvent(
   }
 
   if (rawKey === "Backspace" || rawKey === "Escape") {
+    if (rawKey === "Escape") {
+      applyMobileModifiers("Escape", false, false);
+    }
     return {
       key: rawKey,
       spell: false,
@@ -63,10 +68,11 @@ export function decodeKeyboardEvent(
 
   if (rawKey === "Enter") {
     if (!opts.allowEnter) return null;
+    const applied = applyMobileModifiers("Enter", event.shiftKey, event.altKey);
     return {
-      key: "Enter",
-      spell: event.shiftKey,
-      alt: event.altKey,
+      key: applied.key,
+      spell: applied.spell,
+      alt: applied.alt,
       capsLock: event.getModifierState?.("CapsLock") ?? false,
       isTabToggle: false,
     };
@@ -77,11 +83,12 @@ export function decodeKeyboardEvent(
   // Alt/Wild claims work identically on macOS and Windows.
   if (event.altKey && /^Key[A-Z]$/.test(event.code)) {
     const base = event.code.slice(3);
-    const key = event.shiftKey ? base : base.toLowerCase();
+    const recovered = event.shiftKey ? base : base.toLowerCase();
+    const applied = applyMobileModifiers(recovered, event.shiftKey, true);
     return {
-      key,
-      spell: event.shiftKey,
-      alt: true,
+      key: applied.key,
+      spell: applied.spell,
+      alt: applied.alt,
       capsLock: event.getModifierState?.("CapsLock") ?? false,
       isTabToggle: false,
     };
@@ -89,10 +96,11 @@ export function decodeKeyboardEvent(
 
   if (rawKey.length !== 1) return null;
 
+  const applied = applyMobileModifiers(rawKey, event.shiftKey, event.altKey);
   return {
-    key: rawKey,
-    spell: event.shiftKey,
-    alt: event.altKey,
+    key: applied.key,
+    spell: applied.spell,
+    alt: applied.alt,
     capsLock: event.getModifierState?.("CapsLock") ?? false,
     isTabToggle: false,
   };

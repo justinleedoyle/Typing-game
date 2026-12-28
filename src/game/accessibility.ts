@@ -21,9 +21,27 @@ export function getTypingFontFamily(fallbackSerif: string): string {
     : fallbackSerif;
 }
 
-/** Multiplier applied to TextWordTarget font sizes when Large Words is on. */
+/** True on phone-sized coarse-pointer devices where floating words need extra legibility. */
+export function isCompactMobileViewport(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(pointer: coarse)").matches &&
+    Math.min(window.innerWidth, window.innerHeight) < 620
+  );
+}
+
+/** Multiplier applied to TextWordTarget font sizes when Large Words or compact mobile is active. */
 export function getWordSizeScale(): number {
+  if (isCompactMobileViewport()) {
+    return active.wordSize === "large" ? 1.32 : 1.2;
+  }
   return active.wordSize === "large" ? 1.18 : 1.0;
+}
+
+/** True when floating targets should show dark contrast backing plates. */
+export function useCompactHighContrastPlates(): boolean {
+  return active.highContrastPlates || isCompactMobileViewport();
 }
 
 /** Duration multiplier for moving threats when Slow Mode (0.72× speed) is on. */

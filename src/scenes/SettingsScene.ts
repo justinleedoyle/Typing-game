@@ -87,6 +87,8 @@ export class SettingsScene extends Phaser.Scene {
   private renameField?: Phaser.GameObjects.Text;
   private renameHint?: Phaser.GameObjects.Text;
   private renameFieldPlate?: Phaser.GameObjects.Graphics;
+  private renameSaveBtn?: Phaser.GameObjects.Text;
+  private renameCancelBtn?: Phaser.GameObjects.Text;
 
   private narrator!: Phaser.GameObjects.Text;
   private narratorPlate?: Phaser.GameObjects.Graphics;
@@ -911,9 +913,9 @@ export class SettingsScene extends Phaser.Scene {
     this.clearMenu();
 
     const panelW = 640;
-    const panelH = 244;
+    const panelH = 290;
     const panelX = this.scale.width / 2;
-    const panelY = 460;
+    const panelY = 472;
     this.renamePanel = this.add.graphics();
     this.renamePanel.fillStyle(UI_HEX.panel, 0.58);
     this.renamePanel.fillRoundedRect(
@@ -980,17 +982,46 @@ export class SettingsScene extends Phaser.Scene {
     this.renameHint = this.add
       .text(
         this.scale.width / 2,
-        540,
+        528,
         "Enter to save  ·  Escape to cancel",
         {
           fontFamily: SERIF,
-          fontSize: "22px",
+          fontSize: "21px",
           color: UI_CSS.cream,
           fontStyle: "italic",
         },
       )
       .setOrigin(0.5);
     this.stageLedgerObject(this.renameHint, 130);
+
+    this.renameSaveBtn = this.add
+      .text(this.scale.width / 2 - 110, 578, "[ Save ]", {
+        fontFamily: SERIF,
+        fontSize: "24px",
+        color: UI_CSS.brass,
+      })
+      .setOrigin(0.5)
+      .setInteractive({ useHandCursor: true });
+    this.renameSaveBtn.on("pointerdown", () => {
+      playClack();
+      this.commitRename();
+    });
+    this.stageLedgerObject(this.renameSaveBtn, 150);
+
+    this.renameCancelBtn = this.add
+      .text(this.scale.width / 2 + 110, 578, "[ Cancel ]", {
+        fontFamily: SERIF,
+        fontSize: "24px",
+        color: UI_CSS.cream,
+      })
+      .setOrigin(0.5)
+      .setInteractive({ useHandCursor: true });
+    this.renameCancelBtn.on("pointerdown", () => {
+      playClack();
+      this.cancelRename();
+    });
+    this.stageLedgerObject(this.renameCancelBtn, 150);
+
     this.pulseFocusBox(panelX, panelY, panelW + 54, panelH + 42);
   }
 
@@ -1019,12 +1050,16 @@ export class SettingsScene extends Phaser.Scene {
     this.renameFieldPlate?.destroy();
     this.renameField?.destroy();
     this.renameHint?.destroy();
+    this.renameSaveBtn?.destroy();
+    this.renameCancelBtn?.destroy();
     this.renamePanel = undefined;
     this.renamePanelCorners = undefined;
     this.renamePrompt = undefined;
     this.renameFieldPlate = undefined;
     this.renameField = undefined;
     this.renameHint = undefined;
+    this.renameSaveBtn = undefined;
+    this.renameCancelBtn = undefined;
     this.renameBuffer = "";
     this.mode = "normal";
     this.renderMenu();

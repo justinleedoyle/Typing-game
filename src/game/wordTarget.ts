@@ -6,7 +6,12 @@
 // effect (open the portal, defeat the wolf, light the lantern, etc.).
 
 import Phaser from "phaser";
-import { getActiveAccessibility, getTypingFontFamily, getWordSizeScale } from "./accessibility";
+import {
+  getActiveAccessibility,
+  getTypingFontFamily,
+  getWordSizeScale,
+  useCompactHighContrastPlates,
+} from "./accessibility";
 import { PALETTE, PALETTE_HEX, SERIF } from "./palette";
 import type { WordTarget } from "./typingInput";
 import { UI_HEX } from "./ui/uiTheme";
@@ -221,7 +226,7 @@ export class TextWordTarget implements WordTarget {
       this.remainingText.setStroke("#0b0a0f", 5);
     }
     // Optional high-contrast backing plate behind standalone combat words.
-    if ((opts.highContrastPlate || prefs.highContrastPlates) && opts.frame !== "banner" && !this.isParchment) {
+    if ((opts.highContrastPlate || useCompactHighContrastPlates()) && opts.frame !== "banner" && !this.isParchment) {
       const pw = this.remainingText.width + 24;
       const ph = this.remainingText.height + 12;
       const plate = opts.scene.add.graphics();

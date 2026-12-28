@@ -79,8 +79,17 @@ export function promptCompanionName(
     })
     .setOrigin(0.5);
 
+  const confirmBtn = scene.add
+    .text(-110, 88, "[ Confirm ]", {
+      fontFamily: SERIF,
+      fontSize: "21px",
+      color: UI_CSS.parchment,
+    })
+    .setOrigin(0.5)
+    .setInteractive({ useHandCursor: true });
+
   const keepBtn = scene.add
-    .text(0, 88, `[ Keep ${opts.defaultName} ]`, {
+    .text(110, 88, `[ Keep ${opts.defaultName} ]`, {
       fontFamily: SERIF,
       fontSize: "20px",
       color: UI_CSS.brass,
@@ -88,7 +97,7 @@ export function promptCompanionName(
     .setOrigin(0.5)
     .setInteractive({ useHandCursor: true });
 
-  root.add([blocker, bg, corners, heading, fieldBg, valueText, hint, keepBtn]);
+  root.add([blocker, bg, corners, heading, fieldBg, valueText, hint, confirmBtn, keepBtn]);
   scene.tweens.add({ targets: root, alpha: 1, duration: 220, ease: "Sine.easeOut" });
 
   const render = (): void => {
@@ -147,6 +156,7 @@ export function promptCompanionName(
     }
   };
 
+  confirmBtn.on("pointerdown", () => finish(false));
   keepBtn.on("pointerdown", () => finish(true));
   window.addEventListener("keydown", onKey, true);
   scene.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {

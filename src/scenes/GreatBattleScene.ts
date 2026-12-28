@@ -27,6 +27,7 @@ import {
 import type { SaveStore } from "../game/saveState";
 import { decodeKeyboardEvent } from "../game/keyboardRouter";
 import { isPuristToggleKey, togglePuristMode } from "../game/purist";
+import { isTouchDevice } from "../mobileInput";
 import { TypingInputController } from "../game/typingInput";
 import { makeQuietLordSprite, preloadQuietLord } from "../game/quietLord";
 import {
@@ -589,6 +590,8 @@ export class GreatBattleScene extends Phaser.Scene {
   private aurlandSurgeUsed = false;
   private fornWardUsed = false;
   private epilogueKeyHandler: ((ev: KeyboardEvent) => void) | null = null;
+  private epiloguePointerListener: (() => void) | null = null;
+  private epiloguePointerTimer: Phaser.Time.TimerEvent | null = null;
   private ambientHandle?: AmbientHandle;
 
   constructor() {
@@ -621,6 +624,8 @@ export class GreatBattleScene extends Phaser.Scene {
     this.aurlandSurgeUsed = false;
     this.fornWardUsed = false;
     this.epilogueKeyHandler = null;
+    this.epiloguePointerListener = null;
+    this.epiloguePointerTimer = null;
     this.runOver = false;
     this.waveCandleLost = false;
     this.phase2Round1Words = [];
@@ -892,8 +897,14 @@ export class GreatBattleScene extends Phaser.Scene {
     this.dismissWrenDefender(0);
     this.input.keyboard?.off("keydown", this.onKeyDown, this);
     if (this.epilogueKeyHandler) {
-      window.removeEventListener("keydown", this.epilogueKeyHandler);
+      window.removeEventListener("keydown", this.epilogueKeyHandler, true);
       this.epilogueKeyHandler = null;
+    }
+    this.epiloguePointerTimer?.remove();
+    this.epiloguePointerTimer = null;
+    if (this.epiloguePointerListener) {
+      this.input.off("pointerdown", this.epiloguePointerListener);
+      this.epiloguePointerListener = null;
     }
     this.whirlwindTimer?.remove();
     this.whirlwindTimer = null;
@@ -5059,8 +5070,19 @@ export class GreatBattleScene extends Phaser.Scene {
       window.removeEventListener("keydown", this.epilogueKeyHandler, true);
       this.epilogueKeyHandler = null;
     }
+    this.epiloguePointerTimer?.remove();
+    this.epiloguePointerTimer = null;
+    if (this.epiloguePointerListener) {
+      this.input.off("pointerdown", this.epiloguePointerListener);
+      this.epiloguePointerListener = null;
+    }
+    const displayLabel = isTouchDevice()
+      ? label
+          .replace(/^Press Space, Enter, or click\b/, "Tap anywhere or press Enter")
+          .replace(/^Press Space or Enter\b/, "Tap anywhere or press Enter")
+      : label;
     const hint = this.add
-      .text(this.scale.width / 2, this.scale.height - 74, label, {
+      .text(this.scale.width / 2, this.scale.height - 74, displayLabel, {
         fontFamily: SERIF,
         fontSize: "22px",
         fontStyle: "italic",
@@ -5080,12 +5102,22 @@ export class GreatBattleScene extends Phaser.Scene {
         window.removeEventListener("keydown", this.epilogueKeyHandler, true);
         this.epilogueKeyHandler = null;
       }
+      this.epiloguePointerTimer?.remove();
+      this.epiloguePointerTimer = null;
+      if (this.epiloguePointerListener) {
+        this.input.off("pointerdown", this.epiloguePointerListener);
+        this.epiloguePointerListener = null;
+      }
       hint.destroy();
       onNext();
     };
-    this.time.delayedCall(delayMs, () => {
+    this.epiloguePointerTimer = this.time.delayedCall(delayMs, () => {
+      this.epiloguePointerTimer = null;
+      if (fired) return;
       this.tweens.add({ targets: hint, alpha: 0.9, duration: 480 });
       hint.once("pointerdown", go);
+      this.epiloguePointerListener = go;
+      this.input.once("pointerdown", go);
       const handler = (ev: KeyboardEvent): void => {
         if (ev.key === " " || ev.key === "Enter") {
           ev.preventDefault();
@@ -5329,6 +5361,12 @@ export class GreatBattleScene extends Phaser.Scene {
     if (this.epilogueKeyHandler) {
       window.removeEventListener("keydown", this.epilogueKeyHandler, true);
       this.epilogueKeyHandler = null;
+    }
+    this.epiloguePointerTimer?.remove();
+    this.epiloguePointerTimer = null;
+    if (this.epiloguePointerListener) {
+      this.input.off("pointerdown", this.epiloguePointerListener);
+      this.epiloguePointerListener = null;
     }
     const cx = this.scale.width / 2;
     const cy = 560;

@@ -53,10 +53,14 @@ function attachUnlockListeners(): void {
     if (!ctx || ctx.state === "running") {
       resumeListenerAttached = false;
       window.removeEventListener("pointerdown", unlock, true);
+      window.removeEventListener("touchend", unlock, true);
+      window.removeEventListener("click", unlock, true);
       window.removeEventListener("keydown", unlock, true);
     }
   };
   window.addEventListener("pointerdown", unlock, true);
+  window.addEventListener("touchend", unlock, true);
+  window.addEventListener("click", unlock, true);
   window.addEventListener("keydown", unlock, true);
 }
 

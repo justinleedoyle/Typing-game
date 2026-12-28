@@ -19,6 +19,7 @@ import {
   type SaveState,
 } from "../game/saveState";
 import { loadTextureOnce } from "../game/assets";
+import { isTouchDevice } from "../mobileInput";
 import openingBackdrop from "../../art/references/opening-typewriter-study-clean.webp";
 
 const TITLE_TYPEWRITER = { x: 790, y: 740 } as const;
@@ -126,12 +127,17 @@ export class TitleScene extends Phaser.Scene {
     });
 
     this.prompt = this.add
-      .text(TITLE_PROMPT.x, TITLE_PROMPT.y, "press any key", {
-        fontFamily: SERIF,
-        fontSize: "22px",
-        color: UI_CSS.inkSoft,
-        fontStyle: "italic",
-      })
+      .text(
+        TITLE_PROMPT.x,
+        TITLE_PROMPT.y,
+        isTouchDevice() ? "tap anywhere or press any key" : "press any key",
+        {
+          fontFamily: SERIF,
+          fontSize: "22px",
+          color: UI_CSS.inkSoft,
+          fontStyle: "italic",
+        },
+      )
       .setOrigin(0.5)
       .setDepth(4);
     this.promptPlate = this.drawPromptPlate(this.prompt);
@@ -160,8 +166,10 @@ export class TitleScene extends Phaser.Scene {
     });
 
     this.input.keyboard?.on("keydown", this.onKeyDown, this);
+    this.input.on("pointerdown", this.onPointerStart, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.input.keyboard?.off("keydown", this.onKeyDown, this);
+      this.input.off("pointerdown", this.onPointerStart, this);
     });
   }
 
@@ -417,10 +425,7 @@ export class TitleScene extends Phaser.Scene {
     });
   }
 
-  private onKeyDown(event: KeyboardEvent): void {
-    if (event.key.length !== 1 && event.key !== "Enter" && event.key !== " ") {
-      return;
-    }
+  private startFromTitle(): void {
     playClack();
     if (!this.hasTyped) {
       this.hasTyped = true;
@@ -433,6 +438,17 @@ export class TitleScene extends Phaser.Scene {
       this.playTitleStartPulse();
     }
     void this.beginTransition();
+  }
+
+  private onPointerStart(): void {
+    this.startFromTitle();
+  }
+
+  private onKeyDown(event: KeyboardEvent): void {
+    if (event.key.length !== 1 && event.key !== "Enter" && event.key !== " ") {
+      return;
+    }
+    this.startFromTitle();
   }
 
   private async beginTransition(): Promise<void> {

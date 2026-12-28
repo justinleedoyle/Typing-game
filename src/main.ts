@@ -63,9 +63,7 @@ window.addEventListener("unhandledrejection", (event) => {
   recordError("unhandledrejection", message, err?.stack);
 });
 
-installMobileKeyboardBridge();
-
-new Phaser.Game({
+const game = new Phaser.Game({
   type: Phaser.AUTO,
   parent: "app",
   backgroundColor: "#0b0a0f",
@@ -76,4 +74,8 @@ new Phaser.Game({
     height: DESIGN_HEIGHT,
   },
   scene: [TitleScene, OpeningScene, PortalChamberScene, WinterMountainScene, SunkenBellScene, ClockworkForgeScene, SkyIslandScene, HauntedWoodScene, GreatBattleScene, AlmanacScene, SettingsScene],
+});
+
+installMobileKeyboardBridge(() => {
+  game.scale.refresh();
 });

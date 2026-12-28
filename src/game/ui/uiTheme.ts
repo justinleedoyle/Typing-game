@@ -86,6 +86,8 @@ export const UI_TEXTURES = {
   wordRibbon: "ui-word-ribbon",
   consoleWood: "ui-console-wood",
   waxSeal: "ui-wax-seal",
+  almanacSpread: "ui-almanac-spread",
+  hudCandle: "ui-hud-candle",
 } as const;
 
 export type UiPlateObject = Phaser.GameObjects.NineSlice | Phaser.GameObjects.Graphics;

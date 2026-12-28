@@ -21,6 +21,7 @@ import {
 import { getActiveAccessibility } from "../game/accessibility";
 import { loadTextureOnce, preloadPortraitBusts } from "../game/assets";
 import { preloadStorybookUi } from "../game/ui/uiTextures";
+import { UI_TEXTURES } from "../game/ui/uiTheme";
 import { attachLoadingOverlay } from "../game/ui/loadingOverlay";
 import { HeartSoulHud } from "../game/heartSoulHud";
 import { promptCompanionName } from "../game/ui/namePromptOverlay";
@@ -3358,24 +3359,40 @@ export class WinterMountainScene extends Phaser.Scene {
   private redrawCandles(): void {
     const previous = this.drawnCandles;
     this.candleGroup.removeAll(true);
+    const hasArt = this.textures.exists(UI_TEXTURES.hudCandle);
     for (let i = 0; i < WAVE_CANDLES; i++) {
       const lit = i < this.candles;
-      const x = (i - (WAVE_CANDLES - 1) / 2) * 26;
-      const g = this.add.graphics();
-      g.fillStyle(0xe8dcb5, 1);
-      g.fillRect(x - 4, -10, 8, 28);
-      g.fillStyle(0x2a1f12, 1);
-      g.fillRect(x - 1, -16, 2, 6);
-      if (lit) {
-        g.fillStyle(PALETTE_HEX.ember, 1);
-        g.fillEllipse(x, -22, 10, 16);
-        g.fillStyle(PALETTE_HEX.brass, 1);
-        g.fillEllipse(x, -22, 5, 10);
+      const x = (i - (WAVE_CANDLES - 1) / 2) * (hasArt ? 38 : 26);
+      if (hasArt) {
+        if (lit) {
+          const glow = this.add.graphics();
+          glow.fillStyle(0xf6c25b, 0.24);
+          glow.fillCircle(x, -18, 22);
+          this.candleGroup.add(glow);
+        }
+        const img = this.add.image(x, 22, UI_TEXTURES.hudCandle).setOrigin(0.5, 1);
+        img.setScale(58 / Math.max(1, img.height));
+        if (!lit) {
+          img.setTint(0x524942).setAlpha(0.42);
+        }
+        this.candleGroup.add(img);
       } else {
-        g.fillStyle(0x8a8275, 0.45);
-        g.fillEllipse(x, -22, 6, 10);
+        const g = this.add.graphics();
+        g.fillStyle(0xe8dcb5, 1);
+        g.fillRect(x - 4, -10, 8, 28);
+        g.fillStyle(0x2a1f12, 1);
+        g.fillRect(x - 1, -16, 2, 6);
+        if (lit) {
+          g.fillStyle(PALETTE_HEX.ember, 1);
+          g.fillEllipse(x, -22, 10, 16);
+          g.fillStyle(PALETTE_HEX.brass, 1);
+          g.fillEllipse(x, -22, 5, 10);
+        } else {
+          g.fillStyle(0x8a8275, 0.45);
+          g.fillEllipse(x, -22, 6, 10);
+        }
+        this.candleGroup.add(g);
       }
-      this.candleGroup.add(g);
     }
     if (previous !== null && previous !== this.candles) {
       pulseUiObject(this, this.candleGroup, { scale: 1.14 });

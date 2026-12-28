@@ -33,13 +33,13 @@ const PORTRAIT_LABEL_WRAP = 104;
 // Meters slot (HeartSoulHud mounts right-aligned to METERS_RIGHT)
 const METERS_RIGHT = 470;
 const METERS_CY = MID_Y - 10;
-// Satchel zone
+// Satchel zone (kept cleanly below the 38px riveted brass top rail)
 const DIVIDER_X = 506;
 const SATCHEL_X = 532;
-const SATCHEL_LABEL_Y = 34;
+const SATCHEL_LABEL_Y = 58;
 const TILE = 36;
 const TILE_GAP = 8;
-const TILE_Y = MID_Y + 6;
+const TILE_Y = MID_Y + 12;
 const MAX_VISIBLE_SATCHEL_TILES = 8;
 const SATCHEL_SHELF_FULL_W = 414;
 const SATCHEL_SHELF_MIN_W = 138;
@@ -51,7 +51,7 @@ const BAND_ENTRY_WAKE_DELAY_MS = 90;
 const ANSWERING_KEEP_ICON_X = SATCHEL_X + 212;
 const ANSWERING_KEEP_TEXT_X = ANSWERING_KEEP_ICON_X + TILE / 2 + 12;
 const ANSWERING_KEEP_TEXT_W = 132;
-const ANSWERING_KEEP_LABEL_Y = 75;
+const ANSWERING_KEEP_LABEL_Y = 82;
 // One-shot card slots
 const ONESHOT_X0 = 1010;
 const ONESHOT_DX = 250;
@@ -506,29 +506,29 @@ export class ConsoleBand {
       g.fillRect(0, 3, W, 2);
     }
     // Quiet carved furniture recesses behind meters and satchel icons.
-    g.fillStyle(0x0f0c08, 0.28);
+    g.fillStyle(0x0f0c08, 0.34);
     if (showMeterShelf) {
-      g.fillRoundedRect(142, 42, 336, 104, 10);
+      g.fillRoundedRect(142, 46, 336, 108, 10);
     }
     if (showSatchelShelf) {
-      g.fillRoundedRect(SATCHEL_X - 22, 42, satchelShelfW, 104, 10);
+      g.fillRoundedRect(SATCHEL_X - 22, 46, satchelShelfW, 108, 10);
     }
-    g.lineStyle(1, UI_HEX.frame, 0.34);
+    g.lineStyle(1.2, UI_HEX.frame, 0.42);
     if (showMeterShelf) {
-      g.strokeRoundedRect(142, 42, 336, 104, 10);
+      g.strokeRoundedRect(142, 46, 336, 108, 10);
     }
     if (showSatchelShelf) {
-      g.strokeRoundedRect(SATCHEL_X - 22, 42, satchelShelfW, 104, 10);
+      g.strokeRoundedRect(SATCHEL_X - 22, 46, satchelShelfW, 108, 10);
     }
-    g.lineStyle(1, UI_HEX.brass, 0.18);
+    g.lineStyle(1, UI_HEX.brass, 0.22);
     g.beginPath();
     if (showMeterShelf) {
-      g.moveTo(164, 63);
-      g.lineTo(454, 63);
+      g.moveTo(164, 71);
+      g.lineTo(454, 71);
     }
     if (showSatchelShelf) {
-      g.moveTo(SATCHEL_X, 63);
-      g.lineTo(SATCHEL_X + Math.max(0, satchelShelfW - 44), 63);
+      g.moveTo(SATCHEL_X, 71);
+      g.lineTo(SATCHEL_X + Math.max(0, satchelShelfW - 44), 71);
     }
     g.strokePath();
     this.container.add(g);

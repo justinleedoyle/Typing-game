@@ -7,7 +7,7 @@ import {
   lorePageIdsForRealm,
 } from "../game/almanacLorePages";
 import { PALETTE, PALETTE_HEX, SERIF } from "../game/palette";
-import { UI_CSS, UI_HEX } from "../game/ui/uiTheme";
+import { UI_CSS, UI_HEX, UI_TEXTURES } from "../game/ui/uiTheme";
 import { attachRelicTooltip } from "../game/ui/relicTooltips";
 import { formatWrenText } from "../game/pronouns";
 import { REALM_LORE, REALM_ORDER } from "../game/realmLore";
@@ -39,6 +39,8 @@ interface AlmanacSceneData {
   overlay?: boolean;
   /** Optionally jump straight to the Cartographer's Notes progress spread. */
   startPage?: "progress";
+  /** Optional scene to return to when closing (e.g. SettingsScene). */
+  returnTo?: string;
 }
 
 const PAGE_INK = UI_CSS.ink; // "#2a1f12" — shared with the dialogue-card ink
@@ -56,10 +58,8 @@ const COMPANION_IDS: readonly string[] = [
   "wisp-cat",
 ];
 
-import { loadTextureOnce } from "../game/assets";
 import { preloadSatchelIcons, satchelIconFor } from "../game/ui/satchelIcons";
 import { preloadStorybookUi } from "../game/ui/uiTextures";
-import almanacUiBackdrop from "../../art/references/almanac-ui.webp";
 
 // Quiet Lord's fragment per cleared-realm count, per §5.5.10. The period
 // only clicks in at the finale, not at the 5th realm boss — so count=5 is
@@ -91,6 +91,7 @@ export class AlmanacScene extends Phaser.Scene {
   private pageWakeIndex = 0;
   private closing = false;
   private overlay = false;
+  private returnTo?: string;
 
   constructor() {
     super("AlmanacScene");
@@ -99,6 +100,7 @@ export class AlmanacScene extends Phaser.Scene {
   init(data: AlmanacSceneData): void {
     this.store = data.store;
     this.overlay = data.overlay === true;
+    this.returnTo = data.returnTo;
     this.currentPage = data.startPage === "progress" ? 1 : 0;
     this.pageTexts = [];
     this.pageStack = [];
@@ -113,17 +115,15 @@ export class AlmanacScene extends Phaser.Scene {
 
   preload(): void {
     preloadSatchelIcons(this, Object.keys(RELICS));
-    loadTextureOnce(this, "almanac-ui-backdrop", almanacUiBackdrop);
     preloadStorybookUi(this);
   }
 
   create(): void {
     this.cameras.main.fadeIn(350, 11, 10, 15);
 
-    // The paused chamber remains physically behind the book. This is only a
-    // reading shadow, not a replacement black screen.
+    // Rich reading backdrop so world text behind the open Almanac never bleeds through.
     const g = this.add.graphics();
-    g.fillStyle(0x0b0a0f, this.overlay ? 0.64 : 0.92);
+    g.fillStyle(0x0b0a0f, 0.96);
     g.fillRect(0, 0, this.scale.width, this.scale.height);
     g.setDepth(-20);
 
@@ -334,36 +334,36 @@ export class AlmanacScene extends Phaser.Scene {
       : undefined;
 
     this.addPageText(RIGHT_PAGE_X, TOP_TEXT_Y, formatWrenText("{Poss} path:", state.wrenGender), {
-      fontSize: "30px",
+      fontSize: "28px",
       fontStyle: "italic",
       color: PAGE_INK_DIM,
     });
-    this.addPageText(RIGHT_PAGE_X, TOP_TEXT_Y + 52, primaryText, {
-      fontSize: "24px",
+    const primaryObj = this.addPageText(RIGHT_PAGE_X, TOP_TEXT_Y + 42, primaryText, {
+      fontSize: "22px",
       color: PAGE_INK,
       wordWrap: { width: PAGE_TEXT_WIDTH },
     });
 
-    let nextRightY = TOP_TEXT_Y + 185;
+    let nextRightY = primaryObj.y + primaryObj.height + 18;
     if (secondaryText) {
-      this.addPageText(RIGHT_PAGE_X, nextRightY, secondaryText, {
-        fontSize: "24px",
+      const secObj = this.addPageText(RIGHT_PAGE_X, nextRightY, secondaryText, {
+        fontSize: "22px",
         color: PAGE_INK,
         wordWrap: { width: PAGE_TEXT_WIDTH },
       });
-      nextRightY += 135;
+      nextRightY = secObj.y + secObj.height + 16;
     }
     if (companionText) {
-      this.addPageText(RIGHT_PAGE_X, nextRightY, companionText, {
-        fontSize: "22px",
+      const compObj = this.addPageText(RIGHT_PAGE_X, nextRightY, companionText, {
+        fontSize: "20px",
         fontStyle: "italic",
         color: PAGE_INK_DIM,
         wordWrap: { width: PAGE_TEXT_WIDTH },
       });
-      nextRightY += 118;
+      nextRightY = compObj.y + compObj.height + 16;
     }
 
-    const relicsY = Math.max(nextRightY + 12, TOP_TEXT_Y + 340);
+    const relicsY = Math.min(Math.max(nextRightY + 12, TOP_TEXT_Y + 290), PAGE_BOTTOM_Y - 235);
 
     const realmRelics = state.satchel
       .map((id) => RELICS[id])
@@ -375,15 +375,20 @@ export class AlmanacScene extends Phaser.Scene {
         relicsY,
         formatWrenText("{Subj} carried away:", state.wrenGender),
         {
-          fontSize: "24px",
+          fontSize: "22px",
           fontStyle: "italic",
           color: PAGE_INK_DIM,
         },
       );
+      const twoCol = realmRelics.length > 3;
       realmRelics.forEach((r, i) => {
         const customName = state.companionNames?.[r.id];
         const label = customName ? `${r.name} (“${customName}”)` : r.name;
-        this.addSatchelRow(RIGHT_PAGE_X, relicsY + 36 + i * 42, r.id, label);
+        const rx = twoCol ? RIGHT_PAGE_X + (i % 2) * 305 : RIGHT_PAGE_X;
+        const ry = twoCol
+          ? relicsY + 34 + Math.floor(i / 2) * 38
+          : relicsY + 34 + i * 36;
+        this.addSatchelRow(rx, ry, r.id, label, twoCol ? 288 : PAGE_TEXT_WIDTH);
       });
     }
 
@@ -426,11 +431,11 @@ export class AlmanacScene extends Phaser.Scene {
   private renderPageFooter(): void {
     const total = this.pageStack.length;
     this.addPageText(
-      RIGHT_PAGE_X + 205,
-      PAGE_BOTTOM_Y - 42,
+      RIGHT_PAGE_X + 180,
+      PAGE_BOTTOM_Y - 112,
       `page ${this.currentPage + 1} of ${total}`,
       {
-        fontSize: "20px",
+        fontSize: "19px",
         fontStyle: "italic",
         color: PAGE_INK_DIM,
         align: "center",
@@ -643,24 +648,32 @@ export class AlmanacScene extends Phaser.Scene {
     this.pageTexts.push(kbContainer);
     this.stagePageObject(kbContainer, this.nextPageWakeDelay(), { offsetY: 6 });
 
-    // Legend beneath keyboard
-    const legend = this.add.container(LEFT_PAGE_X + 22, TOP_TEXT_Y + 314).setDepth(10);
+    // Legend beneath keyboard in a clean 2x2 grid so labels stay clear of the spine.
+    const legend = this.add.container(LEFT_PAGE_X + 20, TOP_TEXT_Y + 314).setDepth(10);
     const items: Array<[number, string]> = [
       [0x3e8c5c, "Steady (≥94%)"],
       [0xc9922c, "Practice (84–93% / slow)"],
       [0xa83a32, "Needs Focus (<84%)"],
       [0x463d34, "Uncharted"],
     ];
-    let lx = 0;
-    for (const [color, text] of items) {
+    items.forEach(([color, text], idx) => {
+      const col = idx % 2;
+      const row = Math.floor(idx / 2);
+      const lx = col * 290;
+      const ly = row * 28;
       const sw = this.add.graphics();
       sw.fillStyle(color, 0.92);
-      sw.fillRoundedRect(lx, -7, 14, 14, 3);
+      sw.fillRoundedRect(lx, ly - 7, 14, 14, 3);
       legend.add(sw);
-      const t = this.add.text(lx + 20, 0, text, { fontFamily: SERIF, fontSize: "14px", color: PAGE_INK_DIM }).setOrigin(0, 0.5);
+      const t = this.add
+        .text(lx + 22, ly, text, {
+          fontFamily: SERIF,
+          fontSize: "15px",
+          color: PAGE_INK_DIM,
+        })
+        .setOrigin(0, 0.5);
       legend.add(t);
-      lx += t.width + 38;
-    }
+    });
     this.pageTexts.push(legend);
     this.stagePageObject(legend, this.nextPageWakeDelay(), { offsetY: 4 });
 
@@ -884,7 +897,7 @@ export class AlmanacScene extends Phaser.Scene {
     stamped: boolean,
   ): void {
     const c = this.add.container(x, y).setDepth(10);
-    const width = 560;
+    const width = 540;
     const height = 42;
     const g = this.add.graphics();
 
@@ -896,15 +909,24 @@ export class AlmanacScene extends Phaser.Scene {
     g.lineBetween(48, -height / 2 + 7, 48, height / 2 - 7);
 
     if (stamped) {
-      g.fillStyle(UI_HEX.brass, 0.18);
-      g.fillCircle(24, 0, 14);
-      g.lineStyle(2, UI_HEX.brass, 0.62);
-      g.strokeCircle(24, 0, 14);
-      g.beginPath();
-      g.moveTo(16, 0);
-      g.lineTo(22, 7);
-      g.lineTo(33, -8);
-      g.strokePath();
+      if (this.textures.exists(UI_TEXTURES.waxSeal)) {
+        c.add(
+          this.add
+            .image(24, 0, UI_TEXTURES.waxSeal)
+            .setDisplaySize(28, 28)
+            .setAlpha(0.95),
+        );
+      } else {
+        g.fillStyle(UI_HEX.brass, 0.18);
+        g.fillCircle(24, 0, 14);
+        g.lineStyle(2, UI_HEX.brass, 0.62);
+        g.strokeCircle(24, 0, 14);
+        g.beginPath();
+        g.moveTo(16, 0);
+        g.lineTo(22, 7);
+        g.lineTo(33, -8);
+        g.strokePath();
+      }
 
       g.fillStyle(UI_HEX.brass, 0.12);
       g.fillRoundedRect(width - 118, -14, 96, 28, 7);
@@ -1090,25 +1112,39 @@ export class AlmanacScene extends Phaser.Scene {
   /** A satchel collection row: the painted icon on the left, the name beside it.
    *  Falls back to a text bullet when the id has no art yet. Both objects join
    *  pageTexts so they're cleared on page turn. */
-  private addSatchelRow(x: number, y: number, id: string, name: string): void {
+  private addSatchelRow(
+    x: number,
+    y: number,
+    id: string,
+    name: string,
+    maxW?: number,
+  ): void {
+    const compact = maxW !== undefined && maxW < 340;
+    const fontSize = compact ? "19px" : "26px";
     const icon = satchelIconFor(id);
     if (icon && this.textures.exists(icon.key)) {
       const img = this.add.image(x + 17, y + 14, icon.key).setOrigin(0.5, 0.5);
-      img.setScale(34 / Math.max(1, img.height));
+      img.setScale((compact ? 28 : 34) / Math.max(1, img.height));
       this.pageTexts.push(img);
       this.stagePageObject(img, this.nextPageWakeDelay(), { offsetY: 5 });
-      this.addPageText(x + 46, y, name, { fontSize: "26px", color: PAGE_INK });
+      this.addPageText(x + (compact ? 38 : 46), y, name, {
+        fontSize,
+        color: PAGE_INK,
+        wordWrap: maxW ? { width: Math.max(80, maxW - (compact ? 42 : 48)) } : undefined,
+      });
     } else {
       this.addPageText(x, y, `•  ${name}`, {
-        fontSize: "26px",
+        fontSize,
         color: PAGE_INK,
+        wordWrap: maxW ? { width: Math.max(80, maxW - 8) } : undefined,
       });
     }
+    const zoneW = maxW ?? 320;
     const hoverZone = this.add
-      .rectangle(x + 160, y + 14, 320, 34, 0, 0)
+      .rectangle(x + zoneW / 2, y + 14, zoneW, 34, 0, 0)
       .setDepth(12)
       .setInteractive({ useHandCursor: true });
-    attachRelicTooltip(this, hoverZone, id, x + 160, y + 14, { align: "top" });
+    attachRelicTooltip(this, hoverZone, id, x + zoneW / 2, y + 14, { align: "top" });
     this.pageTexts.push(hoverZone);
   }
 
@@ -1118,7 +1154,7 @@ export class AlmanacScene extends Phaser.Scene {
     text: string,
     style: Phaser.Types.GameObjects.Text.TextStyle,
     opts: { centerX?: boolean } = {},
-  ): void {
+  ): Phaser.GameObjects.Text {
     const t = this.add.text(x, y, text, {
       fontFamily: SERIF,
       ...style,
@@ -1128,6 +1164,7 @@ export class AlmanacScene extends Phaser.Scene {
     }
     this.pageTexts.push(t);
     this.stagePageObject(t, this.nextPageWakeDelay());
+    return t;
   }
 
   private nextPageWakeDelay(): number {
@@ -1385,7 +1422,7 @@ export class AlmanacScene extends Phaser.Scene {
       .graphics()
       .setDepth(28)
       .setAlpha(0.42)
-      .setPosition(this.scale.width / 2, this.scale.height - 70);
+      .setPosition(this.scale.width / 2, PAGE_BOTTOM_Y - 46);
     pulse.fillStyle(UI_HEX.brass, 0.035);
     pulse.fillRoundedRect(-280, -30, 560, 60, 10);
     pulse.lineStyle(1, UI_HEX.brass, 0.32);
@@ -1539,7 +1576,11 @@ export class AlmanacScene extends Phaser.Scene {
             this.scene.resume("PortalChamberScene");
             return;
           }
-          this.scene.start("PortalChamberScene", { store: this.store });
+          const dest =
+            this.returnTo && this.returnTo !== "PortalChamberScene"
+              ? this.returnTo
+              : "PortalChamberScene";
+          this.scene.start(dest, { store: this.store });
         },
       );
     });
@@ -1556,20 +1597,33 @@ export class AlmanacScene extends Phaser.Scene {
     const g = this.bookGraphics;
     g.clear();
 
-    if (
-      this.textures.exists("almanac-ui-backdrop") &&
-      !this.children.getByName("almanac-ui-art")
-    ) {
-      const art = this.add
-        .image(BOOK_X + BOOK_WIDTH / 2, BOOK_Y + BOOK_HEIGHT / 2, "almanac-ui-backdrop")
-        .setName("almanac-ui-art")
-        .setDisplaySize(BOOK_WIDTH + 96, BOOK_HEIGHT + 86)
-        .setAlpha(0.28)
-        .setDepth(-12);
-      void art;
+    if (this.textures.exists(UI_TEXTURES.almanacSpread)) {
+      if (!this.children.getByName("almanac-ui-art")) {
+        this.add
+          .image(
+            BOOK_X + BOOK_WIDTH / 2,
+            BOOK_Y + BOOK_HEIGHT / 2 + 28,
+            UI_TEXTURES.almanacSpread,
+          )
+          .setName("almanac-ui-art")
+          .setDisplaySize(1620, 990)
+          .setAlpha(1)
+          .setDepth(-12);
+      }
+      // Subtle top-page hairline divider that echoes the manuscript layout.
+      g.fillStyle(0xa8926d, 0.28);
+      g.fillRect(BOOK_X + 74, BOOK_Y + 66, BOOK_WIDTH / 2 - 124, 1.5);
+      g.fillRect(
+        BOOK_X + BOOK_WIDTH / 2 + 52,
+        BOOK_Y + 66,
+        BOOK_WIDTH / 2 - 124,
+        1.5,
+      );
+      void PALETTE.cream;
+      return;
     }
 
-    // Soft shadow under the book.
+    // Soft shadow under the book (fallback when painted spread is unavailable).
     g.fillStyle(0x000000, 0.4);
     g.fillRoundedRect(
       BOOK_X + 12,
@@ -1638,8 +1692,8 @@ const BOOK_Y = 110;
 const BOOK_WIDTH = 1520;
 const BOOK_HEIGHT = 800;
 
-const LEFT_PAGE_X = BOOK_X + 80;
+const LEFT_PAGE_X = BOOK_X + 106;
 const RIGHT_PAGE_X = BOOK_X + BOOK_WIDTH / 2 + 60;
 const TOP_TEXT_Y = BOOK_Y + 90;
 const PAGE_BOTTOM_Y = BOOK_Y + BOOK_HEIGHT;
-const PAGE_TEXT_WIDTH = BOOK_WIDTH / 2 - 140;
+const PAGE_TEXT_WIDTH = BOOK_WIDTH / 2 - 166;

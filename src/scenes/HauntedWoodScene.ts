@@ -81,6 +81,7 @@ import {
 } from "../game/wren";
 import { ConsoleBand } from "../game/ui/consoleBand";
 import { preloadSatchelIcons } from "../game/ui/satchelIcons";
+import { preloadStorybookUi } from "../game/ui/uiTextures";
 import { showAlmanacStampCard } from "../game/ui/almanacStamp";
 import { loadTextureOnce, preloadPortraitBusts } from "../game/assets";
 import { attachLoadingOverlay } from "../game/ui/loadingOverlay";
@@ -279,6 +280,7 @@ export class HauntedWoodScene extends Phaser.Scene {
     loadTextureOnce(this, "wood-companion-snow-fox", snowFoxSprite);
     loadTextureOnce(this, "band-portrait-runa", runaPortrait);
     preloadSatchelIcons(this, this.store.get().satchel ?? []);
+    preloadStorybookUi(this);
     preloadPortraitBusts(this);
     preloadWren(this);
   }

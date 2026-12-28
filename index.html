@@ -136,19 +136,20 @@
       }
       .mob-pill {
         flex: 1 1 0;
+        min-width: 0;
         appearance: none;
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        gap: 4px;
+        gap: 3px;
         min-height: 36px;
-        padding: 4px 8px;
+        padding: 4px 5px;
         border-radius: 8px;
         border: 1px solid rgba(201, 161, 74, 0.5);
         background: rgba(33, 27, 21, 0.92);
         color: #f3ead2;
         font-family: "Atkinson Hyperlegible", system-ui, -apple-system, sans-serif;
-        font-size: 13px;
+        font-size: 12px;
         font-weight: 600;
         letter-spacing: 0.01em;
         white-space: nowrap;
@@ -192,10 +193,11 @@
       </div>
       <div id="app"></div>
       <div id="mobile-dock" role="toolbar" aria-label="Mobile typing controls">
-        <button id="mob-kbd-btn" class="mob-pill" type="button" aria-label="Open keyboard">⌨ Keyboard</button>
+        <button id="mob-kbd-btn" class="mob-pill" type="button" aria-label="Open keyboard">⌨ Keys</button>
         <button id="mob-shift-btn" class="mob-pill" type="button" aria-pressed="false">⚡ Shift</button>
         <button id="mob-wild-btn" class="mob-pill" type="button" aria-pressed="false">❄ Wild</button>
         <button id="mob-space-btn" class="mob-pill" type="button">␣ Space</button>
+        <button id="mob-esc-btn" class="mob-pill" type="button" aria-label="Pause or back">⏸ Esc</button>
       </div>
     </div>
     <input

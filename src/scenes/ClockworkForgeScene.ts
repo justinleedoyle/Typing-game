@@ -87,6 +87,7 @@ import {
 import { showAlmanacStampCard } from "../game/ui/almanacStamp";
 import { ConsoleBand } from "../game/ui/consoleBand";
 import { preloadSatchelIcons } from "../game/ui/satchelIcons";
+import { preloadStorybookUi } from "../game/ui/uiTextures";
 import { loadTextureOnce, preloadPortraitBusts } from "../game/assets";
 import { attachLoadingOverlay } from "../game/ui/loadingOverlay";
 import forgeBackdrop from "../../art/references/clockwork-forge-clean.webp";
@@ -312,6 +313,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
     loadTextureOnce(this, "forge-companion-snow-fox", snowFoxSprite);
     loadTextureOnce(this, "band-portrait-runa", runaPortrait);
     preloadSatchelIcons(this, this.store.get().satchel ?? []);
+    preloadStorybookUi(this);
     preloadPortraitBusts(this);
     preloadWren(this);
   }

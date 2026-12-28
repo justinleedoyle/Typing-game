@@ -22,7 +22,8 @@ export function showAlmanacStampCard(
     .container(scene.scale.width / 2, scene.scale.height / 2)
     .setAlpha(0)
     .setScale(0.6)
-    .setDepth(1200);
+    .setDepth(2300)
+    .setScrollFactor(0);
 
   const eyebrow = scene.add
     .text(0, -34, "almanac stamp", {

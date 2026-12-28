@@ -9,10 +9,14 @@ import parchmentPanelUrl from "../../../art/ui/parchment-panel.webp";
 import wordRibbonUrl from "../../../art/ui/word-ribbon.webp";
 import consoleWoodUrl from "../../../art/ui/console-wood.webp";
 import waxSealUrl from "../../../art/ui/wax-seal.webp";
+import almanacSpreadUrl from "../../../art/ui/almanac-spread.webp";
+import hudCandleUrl from "../../../art/ui/hud-candle.webp";
 
 export function preloadStorybookUi(scene: Phaser.Scene): void {
   loadTextureOnce(scene, UI_TEXTURES.parchmentPanel, parchmentPanelUrl);
   loadTextureOnce(scene, UI_TEXTURES.wordRibbon, wordRibbonUrl);
   loadTextureOnce(scene, UI_TEXTURES.consoleWood, consoleWoodUrl);
   loadTextureOnce(scene, UI_TEXTURES.waxSeal, waxSealUrl);
+  loadTextureOnce(scene, UI_TEXTURES.almanacSpread, almanacSpreadUrl);
+  loadTextureOnce(scene, UI_TEXTURES.hudCandle, hudCandleUrl);
 }

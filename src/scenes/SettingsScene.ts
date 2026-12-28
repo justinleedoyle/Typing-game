@@ -35,10 +35,20 @@ import {
   type SaveStore,
 } from "../game/saveState";
 import { TypingInputController } from "../game/typingInput";
-import { cornerTicks, UI_CSS, UI_HEX } from "../game/ui/uiTheme";
+import {
+  cornerTicks,
+  isNineSlicePlate,
+  makeParchmentPlate,
+  resizeUiPlate,
+  type UiPlateObject,
+  UI_CSS,
+  UI_HEX,
+  UI_TEXTURES,
+} from "../game/ui/uiTheme";
 import { preloadStorybookUi } from "../game/ui/uiTextures";
 import { TextWordTarget } from "../game/wordTarget";
 import { loadTextureOnce } from "../game/assets";
+import { suppressNextMobileKeyboardFocus } from "../mobileInput";
 import hubBackdrop from "../../art/references/hub-portal-chamber-clean.webp";
 
 interface SettingsSceneData {
@@ -54,16 +64,17 @@ const AUDIO_CYCLE: readonly AudioLevel[] = ["loud", "medium", "quiet", "off"] as
 const DIFFICULTY_CYCLE: readonly Difficulty[] = ["forgiving", "standard", "purist"] as const;
 const MAX_NAME_LENGTH = 16;
 
-const ROW_X = 780;
-const ROW_START_Y = 320;
-const ROW_SPACING = 110;
-const LABEL_OFFSET_X = -360;
-const VALUE_OFFSET_X = 80;
-const ACTION_OFFSET_Y = 44;
-const PANEL_W = 1360;
-const PANEL_H = 720;
+// Clean 3-column grid inside main ledger shell (zero overlap with horizontal dividers)
+const PANEL_W = 1420;
+const PANEL_H = 680;
 const PANEL_X = 960;
-const PANEL_Y = 560;
+const PANEL_Y = 592;
+const LABEL_X = 316;
+const ACTION_X = 630;
+const VALUE_X = 785;
+const ACCESS_DIVIDER_X = 1322;
+const ROW_START_Y = 352;
+const ROW_SPACING = 104;
 
 export class SettingsScene extends Phaser.Scene {
   private store!: SaveStore;
@@ -82,17 +93,17 @@ export class SettingsScene extends Phaser.Scene {
 
   // Rename mode owns its own UI separate from the static rows.
   private renameBuffer = "";
-  private renamePanel?: Phaser.GameObjects.Graphics;
+  private renamePanel?: Phaser.GameObjects.GameObject;
   private renamePanelCorners?: Phaser.GameObjects.Graphics;
   private renamePrompt?: Phaser.GameObjects.Text;
   private renameField?: Phaser.GameObjects.Text;
   private renameHint?: Phaser.GameObjects.Text;
   private renameFieldPlate?: Phaser.GameObjects.Graphics;
-  private renameSaveBtn?: Phaser.GameObjects.Text;
-  private renameCancelBtn?: Phaser.GameObjects.Text;
+  private renameSaveBtn?: Phaser.GameObjects.GameObject;
+  private renameCancelBtn?: Phaser.GameObjects.GameObject;
 
   private narrator!: Phaser.GameObjects.Text;
-  private narratorPlate?: Phaser.GameObjects.Graphics;
+  private narratorPlate?: UiPlateObject;
   private narratorPlateCorners?: Phaser.GameObjects.Graphics;
   private narratorPlateW = 0;
   private narratorPlateH = 0;
@@ -185,22 +196,22 @@ export class SettingsScene extends Phaser.Scene {
 
     this.drawSettingsShell();
 
-    // Narrator — matches WinterMountainScene's setNarrator styling so the
-    // game's voice stays consistent across scenes.
-    this.narratorPlate = this.add.graphics();
+    // Narrator — painted parchment ribbon sitting cleanly between title and ledger.
+    this.narratorPlate = makeParchmentPlate(this, 680, 74, { alpha: 0.98 });
+    this.narratorPlate.setPosition(this.scale.width / 2, 186);
     this.narratorPlateCorners = this.add.graphics();
     this.narrator = this.add
       .text(
         this.scale.width / 2,
-        220,
+        186,
         "Type a word to change it. Type “back” to return.",
         {
           fontFamily: SERIF,
-          fontSize: "32px",
+          fontSize: "26px",
           color: UI_CSS.ink,
           fontStyle: "italic",
           align: "center",
-          wordWrap: { width: 980 },
+          wordWrap: { width: 920 },
         },
       )
       .setOrigin(0.5);
@@ -217,7 +228,7 @@ export class SettingsScene extends Phaser.Scene {
       this.input.keyboard?.off("keydown", this.onKeyDown, this);
     });
 
-    this.renderMenu();
+    this.renderMenu(true);
     this.playSettingsEntryWake();
   }
 
@@ -238,18 +249,18 @@ export class SettingsScene extends Phaser.Scene {
     // The ledger belongs to the Portal Chamber, but the menu still needs the
     // same calm contrast it had as a standalone settings screen.
     const wash = this.add.graphics();
-    wash.fillStyle(0x0b0a0f, 0.76);
+    wash.fillStyle(0x0b0a0f, 0.78);
     wash.fillRect(0, 0, this.scale.width, this.scale.height);
     wash.setDepth(-90);
   }
 
   private startSettingsSourceWakes(): void {
-    const titleEdge = this.add.container(this.scale.width / 2, 138);
+    const titleEdge = this.add.container(this.scale.width / 2, 92);
     addContainerWake(this, titleEdge, {
       kind: "mote",
       intervalMs: 820,
       spreadX: 210,
-      spreadY: 22,
+      spreadY: 18,
       color: UI_HEX.brass,
       alpha: 0.13,
       size: 2.4,
@@ -278,8 +289,32 @@ export class SettingsScene extends Phaser.Scene {
   // ─── Menu rendering ─────────────────────────────────────────────────────────
 
   private drawSettingsShell(): void {
+    // Rich painted walnut backing inside hammered brass border.
+    const shadow = this.add.graphics();
+    shadow.fillStyle(0x040308, 0.48);
+    shadow.fillRoundedRect(
+      PANEL_X - PANEL_W / 2 + 10,
+      PANEL_Y - PANEL_H / 2 + 14,
+      PANEL_W,
+      PANEL_H,
+      12,
+    );
+    if (this.textures.exists(UI_TEXTURES.consoleWood)) {
+      const wood = this.add.image(PANEL_X, PANEL_Y, UI_TEXTURES.consoleWood).setAlpha(0.76);
+      const srcW = wood.width;
+      const srcH = wood.height;
+      const topCut = Math.round(srcH * 0.28);
+      const cropH = srcH - topCut;
+      const scaleX = PANEL_W / srcW;
+      const scaleY = PANEL_H / cropH;
+      wood
+        .setCrop(0, topCut, srcW, cropH)
+        .setScale(scaleX, scaleY)
+        .setY(PANEL_Y - (topCut * scaleY) / 2);
+      wood.setTint(0xc8b49a);
+    }
     const bg = this.add.graphics();
-    bg.fillStyle(UI_HEX.panel, 0.82);
+    bg.fillStyle(0x140f0c, 0.72);
     bg.fillRoundedRect(
       PANEL_X - PANEL_W / 2,
       PANEL_Y - PANEL_H / 2,
@@ -287,7 +322,7 @@ export class SettingsScene extends Phaser.Scene {
       PANEL_H,
       10,
     );
-    bg.lineStyle(3, UI_HEX.brass, 0.82);
+    bg.lineStyle(3, UI_HEX.brass, 0.88);
     bg.strokeRoundedRect(
       PANEL_X - PANEL_W / 2,
       PANEL_Y - PANEL_H / 2,
@@ -295,106 +330,118 @@ export class SettingsScene extends Phaser.Scene {
       PANEL_H,
       10,
     );
+    bg.lineStyle(1, UI_HEX.frame, 0.55);
+    bg.strokeRoundedRect(
+      PANEL_X - PANEL_W / 2 + 8,
+      PANEL_Y - PANEL_H / 2 + 8,
+      PANEL_W - 16,
+      PANEL_H - 16,
+      7,
+    );
 
-    cornerTicks(this, PANEL_W, PANEL_H, { inset: 10, size: 18, width: 3 })
+    cornerTicks(this, PANEL_W, PANEL_H, { inset: 12, size: 18, width: 2.5 })
       .setPosition(PANEL_X, PANEL_Y);
 
-    const titleW = 520;
-    const titleH = 102;
+    // Painted parchment header plaque with miniature wax seal.
+    const titleW = 480;
+    const titleH = 92;
     const titleX = this.scale.width / 2;
-    const titleY = 138;
-    const titlePlate = this.add.graphics();
-    titlePlate.fillStyle(UI_HEX.parchment, 0.96);
-    titlePlate.fillRoundedRect(
-      titleX - titleW / 2,
-      titleY - titleH / 2,
-      titleW,
-      titleH,
-      10,
-    );
-    titlePlate.lineStyle(3, UI_HEX.frame, 0.92);
-    titlePlate.strokeRoundedRect(
-      titleX - titleW / 2,
-      titleY - titleH / 2,
-      titleW,
-      titleH,
-      10,
-    );
-    cornerTicks(this, titleW, titleH, { inset: 10, size: 18, width: 3 })
-      .setPosition(titleX, titleY);
+    const titleY = 92;
+    const titlePlate = makeParchmentPlate(this, titleW, titleH, { alpha: 0.99 });
+    titlePlate.setPosition(titleX, titleY);
+    if (!isNineSlicePlate(titlePlate)) {
+      cornerTicks(this, titleW, titleH, { inset: 10, size: 16, width: 2.5 })
+        .setPosition(titleX, titleY);
+    }
+    if (this.textures.exists(UI_TEXTURES.waxSeal)) {
+      this.add
+        .image(titleX + titleW / 2 - 52, titleY, UI_TEXTURES.waxSeal)
+        .setDisplaySize(50, 50)
+        .setAlpha(0.9);
+    }
 
     this.add
-      .text(titleX, titleY - 4, "Settings", {
+      .text(titleX - 10, titleY - 2, "Settings", {
         fontFamily: SERIF,
-        fontSize: "62px",
+        fontSize: "52px",
         color: UI_CSS.ink,
       })
       .setOrigin(0.5);
   }
 
-  /** Tear down and redraw every row + every typing target. Called whenever
-   *  the underlying state changes so the menu reflects it. */
-  private renderMenu(): void {
+  /** Tear down and redraw every row + every typing target. Pass animateEntry=false
+   *  on instant toggles so the menu never blanks or flashes. */
+  private renderMenu(animateEntry = false): void {
     this.clearMenu();
 
     const state = this.store.get();
 
-    this.drawRow(0, "Difficulty");
+    this.drawRow(0, "Difficulty", undefined, animateEntry);
     this.drawTokenTrack(
       0,
       DIFFICULTY_CYCLE,
       state.difficulty,
       (tier) => difficultyLabel(tier),
-      { tokenW: 126, tokenH: 38, gap: 10 },
+      { tokenW: 138, tokenH: 40, gap: 12 },
+      animateEntry,
     );
-    this.drawAction(0, "difficulty", () => this.handleDifficulty());
+    this.drawAction(0, "difficulty", () => this.handleDifficulty(), 0, animateEntry);
 
-    this.drawRow(1, "Sound");
+    this.drawRow(1, "Sound", undefined, animateEntry);
     this.drawTokenTrack(
       1,
       AUDIO_CYCLE,
       state.audioLevel,
       (level) => level,
-      { tokenW: 92, tokenH: 38, gap: 9 },
+      { tokenW: 101, tokenH: 40, gap: 11 },
+      animateEntry,
     );
-    this.drawAction(1, "sound", () => this.handleSound());
+    this.drawAction(1, "sound", () => this.handleSound(), 0, animateEntry);
 
-    this.drawRow(2, "Names", `${state.profileName} · ${state.typewriterName || "Bjarn"}`);
-    this.drawAction(2, "rename", () => this.handleRename());
+    const namesStr = `${state.profileName} · ${state.typewriterName || "Bjarn"}`;
+    this.drawRow(2, "Names", namesStr, animateEntry, { maxW: 480, offsetY: -12 });
+    this.drawAction(2, "rename", () => this.handleRename(), 0, animateEntry);
     const twBtn = this.add
       .text(
-        ROW_X + VALUE_OFFSET_X + 120,
-        ROW_START_Y + 2 * ROW_SPACING + ACTION_OFFSET_Y,
+        VALUE_X,
+        ROW_START_Y + 2 * ROW_SPACING + 22,
         "rename typewriter",
         {
-        fontFamily: SERIF,
-        fontSize: "20px",
-        fontStyle: "italic",
-        color: UI_CSS.brass,
-      })
-      .setOrigin(0.5)
+          fontFamily: SERIF,
+          fontSize: "19px",
+          fontStyle: "italic",
+          color: UI_CSS.brass,
+        },
+      )
+      .setOrigin(0, 0.5)
       .setInteractive({ useHandCursor: true });
-    twBtn.on("pointerdown", () => this.handleRenameTypewriter());
+    twBtn.on("pointerover", () => twBtn.setColor("#ffe6a0"));
+    twBtn.on("pointerout", () => twBtn.setColor(UI_CSS.brass));
+    twBtn.on("pointerdown", () => {
+      suppressNextMobileKeyboardFocus();
+      this.handleRenameTypewriter();
+    });
     this.rowTexts.push(twBtn);
+    if (animateEntry) this.stageLedgerObject(twBtn, 140);
 
-    this.drawRow(3, "Reset save", "wipe everything");
-    this.drawAction(3, "reset", () => this.handleReset());
+    this.drawRow(3, "Reset save", "wipe everything", animateEntry);
+    this.drawAction(3, "reset", () => this.handleReset(), 0, animateEntry);
 
-    this.drawRow(4, "Return", `to ${returnLabel(this.returnTo)}`);
-    this.drawAction(4, "back", () => this.handleBack(), -2);
+    this.drawRow(4, "Return", `to ${returnLabel(this.returnTo)}`, animateEntry);
+    this.drawAction(4, "back", () => this.handleBack(), -2, animateEntry);
 
     // Compact right-side Comfort & Access strip + Progress dashboard link.
     const st = this.store.get();
     const acc = st.accessibility;
-    const ax = 1480;
+    const ax = 1490;
     const divider = this.add.graphics();
-    divider.lineStyle(1, UI_HEX.brass, 0.28);
-    divider.lineBetween(1322, 260, 1322, 760);
+    divider.lineStyle(1, UI_HEX.brass, 0.3);
+    divider.lineBetween(ACCESS_DIVIDER_X, 294, ACCESS_DIVIDER_X, 858);
     this.rowTexts.push(divider);
     const header = this.add
-      .text(ax, 274, "Access & Notes", {
+      .text(ax, 326, "Access & Notes", {
         fontFamily: SERIF,
-        fontSize: "22px",
+        fontSize: "24px",
         fontStyle: "italic",
         color: UI_CSS.brass,
       })
@@ -406,7 +453,7 @@ export class SettingsScene extends Phaser.Scene {
         onClick: () => {
           this.store.update((s) => { s.accessibility.slowMode = !s.accessibility.slowMode; });
           setActiveAccessibility(this.store.get().accessibility);
-          this.renderMenu();
+          this.renderMenu(false);
         },
       },
       {
@@ -414,7 +461,7 @@ export class SettingsScene extends Phaser.Scene {
         onClick: () => {
           this.store.update((s) => { s.accessibility.typingFont = s.accessibility.typingFont === "sans" ? "serif" : "sans"; });
           setActiveAccessibility(this.store.get().accessibility);
-          this.renderMenu();
+          this.renderMenu(false);
         },
       },
       {
@@ -422,7 +469,7 @@ export class SettingsScene extends Phaser.Scene {
         onClick: () => {
           this.store.update((s) => { s.accessibility.wordSize = s.accessibility.wordSize === "large" ? "standard" : "large"; });
           setActiveAccessibility(this.store.get().accessibility);
-          this.renderMenu();
+          this.renderMenu(false);
         },
       },
       {
@@ -430,7 +477,7 @@ export class SettingsScene extends Phaser.Scene {
         onClick: () => {
           this.store.update((s) => { s.accessibility.highContrastPlates = !s.accessibility.highContrastPlates; });
           setActiveAccessibility(this.store.get().accessibility);
-          this.renderMenu();
+          this.renderMenu(false);
         },
       },
       {
@@ -438,35 +485,52 @@ export class SettingsScene extends Phaser.Scene {
         onClick: () => {
           this.store.update((s) => { s.accessibility.reducedMotion = !s.accessibility.reducedMotion; });
           setActiveAccessibility(this.store.get().accessibility);
-          this.renderMenu();
+          this.renderMenu(false);
         },
       },
       {
         label: "progress notes",
         onClick: () => {
-          playChime();
-          this.scene.start("AlmanacScene", { store: this.store, startPage: "progress" });
+          if (this.closing) return;
+          this.closing = true;
+          this.cameras.main.fadeOut(240, 11, 10, 15);
+          this.cameras.main.once(
+            Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE,
+            () => {
+              this.scene.start("AlmanacScene", {
+                store: this.store,
+                startPage: "progress",
+                returnTo: "SettingsScene",
+              });
+            },
+          );
         },
       },
     ];
     items.forEach((item, idx) => {
-      const iy = 326 + idx * 54;
+      const iy = 386 + idx * 64;
+      const isLink = idx === items.length - 1;
       const g = this.add.graphics();
-      g.fillStyle(UI_HEX.panel, 0.85);
-      g.fillRoundedRect(ax - 118, iy - 20, 236, 40, 7);
-      g.lineStyle(1.4, UI_HEX.brass, idx === items.length - 1 ? 0.92 : 0.62);
-      g.strokeRoundedRect(ax - 118, iy - 20, 236, 40, 7);
+      const paint = (hover: boolean): void => {
+        g.clear();
+        g.fillStyle(hover ? 0x35281d : isLink ? 0x261d15 : 0x1b1510, 0.92);
+        g.fillRoundedRect(ax - 124, iy - 22, 248, 44, 7);
+        g.lineStyle(hover ? 2 : 1.5, hover ? 0xf2cf76 : UI_HEX.brass, isLink ? 0.94 : 0.65);
+        g.strokeRoundedRect(ax - 124, iy - 22, 248, 44, 7);
+      };
+      paint(false);
       const t = this.add
         .text(ax, iy, item.label, {
           fontFamily: SERIF,
-          fontSize: "18px",
-          color: idx === items.length - 1 ? UI_CSS.brass : UI_CSS.cream,
+          fontSize: "19px",
+          color: isLink ? "#f5d484" : UI_CSS.cream,
         })
         .setOrigin(0.5);
-      const hit = this.add.rectangle(ax, iy, 236, 40, 0, 0).setInteractive({ useHandCursor: true });
-      hit.on("pointerover", () => t.setColor("#ffe6a0"));
-      hit.on("pointerout", () => t.setColor(idx === items.length - 1 ? UI_CSS.brass : UI_CSS.cream));
+      const hit = this.add.rectangle(ax, iy, 248, 44, 0, 0).setInteractive({ useHandCursor: true });
+      hit.on("pointerover", () => { paint(true); t.setColor("#ffeab2"); });
+      hit.on("pointerout", () => { paint(false); t.setColor(isLink ? "#f5d484" : UI_CSS.cream); });
       hit.on("pointerdown", () => {
+        suppressNextMobileKeyboardFocus();
         playChime();
         item.onClick();
       });
@@ -489,38 +553,47 @@ export class SettingsScene extends Phaser.Scene {
     this.menuTargets = [];
   }
 
-  private drawRow(index: number, label: string, value?: string): void {
+  private drawRow(
+    index: number,
+    label: string,
+    value: string | undefined,
+    animateEntry: boolean,
+    valueOpts: { maxW?: number; offsetY?: number } = {},
+  ): void {
     const y = ROW_START_Y + index * ROW_SPACING;
-    const rowRule = this.add.graphics();
-    rowRule.lineStyle(1, UI_HEX.brass, 0.22);
-    rowRule.beginPath();
-    rowRule.moveTo(ROW_X + LABEL_OFFSET_X, y + 58);
-    rowRule.lineTo(ROW_X + 420, y + 58);
-    rowRule.strokePath();
-    this.rowTexts.push(rowRule);
-    this.stageLedgerObject(rowRule, 35 + index * 34, { offsetY: 5 });
+    if (index < 4) {
+      const rowRule = this.add.graphics();
+      rowRule.lineStyle(1, UI_HEX.brass, 0.22);
+      rowRule.beginPath();
+      rowRule.moveTo(LABEL_X, y + ROW_SPACING / 2);
+      rowRule.lineTo(ACCESS_DIVIDER_X - 36, y + ROW_SPACING / 2);
+      rowRule.strokePath();
+      this.rowTexts.push(rowRule);
+      if (animateEntry) this.stageLedgerObject(rowRule, 35 + index * 34, { offsetY: 5 });
+    }
 
     const labelText = this.add
-      .text(ROW_X + LABEL_OFFSET_X, y, label, {
+      .text(LABEL_X, y, label, {
         fontFamily: SERIF,
-        fontSize: "32px",
+        fontSize: "30px",
         color: UI_CSS.cream,
       })
       .setOrigin(0, 0.5);
     this.rowTexts.push(labelText);
-    this.stageLedgerObject(labelText, 50 + index * 34);
+    if (animateEntry) this.stageLedgerObject(labelText, 50 + index * 34);
 
     if (value) {
       const valueText = this.add
-        .text(ROW_X + VALUE_OFFSET_X, y, value, {
+        .text(VALUE_X, y + (valueOpts.offsetY ?? 0), value, {
           fontFamily: SERIF,
-          fontSize: "32px",
+          fontSize: "27px",
           fontStyle: "italic",
           color: UI_CSS.brass,
+          wordWrap: valueOpts.maxW ? { width: valueOpts.maxW, useAdvancedWrap: true } : undefined,
         })
         .setOrigin(0, 0.5);
       this.rowTexts.push(valueText);
-      this.stageLedgerObject(valueText, 65 + index * 34);
+      if (animateEntry) this.stageLedgerObject(valueText, 65 + index * 34);
     }
   }
 
@@ -530,32 +603,33 @@ export class SettingsScene extends Phaser.Scene {
     active: T,
     labelFor: (value: T) => string,
     opts: { tokenW: number; tokenH: number; gap: number },
+    animateEntry: boolean,
   ): void {
     const y = ROW_START_Y + index * ROW_SPACING;
     const totalW = options.length * opts.tokenW + (options.length - 1) * opts.gap;
-    const startX = ROW_X + VALUE_OFFSET_X;
+    const startX = VALUE_X;
     const trackX = startX + totalW / 2;
 
     const rail = this.add.graphics();
     rail.setPosition(trackX, y);
-    rail.fillStyle(UI_HEX.panel, 0.36);
+    rail.fillStyle(UI_HEX.panel, 0.48);
     rail.fillRoundedRect(
-      -totalW / 2 - 14,
-      -opts.tokenH / 2 - 9,
-      totalW + 28,
-      opts.tokenH + 18,
+      -totalW / 2 - 12,
+      -opts.tokenH / 2 - 8,
+      totalW + 24,
+      opts.tokenH + 16,
       9,
     );
-    rail.lineStyle(1, UI_HEX.brass, 0.3);
+    rail.lineStyle(1, UI_HEX.brass, 0.34);
     rail.strokeRoundedRect(
-      -totalW / 2 - 14,
-      -opts.tokenH / 2 - 9,
-      totalW + 28,
-      opts.tokenH + 18,
+      -totalW / 2 - 12,
+      -opts.tokenH / 2 - 8,
+      totalW + 24,
+      opts.tokenH + 16,
       9,
     );
     this.rowTexts.push(rail);
-    this.stageLedgerObject(rail, 52 + index * 34, { offsetY: 5 });
+    if (animateEntry) this.stageLedgerObject(rail, 52 + index * 34, { offsetY: 5 });
 
     options.forEach((option, i) => {
       const x = startX + opts.tokenW / 2 + i * (opts.tokenW + opts.gap);
@@ -571,11 +645,11 @@ export class SettingsScene extends Phaser.Scene {
       );
       token.strokeRoundedRect(-opts.tokenW / 2, -opts.tokenH / 2, opts.tokenW, opts.tokenH, 7);
       if (selected) {
-        token.fillStyle(UI_HEX.ember, 0.84);
-        token.fillCircle(-opts.tokenW / 2 + 13, -opts.tokenH / 2 + 11, 4);
+        token.fillStyle(UI_HEX.ember, 0.88);
+        token.fillCircle(-opts.tokenW / 2 + 12, 0, 4);
       }
       this.rowTexts.push(token);
-      this.stageLedgerObject(token, 64 + index * 34 + i * 18, { offsetY: 5 });
+      if (animateEntry) this.stageLedgerObject(token, 64 + index * 34 + i * 18, { offsetY: 5 });
 
       const tokenLabel = this.add
         .text(x + (selected ? 6 : 0), y + 1, labelFor(option), {
@@ -586,7 +660,7 @@ export class SettingsScene extends Phaser.Scene {
         })
         .setOrigin(0.5);
       this.rowTexts.push(tokenLabel);
-      this.stageLedgerObject(tokenLabel, 74 + index * 34 + i * 18, { offsetY: 5 });
+      if (animateEntry) this.stageLedgerObject(tokenLabel, 74 + index * 34 + i * 18, { offsetY: 5 });
     });
   }
 
@@ -595,14 +669,15 @@ export class SettingsScene extends Phaser.Scene {
     word: string,
     onComplete: () => void,
     priority = 0,
+    animateEntry = true,
   ): void {
-    const y = ROW_START_Y + index * ROW_SPACING + ACTION_OFFSET_Y;
+    const y = ROW_START_Y + index * ROW_SPACING;
     const target = new TextWordTarget({
       scene: this,
       word,
-      x: ROW_X,
+      x: ACTION_X,
       y,
-      fontSize: 22,
+      fontSize: 21,
       outline: true,
       frame: "banner",
       priority,
@@ -613,23 +688,25 @@ export class SettingsScene extends Phaser.Scene {
     this.attachActionAnchor(target, index);
     this.typingInput.register(target);
     this.menuTargets.push(target);
-    target.playEntryWake({
-      delayMs: 70 + index * 35,
-      durationMs: 230,
-      offsetY: 10,
-    });
+    if (animateEntry) {
+      target.playEntryWake({
+        delayMs: 70 + index * 35,
+        durationMs: 230,
+        offsetY: 10,
+      });
+    }
     target.playIdleFloat({
-      delayMs: 420 + index * 45,
-      dy: -2,
+      delayMs: (animateEntry ? 420 : 120) + index * 45,
+      dy: -1.5,
       durationMs: 1850 + index * 65,
     });
   }
 
   private attachActionAnchor(target: TextWordTarget, index: number): void {
     const y = ROW_START_Y + index * ROW_SPACING;
-    this.attachTargetAnchor(target, ROW_X + VALUE_OFFSET_X - 20, y + 12, {
-      alpha: 0.11,
-      targetOffsetY: -14,
+    this.attachTargetAnchor(target, VALUE_X - 30, y, {
+      alpha: 0.14,
+      targetOffsetY: 0,
     });
   }
 
@@ -677,13 +754,13 @@ export class SettingsScene extends Phaser.Scene {
 
   private pulseMenuRow(index: number): void {
     const y = ROW_START_Y + index * ROW_SPACING;
-    this.pulseFocusBox(ROW_X + 30, y + 28, 940, 92);
+    this.pulseFocusBox(800, y, 990, 86);
   }
 
   private pulseMenuRowTyping(index: number): void {
     if (!this.shouldPlayTypingPulse(`row-${index}`)) return;
     const y = ROW_START_Y + index * ROW_SPACING;
-    this.pulseTypingBox(ROW_X + 30, y + 28, 940, 92);
+    this.pulseTypingBox(800, y, 990, 86);
   }
 
   private shouldPlayTypingPulse(key: string): boolean {
@@ -769,12 +846,7 @@ export class SettingsScene extends Phaser.Scene {
 
       for (let i = 0; i < 5; i += 1) {
         this.time.delayedCall(90 + i * 55, () => {
-          this.pulseTypingBox(
-            ROW_X + 30,
-            ROW_START_Y + i * ROW_SPACING + 28,
-            940,
-            92,
-          );
+          this.pulseTypingBox(800, ROW_START_Y + i * ROW_SPACING, 990, 86);
         });
       }
     });
@@ -800,12 +872,12 @@ export class SettingsScene extends Phaser.Scene {
 
     for (let i = 0; i < 5; i += 1) {
       this.time.delayedCall(i * 28, () => {
-        const y = ROW_START_Y + i * ROW_SPACING + 28;
-        const lane = this.add.graphics().setDepth(23).setAlpha(0.4).setPosition(ROW_X + 30, y);
+        const y = ROW_START_Y + i * ROW_SPACING;
+        const lane = this.add.graphics().setDepth(23).setAlpha(0.4).setPosition(800, y);
         lane.fillStyle(UI_HEX.brass, 0.035);
-        lane.fillRoundedRect(-470, -38, 940, i === 0 ? 92 : 74, 10);
+        lane.fillRoundedRect(-495, -36, 990, 72, 10);
         lane.lineStyle(1, UI_HEX.brass, 0.28);
-        lane.strokeRoundedRect(-470, -38, 940, i === 0 ? 92 : 74, 10);
+        lane.strokeRoundedRect(-495, -36, 990, 72, 10);
         this.tweens.add({
           targets: lane,
           alpha: 0,
@@ -853,7 +925,7 @@ export class SettingsScene extends Phaser.Scene {
   private handleDifficulty(): void {
     const next = togglePuristMode(this, this.store, { announce: false });
     this.setNarrator(`Difficulty: ${difficultyLabel(next)}.`);
-    this.renderMenu();
+    this.renderMenu(false);
   }
 
   private handleSound(): void {
@@ -865,27 +937,86 @@ export class SettingsScene extends Phaser.Scene {
     });
     setAudioLevel(next);
     this.setNarrator(`Sound: ${next}.`);
-    this.renderMenu();
+    this.renderMenu(false);
+  }
+
+  private makeModalBtn(
+    x: number,
+    y: number,
+    w: number,
+    label: string,
+    onClick: () => void,
+    accent = false,
+  ): Phaser.GameObjects.Container {
+    const c = this.add.container(x, y);
+    const g = this.add.graphics();
+    const paint = (hover: boolean): void => {
+      g.clear();
+      g.fillStyle(hover ? 0x3b2d21 : accent ? 0x261c15 : 0x30251c, 0.96);
+      g.fillRoundedRect(-w / 2, -20, w, 40, 7);
+      g.lineStyle(hover ? 2 : 1.5, hover ? 0xf2cf76 : UI_HEX.brass, 0.88);
+      g.strokeRoundedRect(-w / 2, -20, w, 40, 7);
+    };
+    paint(false);
+    const t = this.add
+      .text(0, 0, label, {
+        fontFamily: SERIF,
+        fontSize: "20px",
+        color: accent ? "#f5d88e" : UI_CSS.parchment,
+      })
+      .setOrigin(0.5);
+    const hit = this.add.rectangle(0, 0, w, 40, 0, 0).setInteractive({ useHandCursor: true });
+    hit.on("pointerover", () => { paint(true); t.setColor("#ffeab2"); });
+    hit.on("pointerout", () => { paint(false); t.setColor(accent ? "#f5d88e" : UI_CSS.parchment); });
+    hit.on("pointerdown", () => {
+      suppressNextMobileKeyboardFocus();
+      playClack();
+      onClick();
+    });
+    c.add([g, t, hit]);
+    return c;
   }
 
   private handleRenameTypewriter(): void {
     const current = this.store.get().typewriterName || "Bjarn";
     this.clearMenu();
     this.setNarrator(`Rename your brass typewriter (currently ${current}).`);
-    // Dynamically save into typewriterName and redraw menu.
-    const w = 620;
-    const h = 220;
+    const w = 680;
+    const h = 280;
     const cx = this.scale.width / 2;
-    const cy = 470;
+    const cy = 540;
     const root = this.add.container(cx, cy).setDepth(1150);
-    const bg = this.add.graphics();
-    bg.fillStyle(UI_HEX.panel, 0.96);
-    bg.fillRoundedRect(-w / 2, -h / 2, w, h, 12);
-    bg.lineStyle(2, UI_HEX.brass, 0.92);
-    bg.strokeRoundedRect(-w / 2, -h / 2, w, h, 12);
-    const txt = this.add.text(0, -10, current, { fontFamily: SERIF, fontSize: "34px", color: UI_CSS.parchment }).setOrigin(0.5);
-    const hint = this.add.text(0, 56, "Enter to save · Escape to cancel", { fontFamily: SERIF, fontSize: "19px", fontStyle: "italic", color: "#c8bca6" }).setOrigin(0.5);
-    root.add([bg, txt, hint]);
+    const shadow = this.add.graphics();
+    shadow.fillStyle(0x040308, 0.44);
+    shadow.fillRoundedRect(-w / 2 + 8, -h / 2 + 12, w, h, 14);
+    const bg = makeParchmentPlate(this, w, h, { alpha: 0.99 });
+    const title = this.add
+      .text(0, -82, "Typewriter name", {
+        fontFamily: SERIF,
+        fontSize: "28px",
+        fontStyle: "italic",
+        color: UI_CSS.ink,
+      })
+      .setOrigin(0.5);
+    const field = this.add.graphics();
+    field.fillStyle(0x1f1712, 0.94);
+    field.fillRoundedRect(-220, -40, 440, 62, 8);
+    field.lineStyle(2, UI_HEX.brass, 0.88);
+    field.strokeRoundedRect(-220, -40, 440, 62, 8);
+    const txt = this.add
+      .text(0, -9, current, { fontFamily: SERIF, fontSize: "34px", color: UI_CSS.parchment })
+      .setOrigin(0.5);
+    const hint = this.add
+      .text(0, 46, "Enter to save · Escape to cancel", {
+        fontFamily: SERIF,
+        fontSize: "17px",
+        fontStyle: "italic",
+        color: UI_CSS.inkSoft,
+      })
+      .setOrigin(0.5);
+    const saveBtn = this.makeModalBtn(-115, 92, 170, "Save", () => done(true), true);
+    const cancelBtn = this.makeModalBtn(115, 92, 170, "Cancel", () => done(false), false);
+    root.add([shadow, bg, title, field, txt, hint, saveBtn, cancelBtn]);
     let buf = current;
     const done = (save: boolean): void => {
       window.removeEventListener("keydown", onKey, true);
@@ -894,7 +1025,7 @@ export class SettingsScene extends Phaser.Scene {
         this.setNarrator(`Your typewriter is named ${buf.trim()}.`);
       }
       root.destroy();
-      this.renderMenu();
+      this.renderMenu(false);
     };
     const onKey = (ev: KeyboardEvent): void => {
       ev.stopPropagation();
@@ -914,117 +1045,72 @@ export class SettingsScene extends Phaser.Scene {
     this.renameBuffer = this.store.get().profileName;
     this.clearMenu();
 
-    const panelW = 640;
-    const panelH = 290;
+    const panelW = 680;
+    const panelH = 300;
     const panelX = this.scale.width / 2;
-    const panelY = 472;
-    this.renamePanel = this.add.graphics();
-    this.renamePanel.fillStyle(UI_HEX.panel, 0.58);
-    this.renamePanel.fillRoundedRect(
-      panelX - panelW / 2,
-      panelY - panelH / 2,
-      panelW,
-      panelH,
-      10,
-    );
-    this.renamePanel.lineStyle(2, UI_HEX.brass, 0.54);
-    this.renamePanel.strokeRoundedRect(
-      panelX - panelW / 2,
-      panelY - panelH / 2,
-      panelW,
-      panelH,
-      10,
-    );
-    this.renamePanelCorners = cornerTicks(this, panelW, panelH, {
-      inset: 9,
-      size: 14,
-      width: 2,
-    }).setPosition(panelX, panelY).setAlpha(0.56);
-    this.stageLedgerObject(this.renamePanel, 35, { offsetY: 5 });
-    this.stageLedgerObject(this.renamePanelCorners, 45, { offsetY: 5 });
+    const panelY = 540;
+    const plate = makeParchmentPlate(this, panelW, panelH, { alpha: 0.99 });
+    plate.setPosition(panelX, panelY);
+    this.renamePanel = plate;
+    this.renamePanelCorners = isNineSlicePlate(plate)
+      ? undefined
+      : cornerTicks(this, panelW, panelH, { inset: 9, size: 14, width: 2 })
+          .setPosition(panelX, panelY)
+          .setAlpha(0.76);
 
     this.renamePrompt = this.add
-      .text(this.scale.width / 2, 380, "Type a new name.", {
+      .text(this.scale.width / 2, panelY - 90, "Type a new name.", {
         fontFamily: SERIF,
-        fontSize: "32px",
-        color: UI_CSS.cream,
+        fontSize: "29px",
+        color: UI_CSS.ink,
         fontStyle: "italic",
       })
       .setOrigin(0.5);
-    this.stageLedgerObject(this.renamePrompt, 65);
 
     this.renameFieldPlate = this.add.graphics();
-    this.renameFieldPlate.fillStyle(UI_HEX.parchment, 0.94);
+    this.renameFieldPlate.fillStyle(0x1f1712, 0.94);
     this.renameFieldPlate.fillRoundedRect(
-      this.scale.width / 2 - 250,
-      421,
-      500,
-      78,
+      this.scale.width / 2 - 240,
+      panelY - 44,
+      480,
+      74,
       8,
     );
-    this.renameFieldPlate.lineStyle(2, UI_HEX.frame, 0.88);
+    this.renameFieldPlate.lineStyle(2, UI_HEX.brass, 0.9);
     this.renameFieldPlate.strokeRoundedRect(
-      this.scale.width / 2 - 250,
-      421,
-      500,
-      78,
+      this.scale.width / 2 - 240,
+      panelY - 44,
+      480,
+      74,
       8,
     );
-    this.stageLedgerObject(this.renameFieldPlate, 85, { offsetY: 6 });
 
     this.renameField = this.add
-      .text(this.scale.width / 2, 460, this.renameBuffer || " ", {
+      .text(this.scale.width / 2, panelY - 7, this.renameBuffer || " ", {
         fontFamily: SERIF,
-        fontSize: "48px",
-        color: UI_CSS.ink,
+        fontSize: "42px",
+        color: UI_CSS.parchment,
       })
       .setOrigin(0.5);
-    this.stageLedgerObject(this.renameField, 105);
 
     this.renameHint = this.add
       .text(
         this.scale.width / 2,
-        528,
+        panelY + 52,
         "Enter to save  ·  Escape to cancel",
         {
           fontFamily: SERIF,
-          fontSize: "21px",
-          color: UI_CSS.cream,
+          fontSize: "18px",
+          color: UI_CSS.inkSoft,
           fontStyle: "italic",
         },
       )
       .setOrigin(0.5);
-    this.stageLedgerObject(this.renameHint, 130);
 
-    this.renameSaveBtn = this.add
-      .text(this.scale.width / 2 - 110, 578, "[ Save ]", {
-        fontFamily: SERIF,
-        fontSize: "24px",
-        color: UI_CSS.brass,
-      })
-      .setOrigin(0.5)
-      .setInteractive({ useHandCursor: true });
-    this.renameSaveBtn.on("pointerdown", () => {
-      playClack();
-      this.commitRename();
-    });
-    this.stageLedgerObject(this.renameSaveBtn, 150);
+    this.renameSaveBtn = this.makeModalBtn(this.scale.width / 2 - 115, panelY + 98, 170, "Save", () => this.commitRename(), true);
+    this.renameCancelBtn = this.makeModalBtn(this.scale.width / 2 + 115, panelY + 98, 170, "Cancel", () => this.cancelRename(), false);
 
-    this.renameCancelBtn = this.add
-      .text(this.scale.width / 2 + 110, 578, "[ Cancel ]", {
-        fontFamily: SERIF,
-        fontSize: "24px",
-        color: UI_CSS.cream,
-      })
-      .setOrigin(0.5)
-      .setInteractive({ useHandCursor: true });
-    this.renameCancelBtn.on("pointerdown", () => {
-      playClack();
-      this.cancelRename();
-    });
-    this.stageLedgerObject(this.renameCancelBtn, 150);
-
-    this.pulseFocusBox(panelX, panelY, panelW + 54, panelH + 42);
+    this.pulseFocusBox(panelX, panelY, panelW + 44, panelH + 36);
   }
 
   private commitRename(): void {
@@ -1064,7 +1150,7 @@ export class SettingsScene extends Phaser.Scene {
     this.renameCancelBtn = undefined;
     this.renameBuffer = "";
     this.mode = "normal";
-    this.renderMenu();
+    this.renderMenu(false);
   }
 
   private handleReset(): void {
@@ -1079,27 +1165,26 @@ export class SettingsScene extends Phaser.Scene {
     const confirmTarget = new TextWordTarget({
       scene: this,
       word: "confirm",
-      x: this.scale.width / 2 - 160,
-      y: 520,
-      fontSize: 34,
+      x: this.scale.width / 2 - 180,
+      y: 580,
+      fontSize: 30,
       outline: true,
       frame: "banner",
       onClaim: () => this.pulseResetPanel(),
       onAdvance: () => this.pulseResetPanelTyping(),
       onComplete: () => this.performReset(),
     });
-    this.attachResetTargetAnchor(confirmTarget, -160);
+    this.attachResetTargetAnchor(confirmTarget, -180);
     this.typingInput.register(confirmTarget);
     this.menuTargets.push(confirmTarget);
-    confirmTarget.playEntryWake({ delayMs: 80, durationMs: 240, offsetY: 12 });
-    confirmTarget.playIdleFloat({ delayMs: 440, dy: -2, durationMs: 1850 });
+    confirmTarget.playIdleFloat({ delayMs: 220, dy: -1.5, durationMs: 1850 });
 
     const cancelTarget = new TextWordTarget({
       scene: this,
       word: "back",
-      x: this.scale.width / 2 + 160,
-      y: 520,
-      fontSize: 34,
+      x: this.scale.width / 2 + 180,
+      y: 580,
+      fontSize: 30,
       outline: true,
       frame: "banner",
       onClaim: () => this.pulseResetPanel(),
@@ -1107,74 +1192,56 @@ export class SettingsScene extends Phaser.Scene {
       onComplete: () => {
         this.mode = "normal";
         this.setNarrator("Save kept. Nothing changed.");
-        this.renderMenu();
+        this.renderMenu(false);
       },
     });
-    this.attachResetTargetAnchor(cancelTarget, 160);
+    this.attachResetTargetAnchor(cancelTarget, 180);
     this.typingInput.register(cancelTarget);
     this.menuTargets.push(cancelTarget);
-    cancelTarget.playEntryWake({ delayMs: 125, durationMs: 240, offsetY: 12 });
-    cancelTarget.playIdleFloat({ delayMs: 510, dy: -2, durationMs: 1940 });
+    cancelTarget.playIdleFloat({ delayMs: 280, dy: -1.5, durationMs: 1940 });
   }
 
   private pulseResetPanel(): void {
-    this.pulseFocusBox(this.scale.width / 2, 520, 700, 230);
+    this.pulseFocusBox(this.scale.width / 2, 540, 740, 260);
   }
 
   private pulseResetPanelTyping(): void {
     if (!this.shouldPlayTypingPulse("reset-panel")) return;
-    this.pulseTypingBox(this.scale.width / 2, 520, 700, 230);
+    this.pulseTypingBox(this.scale.width / 2, 540, 740, 260);
   }
 
   private drawResetConfirmPanel(): void {
-    const panelW = 620;
-    const panelH = 194;
+    const panelW = 700;
+    const panelH = 236;
     const panelX = this.scale.width / 2;
-    const panelY = 520;
-    const panel = this.add.graphics();
-    panel.fillStyle(UI_HEX.panel, 0.58);
-    panel.fillRoundedRect(
-      panelX - panelW / 2,
-      panelY - panelH / 2,
-      panelW,
-      panelH,
-      10,
-    );
-    panel.lineStyle(2, UI_HEX.brass, 0.54);
-    panel.strokeRoundedRect(
-      panelX - panelW / 2,
-      panelY - panelH / 2,
-      panelW,
-      panelH,
-      10,
-    );
-    const corners = cornerTicks(this, panelW, panelH, {
-      inset: 9,
-      size: 14,
-      width: 2,
-    }).setPosition(panelX, panelY).setAlpha(0.56);
-
+    const panelY = 540;
+    const panel = makeParchmentPlate(this, panelW, panelH, { alpha: 0.99 });
+    panel.setPosition(panelX, panelY);
     const title = this.add
-      .text(panelX, panelY - 60, "Reset save?", {
+      .text(panelX, panelY - 64, "Reset save?", {
         fontFamily: SERIF,
         fontSize: "34px",
-        color: UI_CSS.cream,
+        color: UI_CSS.ink,
       })
       .setOrigin(0.5);
     const warning = this.add
       .text(panelX, panelY - 26, "Everything in this run will be erased.", {
         fontFamily: SERIF,
-        fontSize: "21px",
+        fontSize: "20px",
         fontStyle: "italic",
-        color: UI_CSS.brass,
+        color: UI_CSS.inkSoft,
       })
       .setOrigin(0.5);
 
-    this.rowTexts.push(panel, corners, title, warning);
-    this.stageLedgerObject(panel, 35, { offsetY: 5 });
-    this.stageLedgerObject(corners, 45, { offsetY: 5 });
-    this.stageLedgerObject(title, 65);
-    this.stageLedgerObject(warning, 90);
+    this.rowTexts.push(panel, title, warning);
+    if (!isNineSlicePlate(panel)) {
+      const corners = cornerTicks(this, panelW, panelH, {
+        inset: 9,
+        size: 14,
+        width: 2,
+      }).setPosition(panelX, panelY);
+      this.rowTexts.push(corners);
+    }
   }
 
   private performReset(): void {
@@ -1287,9 +1354,10 @@ export class SettingsScene extends Phaser.Scene {
     this.narrator.setText(text);
     this.redrawNarratorPlate();
     if (changed) this.playNarratorCardWake();
-    this.narrator.setAlpha(0);
-    this.narratorPlate?.setAlpha(0.9);
-    this.narratorPlateCorners?.setAlpha(0.9);
+    this.tweens.killTweensOf(this.narrator);
+    this.narrator.setAlpha(0.6);
+    this.narratorPlate?.setAlpha(0.95);
+    this.narratorPlateCorners?.setAlpha(0.95);
     this.tweens.add({
       targets: [
         this.narrator,
@@ -1298,41 +1366,40 @@ export class SettingsScene extends Phaser.Scene {
       ].filter(
         (
           target,
-        ): target is Phaser.GameObjects.Text | Phaser.GameObjects.Graphics =>
+        ): target is Phaser.GameObjects.Text | Phaser.GameObjects.Graphics | Phaser.GameObjects.NineSlice =>
           !!target,
       ),
       alpha: 1,
-      duration: 400,
+      duration: 240,
       ease: "Sine.easeOut",
     });
   }
 
   private redrawNarratorPlate(): void {
     if (!this.narratorPlate) return;
+    const usesPainted = isNineSlicePlate(this.narratorPlate);
     const bounds = this.narrator.getBounds();
-    const padX = 32;
-    const padY = 16;
-    const w = Math.max(120, bounds.width + padX * 2);
-    const h = Math.max(56, bounds.height + padY * 2);
+    const padX = usesPainted ? 52 : 32;
+    const padY = usesPainted ? 22 : 16;
+    const w = Math.max(usesPainted ? 260 : 120, bounds.width + padX * 2);
+    const h = Math.max(usesPainted ? 74 : 56, bounds.height + padY * 2);
     this.narratorPlateW = w;
     this.narratorPlateH = h;
-    this.narratorPlate.clear();
-    this.narratorPlate.fillStyle(UI_HEX.parchment, 0.96);
-    this.narratorPlate.fillRoundedRect(
-      this.narrator.x - w / 2,
-      this.narrator.y - h / 2,
-      w,
-      h,
-      8,
-    );
-    this.narratorPlate.lineStyle(2, UI_HEX.frame, 0.9);
-    this.narratorPlate.strokeRoundedRect(
-      this.narrator.x - w / 2,
-      this.narrator.y - h / 2,
-      w,
-      h,
-      8,
-    );
+
+    if (usesPainted) {
+      resizeUiPlate(this.narratorPlate, w, h);
+      this.narratorPlate.setPosition(this.narrator.x, this.narrator.y);
+      this.narratorPlateCorners?.clear();
+      return;
+    }
+
+    const g = this.narratorPlate as Phaser.GameObjects.Graphics;
+    g.clear();
+    g.fillStyle(UI_HEX.parchment, 0.96);
+    g.fillRoundedRect(-w / 2, -h / 2, w, h, 8);
+    g.lineStyle(2, UI_HEX.frame, 0.9);
+    g.strokeRoundedRect(-w / 2, -h / 2, w, h, 8);
+    g.setPosition(this.narrator.x, this.narrator.y);
 
     this.narratorPlateCorners?.clear();
     if (!this.narratorPlateCorners) return;

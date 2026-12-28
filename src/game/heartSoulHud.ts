@@ -168,14 +168,24 @@ export class HeartSoulHud {
       this.container.add(this.comboText);
     }
 
+    const pipFrameGfx = scene.add.graphics();
     for (let i = 0; i < PIP_COUNT; i++) {
       const px = -rowW + i * (PIP_W + PIP_GAP) + PIP_W / 2;
+      // Outer recessed brass-rimmed socket bezel for each Heart pip.
+      pipFrameGfx.fillStyle(0x120e0b, 0.92);
+      pipFrameGfx.fillRoundedRect(px - PIP_W / 2 - 2, heartRowY - PIP_H / 2 - 2, PIP_W + 4, PIP_H + 4, 4);
+      pipFrameGfx.lineStyle(1, UI_HEX.brass, 0.55);
+      pipFrameGfx.strokeRoundedRect(px - PIP_W / 2 - 2, heartRowY - PIP_H / 2 - 2, PIP_W + 4, PIP_H + 4, 4);
       const heart = scene.add
         .rectangle(px, heartRowY, PIP_W, PIP_H, PIP_EMPTY)
         .setStrokeStyle(1, PIP_OUTLINE, 0.8);
       this.heartPips.push(heart);
       this.container.add(heart);
       if (this.showSoul) {
+        pipFrameGfx.fillStyle(0x120e0b, 0.92);
+        pipFrameGfx.fillRoundedRect(px - PIP_W / 2 - 2, ROW_GAP - PIP_H / 2 - 2, PIP_W + 4, PIP_H + 4, 4);
+        pipFrameGfx.lineStyle(1, UI_HEX.brass, 0.45);
+        pipFrameGfx.strokeRoundedRect(px - PIP_W / 2 - 2, ROW_GAP - PIP_H / 2 - 2, PIP_W + 4, PIP_H + 4, 4);
         const soul = scene.add
           .rectangle(px, ROW_GAP, PIP_W, PIP_H, PIP_EMPTY)
           .setStrokeStyle(1, PIP_OUTLINE, 0.8);
@@ -183,6 +193,7 @@ export class HeartSoulHud {
         this.container.add(soul);
       }
     }
+    this.container.addAt(pipFrameGfx, opts.plate !== false ? 1 : 0);
 
     const baseY = this.container.y;
     this.container.setY(baseY + 6);
@@ -251,13 +262,13 @@ export class HeartSoulHud {
     for (const pip of pips) {
       this.scene.tweens.killTweensOf(pip);
       pip.setStrokeStyle(2, color, 0.95);
-      pip.setScale(1.28);
+      pip.setScale(1.18);
       this.scene.tweens.add({
         targets: pip,
         scaleX: 1,
         scaleY: 1,
         duration: 240,
-        ease: "Back.easeOut",
+        ease: "Sine.easeOut",
         onComplete: () => pip.setStrokeStyle(1, PIP_OUTLINE, 0.8),
       });
     }
@@ -267,12 +278,18 @@ export class HeartSoulHud {
     if (!this.comboText) return;
     const combo = this.opts.getCombo?.() ?? 0;
     if (combo < COMBO_SHOW_MIN) {
-      if (this.comboVisible || this.comboText.alpha > 0) {
+      if (this.comboVisible) {
+        this.comboVisible = false;
         this.scene.tweens.killTweensOf(this.comboText);
-        this.comboText.setAlpha(0).setScale(1);
+        this.scene.tweens.add({
+          targets: this.comboText,
+          alpha: 0,
+          scale: 0.92,
+          duration: 220,
+          ease: "Sine.easeOut",
+        });
       }
       this.comboTier = -1;
-      this.comboVisible = false;
       return;
     }
     this.comboText.setText(`×${combo}`);
@@ -296,12 +313,12 @@ export class HeartSoulHud {
     if (tier > this.comboTier) {
       this.comboTier = tier;
       this.scene.tweens.killTweensOf(this.comboText);
-      this.comboText.setAlpha(1).setScale(1.35);
+      this.comboText.setAlpha(1).setScale(1.28);
       this.scene.tweens.add({
         targets: this.comboText,
         scale: 1,
         duration: 220,
-        ease: "Back.easeOut",
+        ease: "Sine.easeOut",
       });
     }
   }

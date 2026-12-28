@@ -10,7 +10,8 @@ import { setActiveAccessibility } from "../accessibility";
 import { SERIF } from "../palette";
 import type { AudioLevel, AudioMix, Difficulty, SaveStore } from "../saveState";
 import { difficultyLabel } from "../purist";
-import { cornerTicks, UI_CSS, UI_HEX } from "./uiTheme";
+import { cornerTicks, isNineSlicePlate, makeParchmentPlate, UI_CSS, UI_HEX, UI_TEXTURES } from "./uiTheme";
+import { suppressNextMobileKeyboardFocus } from "../../mobileInput";
 
 export interface PauseOverlayOptions {
   store: SaveStore;
@@ -47,25 +48,40 @@ export class PauseOverlay {
     // Sync active accessibility cache whenever a realm mounts.
     setActiveAccessibility(opts.store.get().accessibility);
 
-    // Top-right clickable brass "II" Pause badge (generous touch target for thumbs).
+    // Top-right painted brass medallion "II" Pause button (generous touch target).
     const bx = scene.scale.width - 46;
     const by = 42;
     const badgeBg = scene.add.graphics();
-    badgeBg.fillStyle(UI_HEX.panel, 0.82);
-    badgeBg.fillRoundedRect(-27, -24, 54, 48, 9);
-    badgeBg.lineStyle(1.5, UI_HEX.brass, 0.88);
-    badgeBg.strokeRoundedRect(-27, -24, 54, 48, 9);
+    const paintBadge = (hover: boolean): void => {
+      badgeBg.clear();
+      badgeBg.fillStyle(hover ? 0x3b2d20 : 0x1e1712, 0.92);
+      badgeBg.fillCircle(0, 0, 26);
+      badgeBg.lineStyle(2.5, hover ? 0xf2cf76 : UI_HEX.brass, 0.95);
+      badgeBg.strokeCircle(0, 0, 26);
+      badgeBg.lineStyle(1, 0x705832, 0.72);
+      badgeBg.strokeCircle(0, 0, 20);
+    };
+    paintBadge(false);
     const badgeTxt = scene.add
       .text(0, -1, "II", {
         fontFamily: SERIF,
-        fontSize: "21px",
+        fontSize: "20px",
         color: UI_CSS.parchment,
       })
       .setOrigin(0.5);
-    const hit = scene.add.rectangle(0, 0, 72, 64, 0, 0).setInteractive({ useHandCursor: true });
-    hit.on("pointerdown", () => this.toggle());
-    hit.on("pointerover", () => badgeTxt.setColor("#ffe6a0"));
-    hit.on("pointerout", () => badgeTxt.setColor(UI_CSS.parchment));
+    const hit = scene.add.circle(0, 0, 34, 0, 0).setInteractive({ useHandCursor: true });
+    hit.on("pointerdown", () => {
+      suppressNextMobileKeyboardFocus();
+      this.toggle();
+    });
+    hit.on("pointerover", () => {
+      paintBadge(true);
+      badgeTxt.setColor("#ffeab2");
+    });
+    hit.on("pointerout", () => {
+      paintBadge(false);
+      badgeTxt.setColor(UI_CSS.parchment);
+    });
     this.badge = scene.add.container(bx, by, [badgeBg, badgeTxt, hit]).setDepth(2100).setScrollFactor(0);
 
     this.keyListener = (ev: KeyboardEvent) => {
@@ -110,6 +126,8 @@ export class PauseOverlay {
   open(): void {
     if (this.paused || this.destroyed) return;
     this.paused = true;
+    suppressNextMobileKeyboardFocus();
+    (document.activeElement as HTMLElement | null)?.blur?.();
     this.scene.time.paused = true;
     this.scene.tweens.pauseAll();
     this.opts.onPause?.();
@@ -129,74 +147,115 @@ export class PauseOverlay {
   private renderPanel(): void {
     this.overlay?.destroy();
     const { width, height } = this.scene.scale;
-    const panelW = 860;
-    const panelH = 610;
+    const panelW = 900;
+    const panelH = 650;
     const root = this.scene.add.container(width / 2, height / 2).setDepth(2500).setScrollFactor(0);
 
-    const dimmer = this.scene.add.rectangle(0, 0, width * 2, height * 2, 0x05050a, 0.62).setInteractive();
-    const bg = this.scene.add.graphics();
-    bg.fillStyle(UI_HEX.panel, 0.96);
-    bg.fillRoundedRect(-panelW / 2, -panelH / 2, panelW, panelH, 14);
-    bg.lineStyle(2.5, UI_HEX.brass, 0.92);
-    bg.strokeRoundedRect(-panelW / 2, -panelH / 2, panelW, panelH, 14);
-    const corners = cornerTicks(this.scene, panelW, panelH, { inset: 10, size: 16, width: 2 });
+    const dimmer = this.scene.add
+      .rectangle(0, 0, width * 2, height * 2, 0x05050a, 0.68)
+      .setInteractive();
+    dimmer.on("pointerdown", () => suppressNextMobileKeyboardFocus());
+    const shadow = this.scene.add.graphics();
+    shadow.fillStyle(0x050408, 0.45);
+    shadow.fillRoundedRect(-panelW / 2 + 8, -panelH / 2 + 12, panelW, panelH, 16);
+    const bg = makeParchmentPlate(this.scene, panelW, panelH, { alpha: 0.99 });
+    const usesPainted = isNineSlicePlate(bg);
 
     const title = this.scene.add
-      .text(0, -panelH / 2 + 48, "Paused", {
+      .text(0, -panelH / 2 + 64, "Paused", {
         fontFamily: SERIF,
-        fontSize: "44px",
-        color: UI_CSS.parchment,
+        fontSize: "48px",
+        color: UI_CSS.ink,
       })
       .setOrigin(0.5);
 
-    root.add([dimmer, bg, corners, title]);
+    const headerRule = this.scene.add.graphics();
+    headerRule.lineStyle(1.4, UI_HEX.frame, 0.42);
+    headerRule.lineBetween(-panelW / 2 + 78, -panelH / 2 + 102, panelW / 2 - 78, -panelH / 2 + 102);
+    // Subtle vertical divider between Audio and Comfort columns.
+    headerRule.lineStyle(1, UI_HEX.frame, 0.28);
+    headerRule.lineBetween(0, -185, 0, 145);
 
-    const addBtn = (x: number, y: number, w: number, label: string, onClick: () => void): void => {
+    const children: Phaser.GameObjects.GameObject[] = [dimmer, shadow, bg];
+    if (!usesPainted) {
+      children.push(cornerTicks(this.scene, panelW, panelH, { inset: 12, size: 16, width: 2 }));
+    }
+    if (this.scene.textures.exists(UI_TEXTURES.waxSeal)) {
+      children.push(
+        this.scene.add
+          .image(panelW / 2 - 72, -panelH / 2 + 68, UI_TEXTURES.waxSeal)
+          .setDisplaySize(58, 58)
+          .setAlpha(0.92),
+      );
+    }
+    children.push(headerRule, title);
+    root.add(children);
+
+    // Build tactile walnut-and-brass buttons whose text updates IN PLACE (no flash/destroy).
+    const addBtn = (
+      x: number,
+      y: number,
+      w: number,
+      initialLabel: string,
+      onClick: (labelObj: Phaser.GameObjects.Text) => void,
+      accent = false,
+    ): Phaser.GameObjects.Text => {
       const btn = this.scene.add.container(x, y);
       const g = this.scene.add.graphics();
-      g.fillStyle(0x282019, 0.95);
-      g.fillRoundedRect(-w / 2, -20, w, 40, 7);
-      g.lineStyle(1.5, UI_HEX.brass, 0.65);
-      g.strokeRoundedRect(-w / 2, -20, w, 40, 7);
+      const paint = (hover: boolean): void => {
+        g.clear();
+        g.fillStyle(hover ? 0x3b2d21 : accent ? 0x241a13 : 0x2d231a, 0.96);
+        g.fillRoundedRect(-w / 2, -20, w, 40, 7);
+        g.lineStyle(hover ? 2 : 1.5, hover ? 0xf2cf76 : UI_HEX.brass, hover ? 1 : 0.78);
+        g.strokeRoundedRect(-w / 2, -20, w, 40, 7);
+      };
+      paint(false);
       const t = this.scene.add
-        .text(0, 0, label, { fontFamily: SERIF, fontSize: "20px", color: UI_CSS.parchment })
+        .text(0, 0, initialLabel, {
+          fontFamily: SERIF,
+          fontSize: "19px",
+          color: accent ? "#f7da8c" : UI_CSS.parchment,
+        })
         .setOrigin(0.5);
       const zone = this.scene.add.rectangle(0, 0, w, 40, 0, 0).setInteractive({ useHandCursor: true });
       zone.on("pointerover", () => {
-        t.setColor("#ffe6a0");
-        g.clear();
-        g.fillStyle(0x3a2e22, 0.98);
-        g.fillRoundedRect(-w / 2, -20, w, 40, 7);
-        g.lineStyle(1.8, UI_HEX.brass, 0.95);
-        g.strokeRoundedRect(-w / 2, -20, w, 40, 7);
+        t.setColor("#ffeab2");
+        paint(true);
       });
       zone.on("pointerout", () => {
-        t.setColor(UI_CSS.parchment);
-        g.clear();
-        g.fillStyle(0x282019, 0.95);
-        g.fillRoundedRect(-w / 2, -20, w, 40, 7);
-        g.lineStyle(1.5, UI_HEX.brass, 0.65);
-        g.strokeRoundedRect(-w / 2, -20, w, 40, 7);
+        t.setColor(accent ? "#f7da8c" : UI_CSS.parchment);
+        paint(false);
       });
       zone.on("pointerdown", () => {
+        suppressNextMobileKeyboardFocus();
         playChime();
-        onClick();
+        onClick(t);
       });
       btn.add([g, t, zone]);
       root.add(btn);
+      return t;
     };
 
     const st = this.opts.store.get();
     const mix = getBusVolumes();
 
     // Left column — Audio mixer
-    root.add(this.scene.add.text(-210, -195, "Audio Mixer", { fontFamily: SERIF, fontSize: "22px", fontStyle: "italic", color: "#d4b878" }).setOrigin(0.5));
-    addBtn(-210, -145, 320, `Master: ${getAudioLevel()}`, () => {
+    root.add(
+      this.scene.add
+        .text(-210, -196, "Audio Mixer", {
+          fontFamily: SERIF,
+          fontSize: "23px",
+          fontStyle: "italic",
+          color: UI_CSS.inkSoft,
+        })
+        .setOrigin(0.5),
+    );
+    addBtn(-210, -145, 326, `Master: ${getAudioLevel()}`, (t) => {
       const idx = AUDIO_LEVEL_CYCLE.indexOf(getAudioLevel());
       const next = AUDIO_LEVEL_CYCLE[(idx + 1) % AUDIO_LEVEL_CYCLE.length]!;
       this.opts.store.update((s) => { s.audioLevel = next; });
       setAudioLevel(next);
-      this.renderPanel();
+      t.setText(`Master: ${next}`);
     });
     const buses: Array<[keyof AudioMix, string, number]> = [
       ["music", "Music", -95],
@@ -205,55 +264,71 @@ export class PauseOverlay {
       ["ambience", "Ambience", 55],
     ];
     for (const [key, label, by] of buses) {
-      addBtn(-210, by, 320, `${label}: ${Math.round(mix[key] * 100)}%`, () => {
-        const next = nextVol(mix[key]);
+      addBtn(-210, by, 326, `${label}: ${Math.round(mix[key] * 100)}%`, (t) => {
+        const currentMix = getBusVolumes();
+        const next = nextVol(currentMix[key]);
         this.opts.store.update((s) => { s.audioMix[key] = next; });
         setBusVolumes({ [key]: next });
-        this.renderPanel();
+        t.setText(`${label}: ${Math.round(next * 100)}%`);
       });
     }
 
     // Right column — Difficulty & Accessibility
-    root.add(this.scene.add.text(210, -195, "Comfort & Access", { fontFamily: SERIF, fontSize: "22px", fontStyle: "italic", color: "#d4b878" }).setOrigin(0.5));
-    addBtn(210, -145, 320, `Difficulty: ${difficultyLabel(st.difficulty)}`, () => {
-      const idx = DIFF_CYCLE.indexOf(st.difficulty);
+    root.add(
+      this.scene.add
+        .text(210, -196, "Comfort & Access", {
+          fontFamily: SERIF,
+          fontSize: "23px",
+          fontStyle: "italic",
+          color: UI_CSS.inkSoft,
+        })
+        .setOrigin(0.5),
+    );
+    addBtn(210, -145, 326, `Difficulty: ${difficultyLabel(st.difficulty)}`, (t) => {
+      const cur = this.opts.store.get().difficulty;
+      const idx = DIFF_CYCLE.indexOf(cur);
       const next = DIFF_CYCLE[(idx + 1) % DIFF_CYCLE.length]!;
       this.opts.store.update((s) => { s.difficulty = next; });
-      this.renderPanel();
+      t.setText(`Difficulty: ${difficultyLabel(next)}`);
     });
     const acc = st.accessibility;
-    addBtn(210, -95, 320, `Slow Mode (0.72×): ${acc.slowMode ? "On" : "Off"}`, () => {
+    addBtn(210, -95, 326, `Slow Mode (0.72×): ${acc.slowMode ? "On" : "Off"}`, (t) => {
       this.opts.store.update((s) => { s.accessibility.slowMode = !s.accessibility.slowMode; });
-      setActiveAccessibility(this.opts.store.get().accessibility);
-      this.renderPanel();
+      const next = this.opts.store.get().accessibility;
+      setActiveAccessibility(next);
+      t.setText(`Slow Mode (0.72×): ${next.slowMode ? "On" : "Off"}`);
     });
-    addBtn(210, -45, 320, `Typing Font: ${acc.typingFont === "sans" ? "Atkinson Sans" : "Storybook Serif"}`, () => {
+    addBtn(210, -45, 326, `Typing Font: ${acc.typingFont === "sans" ? "Atkinson Sans" : "Storybook Serif"}`, (t) => {
       this.opts.store.update((s) => {
         s.accessibility.typingFont = s.accessibility.typingFont === "sans" ? "serif" : "sans";
       });
-      setActiveAccessibility(this.opts.store.get().accessibility);
-      this.renderPanel();
+      const next = this.opts.store.get().accessibility;
+      setActiveAccessibility(next);
+      t.setText(`Typing Font: ${next.typingFont === "sans" ? "Atkinson Sans" : "Storybook Serif"}`);
     });
-    addBtn(210, 5, 320, `Word Size: ${acc.wordSize === "large" ? "Large" : "Standard"}`, () => {
+    addBtn(210, 5, 326, `Word Size: ${acc.wordSize === "large" ? "Large" : "Standard"}`, (t) => {
       this.opts.store.update((s) => {
         s.accessibility.wordSize = s.accessibility.wordSize === "large" ? "standard" : "large";
       });
-      setActiveAccessibility(this.opts.store.get().accessibility);
-      this.renderPanel();
+      const next = this.opts.store.get().accessibility;
+      setActiveAccessibility(next);
+      t.setText(`Word Size: ${next.wordSize === "large" ? "Large" : "Standard"}`);
     });
-    addBtn(210, 55, 320, `Plates: ${acc.highContrastPlates ? "High Contrast" : "Standard"}`, () => {
+    addBtn(210, 55, 326, `Plates: ${acc.highContrastPlates ? "High Contrast" : "Standard"}`, (t) => {
       this.opts.store.update((s) => {
         s.accessibility.highContrastPlates = !s.accessibility.highContrastPlates;
       });
-      setActiveAccessibility(this.opts.store.get().accessibility);
-      this.renderPanel();
+      const next = this.opts.store.get().accessibility;
+      setActiveAccessibility(next);
+      t.setText(`Plates: ${next.highContrastPlates ? "High Contrast" : "Standard"}`);
     });
-    addBtn(210, 105, 320, `Reduced Motion: ${acc.reducedMotion ? "On" : "Off"}`, () => {
+    addBtn(210, 105, 326, `Reduced Motion: ${acc.reducedMotion ? "On" : "Off"}`, (t) => {
       this.opts.store.update((s) => {
         s.accessibility.reducedMotion = !s.accessibility.reducedMotion;
       });
-      setActiveAccessibility(this.opts.store.get().accessibility);
-      this.renderPanel();
+      const next = this.opts.store.get().accessibility;
+      setActiveAccessibility(next);
+      t.setText(`Reduced Motion: ${next.reducedMotion ? "On" : "Off"}`);
     });
 
     // Controls glossary line
@@ -262,21 +337,21 @@ export class PauseOverlay {
         .text(
           0,
           172,
-          "Shift+Letter: Spell   ·   Alt/Option+Letter: Wild Cast   ·   Enter/Space: Exact Match   ·   Esc: Cancel / Pause   ·   Ctrl+Shift+P: Difficulty",
+          "Shift+Letter: Spell  ·  Alt/Option+Letter: Wild Cast  ·  Enter/Space: Exact  ·  Esc: Pause  ·  Ctrl+Shift+P: Difficulty",
           {
             fontFamily: SERIF,
-            fontSize: "16px",
+            fontSize: "14px",
             fontStyle: "italic",
-            color: "#c8bca6",
+            color: UI_CSS.inkSoft,
             align: "center",
-            wordWrap: { width: panelW - 80 },
+            wordWrap: { width: panelW - 72 },
           },
         )
         .setOrigin(0.5),
     );
 
     // Primary footer actions
-    addBtn(-160, 240, 240, "Resume", () => this.resume());
+    addBtn(-160, 240, 240, "Resume", () => this.resume(), true);
     addBtn(160, 240, 260, "Return to Hub", () => {
       this.resume();
       if (this.opts.onReturnToHub) {

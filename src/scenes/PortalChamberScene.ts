@@ -34,6 +34,7 @@ import {
   type WordBodyAnchorHandle,
 } from "../game/livingScene";
 import { preloadSatchelIcons, satchelIconFor } from "../game/ui/satchelIcons";
+import { preloadStorybookUi } from "../game/ui/uiTextures";
 import { cornerTicks, UI_HEX } from "../game/ui/uiTheme";
 import {
   bobWrenSprite,
@@ -267,6 +268,7 @@ export class PortalChamberScene extends Phaser.Scene {
     loadTextureOnce(this, "hub-backdrop", hubBackdrop);
     loadTextureOnce(this, "runa-sprite", runaSprite);
     preloadSatchelIcons(this, this.store.get().satchel ?? []);
+    preloadStorybookUi(this);
     preloadPortraitBusts(this);
     // 8-frame portal swirl, re-aligned by scripts/key_portal_sheet.py so each
     // frame's arch sits at the exact same x/y within its cell — no slide

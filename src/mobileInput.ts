@@ -27,6 +27,14 @@ import {
   toggleMobileWild,
 } from "./game/mobileModifiers";
 
+let suppressFocusUntilMs = 0;
+
+/** Call from interactive Phaser UI buttons (Pause, menu toggles) so the same
+ *  touch gesture does not bubble into `#app` and pop open the soft keyboard. */
+export function suppressNextMobileKeyboardFocus(windowMs = 260): void {
+  suppressFocusUntilMs = Math.max(suppressFocusUntilMs, performance.now() + windowMs);
+}
+
 export const isTouchDevice = (): boolean =>
   typeof window !== "undefined" &&
   typeof window.matchMedia === "function" &&
@@ -48,6 +56,7 @@ export function installMobileKeyboardBridge(onViewportResize?: () => void): void
   const shiftBtn = document.getElementById("mob-shift-btn");
   const wildBtn = document.getElementById("mob-wild-btn");
   const spaceBtn = document.getElementById("mob-space-btn");
+  const escBtn = document.getElementById("mob-esc-btn");
 
   const updateViewportLayout = (): void => {
     const vv = window.visualViewport;
@@ -149,11 +158,13 @@ export function installMobileKeyboardBridge(onViewportResize?: () => void): void
   };
 
   // Synchronous focus inside touchend/click is required by iOS Safari to pop
-  // the soft keyboard reliably. Only trigger when tapping the canvas area.
+  // the soft keyboard reliably. Only trigger when tapping the canvas area and
+  // no interactive Phaser UI button requested suppression.
   if (app) {
     const onCanvasGesture = (e: Event): void => {
       const target = e.target as HTMLElement | null;
       if (target && target.closest("#mobile-dock, #mobile-rotate-tip")) return;
+      if (performance.now() < suppressFocusUntilMs) return;
       focusInputSync();
     };
     app.addEventListener("touchend", onCanvasGesture, { passive: true });
@@ -196,6 +207,10 @@ export function installMobileKeyboardBridge(onViewportResize?: () => void): void
   });
   bindDockButton(spaceBtn, () => {
     dispatchKey(" ");
+  });
+  bindDockButton(escBtn, () => {
+    input.blur();
+    dispatchKey("Escape");
   });
 
   document.addEventListener("visibilitychange", () => {

@@ -45,6 +45,7 @@ import { ConsoleBand } from "../game/ui/consoleBand";
 import { PauseOverlay } from "../game/ui/pauseOverlay";
 import { WaveDirector } from "../game/waveDirector";
 import { preloadSatchelIcons } from "../game/ui/satchelIcons";
+import { preloadStorybookUi } from "../game/ui/uiTextures";
 import {
   addAmbientDrift,
   addBackdropDrift,
@@ -365,6 +366,7 @@ export class SkyIslandScene extends Phaser.Scene {
     loadTextureOnce(this, "sky-companion-lantern-moth", lanternMothSprite);
     loadTextureOnce(this, "band-portrait-runa", runaPortrait);
     preloadSatchelIcons(this, this.store.get().satchel ?? []);
+    preloadStorybookUi(this);
     preloadPortraitBusts(this);
     preloadWren(this);
   }

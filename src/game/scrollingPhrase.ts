@@ -8,9 +8,11 @@
 // typing state, this module owns the moving visuals and the timeout.
 
 import Phaser from "phaser";
+import { getTypingFontFamily, getWordSizeScale } from "./accessibility";
 import { playBodyImpact, playBodyTypePulse, playClaimLine } from "./livingScene";
-import { PALETTE, PALETTE_HEX, SERIF } from "./palette";
+import { PALETTE_HEX, SERIF } from "./palette";
 import { blurAlphaFor, bannerDangerAt, shouldEatSuffix } from "./skyBlur";
+import { isNineSlicePlate, makeParchmentPlate, type UiPlateObject } from "./ui/uiTheme";
 import { playWordCompleteBurst } from "./vfx";
 import { TextWordTarget } from "./wordTarget";
 import type { TypingInputController } from "./typingInput";
@@ -41,16 +43,17 @@ export interface ScrollingPhraseOptions {
   claimLineColor?: number;
 }
 
-const BANNER_PADDING_X = 32;
-const BANNER_PADDING_Y = 18;
+const BANNER_PADDING_X = 56;
+const BANNER_PADDING_Y = 26;
 const BANNER_FONT_SIZE = 30;
 const BANNER_ENTRY_MS = 420;
-const BANNER_WORD_ATTACH_DELAY_MS = 140;
+const BANNER_WORD_ATTACH_DELAY_MS = 90;
 const BANNER_ENTRY_MARGIN_X = 70;
 
 export class ScrollingPhrase {
   private readonly container: Phaser.GameObjects.Container;
   private readonly bannerGfx: Phaser.GameObjects.Graphics;
+  private readonly bannerPlate: UiPlateObject;
   private target: TextWordTarget | null = null;
   private entryTween: Phaser.Tweens.Tween | null = null;
   private scrollTween: Phaser.Tweens.Tween | null = null;
@@ -70,20 +73,20 @@ export class ScrollingPhrase {
 
   constructor(private readonly opts: ScrollingPhraseOptions) {
     const screenW = opts.scene.scale.width;
+    const scaledFontSize = Math.round(BANNER_FONT_SIZE * getWordSizeScale());
 
-    // Measure the phrase's display width so the banner can size to fit.
-    // Use a throwaway text object — Phaser doesn't expose font metrics
-    // independently of a real GameObject.
+    // Measure with the active accessibility font and scale so Large Words /
+    // Atkinson Sans never overflow the scroll plate.
     const measure = opts.scene.add.text(0, 0, opts.phrase, {
-      fontFamily: SERIF,
-      fontSize: `${BANNER_FONT_SIZE}px`,
+      fontFamily: getTypingFontFamily(SERIF),
+      fontSize: `${scaledFontSize}px`,
     });
     const phraseW = measure.width;
     const phraseH = measure.height;
     measure.destroy();
 
-    const bannerW = phraseW + BANNER_PADDING_X * 2;
-    const bannerH = phraseH + BANNER_PADDING_Y * 2;
+    const bannerW = Math.max(190, phraseW + BANNER_PADDING_X * 2);
+    const bannerH = Math.max(76, phraseH + BANNER_PADDING_Y * 2);
     this.bannerW = bannerW;
     this.bannerH = bannerH;
 
@@ -101,49 +104,41 @@ export class ScrollingPhrase {
       .setDepth(20)
       .setAlpha(0);
 
-    // Parchment-style banner — cream with a thin brass border plus small
-    // pennant tails, so it reads as a scroll caught in wind rather than a flat
-    // UI rectangle.
+    // Subtle pennant tails peeking from the painted parchment scroll plaque.
     this.bannerGfx = opts.scene.add.graphics();
-    this.bannerGfx.fillStyle(PALETTE_HEX.cream, 0.82);
+    this.bannerGfx.fillStyle(PALETTE_HEX.cream, 0.72);
     this.bannerGfx.fillTriangle(
       -bannerW / 2 - 22,
       0,
-      -bannerW / 2 + 6,
-      -bannerH / 2 + 8,
-      -bannerW / 2 + 6,
-      bannerH / 2 - 8,
+      -bannerW / 2 + 12,
+      -bannerH / 2 + 14,
+      -bannerW / 2 + 12,
+      bannerH / 2 - 14,
     );
     this.bannerGfx.fillTriangle(
       bannerW / 2 + 22,
       0,
-      bannerW / 2 - 6,
-      -bannerH / 2 + 8,
-      bannerW / 2 - 6,
-      bannerH / 2 - 8,
+      bannerW / 2 - 12,
+      -bannerH / 2 + 14,
+      bannerW / 2 - 12,
+      bannerH / 2 - 14,
     );
-    this.bannerGfx.lineStyle(2, PALETTE_HEX.brass, 0.7);
-    this.bannerGfx.lineBetween(-bannerW / 2 - 22, 0, -bannerW / 2 + 6, -bannerH / 2 + 8);
-    this.bannerGfx.lineBetween(-bannerW / 2 - 22, 0, -bannerW / 2 + 6, bannerH / 2 - 8);
-    this.bannerGfx.lineBetween(bannerW / 2 + 22, 0, bannerW / 2 - 6, -bannerH / 2 + 8);
-    this.bannerGfx.lineBetween(bannerW / 2 + 22, 0, bannerW / 2 - 6, bannerH / 2 - 8);
-    this.bannerGfx.fillStyle(PALETTE_HEX.cream, 0.92);
-    this.bannerGfx.fillRoundedRect(
-      -bannerW / 2,
-      -bannerH / 2,
-      bannerW,
-      bannerH,
-      10,
-    );
-    this.bannerGfx.lineStyle(2, PALETTE_HEX.brass, 0.85);
-    this.bannerGfx.strokeRoundedRect(
-      -bannerW / 2,
-      -bannerH / 2,
-      bannerW,
-      bannerH,
-      10,
-    );
-    this.container.add(this.bannerGfx);
+    this.bannerGfx.lineStyle(2, PALETTE_HEX.brass, 0.72);
+    this.bannerGfx.lineBetween(-bannerW / 2 - 22, 0, -bannerW / 2 + 12, -bannerH / 2 + 14);
+    this.bannerGfx.lineBetween(-bannerW / 2 - 22, 0, -bannerW / 2 + 12, bannerH / 2 - 14);
+    this.bannerGfx.lineBetween(bannerW / 2 + 22, 0, bannerW / 2 - 12, -bannerH / 2 + 14);
+    this.bannerGfx.lineBetween(bannerW / 2 + 22, 0, bannerW / 2 - 12, bannerH / 2 - 14);
+
+    this.bannerPlate = makeParchmentPlate(opts.scene, bannerW, bannerH, { alpha: 0.96 });
+    if (!isNineSlicePlate(this.bannerPlate)) {
+      this.bannerGfx.fillStyle(PALETTE_HEX.cream, 0.92);
+      this.bannerGfx.fillRoundedRect(-bannerW / 2, -bannerH / 2, bannerW, bannerH, 10);
+      this.bannerGfx.lineStyle(2, PALETTE_HEX.brass, 0.85);
+      this.bannerGfx.strokeRoundedRect(-bannerW / 2, -bannerH / 2, bannerW, bannerH, 10);
+      this.container.add(this.bannerGfx);
+    } else {
+      this.container.add([this.bannerGfx, this.bannerPlate]);
+    }
 
     // Body-first arrival: the parchment slides into view, lands, and only then
     // becomes a registered typing target. This keeps the word from floating in
@@ -169,8 +164,8 @@ export class ScrollingPhrase {
     });
     this.flutterTween = opts.scene.tweens.add({
       targets: this.container,
-      scaleX: { from: 0.988, to: 1.012 },
-      scaleY: { from: 1.012, to: 0.992 },
+      scaleX: { from: 0.99, to: 1.01 },
+      scaleY: { from: 1.01, to: 0.994 },
       duration: 1400 + Math.round(bannerW * 0.7),
       delay: opts.delayMs ?? 0,
       yoyo: true,
@@ -316,7 +311,6 @@ export class ScrollingPhrase {
     // Knock feedback at the scene level — caller's onMiss handles Heart
     // drop, camera shake, etc.
     this.opts.onMiss?.();
-    void PALETTE; // keep import live for future tinting work
   }
 
   destroy(): void {

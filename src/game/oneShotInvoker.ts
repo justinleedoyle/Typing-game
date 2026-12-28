@@ -25,6 +25,7 @@ import {
   type EnemyThreat,
   type OffensiveOneShot,
 } from "./oneShotInvocation";
+import { getTypingFontFamily, getWordSizeScale } from "./accessibility";
 import { PALETTE, PALETTE_HEX, SERIF } from "./palette";
 import type { TypingInputController } from "./typingInput";
 import { cornerTicks, framedPlate, UI_HEX } from "./ui/uiTheme";
@@ -106,12 +107,14 @@ export class OneShotInvoker<E> {
   private readonly barW: number;
   private readonly barY: number;
   private readonly wordSize: number;
+  private readonly wordScale: number;
 
   constructor(config: OneShotInvokerConfig<E>) {
     this.cfg = config;
     this.compact = config.compact === true;
-    this.barW = this.compact ? 112 : BAR_W;
-    this.barY = this.compact ? 21 : 18;
+    this.wordScale = Math.min(1.25, getWordSizeScale());
+    this.barW = this.compact ? Math.round(126 * this.wordScale) : BAR_W;
+    this.barY = this.compact ? 22 : 18;
     this.wordSize = this.compact ? 22 : 30;
     if (config.available.length === 0) return; // inert — no relics
 
@@ -163,14 +166,14 @@ export class OneShotInvoker<E> {
       .setDepth(1500)
       .setAlpha(0); // hidden until a wave is live
 
-    const titleY = this.compact ? -23 : -34;
+    const titleY = this.compact ? -24 : -34;
     const wordOffsetY = this.compact ? 1 : -8;
 
     // Compact (console band): a card plate behind the title/word/bar so each
     // one-shot reads as a distinct, pickable card sitting in the band.
     if (this.compact) {
-      const cw = this.barW + 30;
-      const ch = 70;
+      const cw = this.barW + 34;
+      const ch = 74;
       const card = framedPlate(scene, cw, ch, {
         fill: UI_HEX.panel,
         fillAlpha: 0.92,
@@ -202,8 +205,8 @@ export class OneShotInvoker<E> {
   ): Widget {
     const inv = INVOCATIONS[effect];
     const { scene } = this.cfg;
-    const cardW = this.compact ? this.barW + 30 : this.barW + 90;
-    const cardH = this.compact ? 70 : 92;
+    const cardW = this.compact ? this.barW + 34 : this.barW + 90;
+    const cardH = this.compact ? 74 : 92;
     const titleText = scene.add
       .text(0, titleY, inv.title, {
         fontFamily: SERIF,
@@ -216,8 +219,8 @@ export class OneShotInvoker<E> {
     // when ready, set to a "spent" line once fired.
     const placeholder = scene.add
       .text(0, wordOffsetY, inv.word, {
-        fontFamily: SERIF,
-        fontSize: `${this.wordSize}px`,
+        fontFamily: getTypingFontFamily(SERIF),
+        fontSize: `${Math.round(this.wordSize * this.wordScale)}px`,
         color: PALETTE.dim,
       })
       .setOrigin(0.5);
@@ -314,11 +317,18 @@ export class OneShotInvoker<E> {
         if (w.state !== "spent") this.pulseCard(w, "enter");
       }
       w.wasVisible = true;
-    } else {
-      this.cfg.scene.tweens.killTweensOf(w.container);
-      w.container.setAlpha(0).setScale(1);
+    } else if (w.wasVisible) {
       w.wasVisible = false;
       w.lastChargeTier = -1;
+      this.cfg.scene.tweens.killTweensOf(w.container);
+      this.cfg.scene.tweens.add({
+        targets: w.container,
+        alpha: 0,
+        scaleX: 0.98,
+        scaleY: 0.98,
+        duration: 180,
+        ease: "Sine.easeOut",
+      });
     }
   }
 
@@ -347,6 +357,7 @@ export class OneShotInvoker<E> {
       x: w.wordX,
       y: w.wordY,
       fontSize: this.wordSize,
+      scrollFactor: 0,
       // Above gameplay targets so an idle "t" claims the toll, not a stray.
       priority: 100,
       // The card itself lives in the console band at depth 1500; the live word

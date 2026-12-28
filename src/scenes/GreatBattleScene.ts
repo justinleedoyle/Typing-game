@@ -10,7 +10,8 @@ import { NarrationManager } from "../game/narrationManager";
 import { ConsoleBand } from "../game/ui/consoleBand";
 import { PauseOverlay } from "../game/ui/pauseOverlay";
 import { preloadSatchelIcons } from "../game/ui/satchelIcons";
-import { cornerTicks, UI_CSS, UI_HEX } from "../game/ui/uiTheme";
+import { preloadStorybookUi } from "../game/ui/uiTextures";
+import { cornerTicks, UI_CSS, UI_HEX, UI_TEXTURES } from "../game/ui/uiTheme";
 import {
   flashDamageVignette,
   playCameraShake,
@@ -523,7 +524,6 @@ export class GreatBattleScene extends Phaser.Scene {
   // HUD
   private candleGroup!: Phaser.GameObjects.Container;
   private wallWard?: Phaser.GameObjects.Container;
-  private wallWardFlames: Phaser.GameObjects.Graphics[] = [];
   private wrenDefender?: Phaser.GameObjects.Container;
   private wrenDefenderSprite?: WrenSprite;
   private drawnCandles: number | null = null;
@@ -622,7 +622,6 @@ export class GreatBattleScene extends Phaser.Scene {
     this.candles = WAVE_CANDLES;
     this.drawnCandles = -1;
     this.wallWard = undefined;
-    this.wallWardFlames = [];
     this.wrenDefender = undefined;
     this.wrenDefenderSprite = undefined;
     this.allySprites = new Map();
@@ -667,6 +666,7 @@ export class GreatBattleScene extends Phaser.Scene {
     attachLoadingOverlay(this, "Lighting the Holdfast wall…");
     loadTextureOnce(this, "great-battle-backdrop", greatBattleBackdrop);
     loadTextureOnce(this, "band-portrait-runa", runaPortrait);
+    preloadStorybookUi(this);
     loadTextureOnce(this, "finale-wolf-pack", finaleWolfSprite);
     loadTextureOnce(this, "finale-bell-ghost", finaleBellGhostSprite);
     loadTextureOnce(this, "finale-forge-golem", finaleGolemSprite);
@@ -772,7 +772,7 @@ export class GreatBattleScene extends Phaser.Scene {
       passiveIconIds: [],
       maxOneShots: 0,
       satchelLabel: "",
-      showMeterShelf: false,
+      showMeterShelf: true,
       showAnsweringKeepsake: true,
     });
     const band = this.band;
@@ -786,11 +786,11 @@ export class GreatBattleScene extends Phaser.Scene {
       onSpeak: (speakerName) => this.attendSpeaker(speakerName),
     });
 
-    // Candle HUD, docked into the band.
+    // Candle HUD, docked centered inside the left carved shelf beside Runa.
     const satchel = this.effectiveSatchel();
-    const meterY = band.bandTopY + 112;
-    const candleX = band.satchelAnchor.x + 90;
-    this.candleGroup = this.add.container(candleX, meterY).setDepth(1500);
+    const meterY = band.bandTopY + 114;
+    const candleX = 310;
+    this.candleGroup = this.add.container(candleX, meterY).setDepth(1500).setScrollFactor(0);
     const finaleHudLabel: Phaser.Types.GameObjects.Text.TextStyle = {
       fontFamily: SERIF,
       fontStyle: "italic",
@@ -798,9 +798,10 @@ export class GreatBattleScene extends Phaser.Scene {
       color: "#a59b89",
     };
     const candleLabel = this.add
-      .text(candleX, meterY - 40, "candles", finaleHudLabel)
+      .text(candleX, band.bandTopY + 58, "candles", finaleHudLabel)
       .setOrigin(0.5)
-      .setDepth(1500);
+      .setDepth(1500)
+      .setScrollFactor(0);
     this.redrawCandles();
     this.stageFinaleMeterObject(candleLabel, 70, { offsetY: 5 });
     this.stageFinaleMeterObject(this.candleGroup, 95, { offsetY: 8 });
@@ -1926,7 +1927,6 @@ export class GreatBattleScene extends Phaser.Scene {
 
   private drawWallWard(): void {
     this.wallWard?.destroy();
-    this.wallWardFlames = [];
 
     const ward = this.add
       .container(WALL_WARD.x, WALL_WARD.y)
@@ -1968,47 +1968,15 @@ export class GreatBattleScene extends Phaser.Scene {
     }
 
     ward.add(base);
-
-    for (let i = 0; i < WAVE_CANDLES; i++) {
-      const flame = this.add.graphics().setPosition((i - 1) * 92, 4);
-      this.wallWardFlames.push(flame);
-      ward.add(flame);
-    }
-
     this.wallWard = ward;
     this.redrawWallWardCandles();
   }
 
   private redrawWallWardCandles(): void {
-    for (let i = 0; i < this.wallWardFlames.length; i++) {
-      const flame = this.wallWardFlames[i]!;
-      const lit = i < this.candles;
-      flame.clear();
-      flame.fillStyle(0x0b0908, 0.34);
-      flame.fillEllipse(0, 25, 42, 12);
-      flame.fillStyle(UI_HEX.panel, 0.48);
-      flame.fillRoundedRect(-19, 5, 38, 14, 5);
-      flame.lineStyle(1, UI_HEX.brass, lit ? 0.42 : 0.22);
-      flame.strokeRoundedRect(-19, 5, 38, 14, 5);
-      flame.lineStyle(2, lit ? UI_HEX.brass : 0x746957, lit ? 0.44 : 0.24);
-      flame.lineBetween(-13, 5, -5, -3);
-      flame.lineBetween(13, 5, 5, -3);
-      flame.fillStyle(lit ? 0xe8dcb5 : 0x4a4236, lit ? 0.9 : 0.56);
-      flame.fillRoundedRect(-5, -20, 10, 25, 3);
-      flame.fillStyle(0x1f170f, lit ? 0.9 : 0.6);
-      flame.fillRect(-1, -26, 2, 7);
-      if (lit) {
-        flame.fillStyle(0xf2be68, 0.18);
-        flame.fillEllipse(0, -30, 32, 42);
-        flame.fillStyle(PALETTE_HEX.ember, 0.78);
-        flame.fillEllipse(0, -34, 11, 21);
-        flame.fillStyle(0xffe5a0, 0.44);
-        flame.fillEllipse(0, -37, 6, 13);
-      } else {
-        flame.lineStyle(1, 0x746957, 0.3);
-        flame.lineBetween(-8, -23, 8, -14);
-      }
-    }
+    const ward = this.wallWard;
+    if (!ward?.scene) return;
+    const ratio = Math.max(0, Math.min(1, this.candles / Math.max(1, WAVE_CANDLES)));
+    ward.setAlpha(0.28 + 0.5 * ratio);
   }
 
   private playWallWardPulse(
@@ -2050,7 +2018,6 @@ export class GreatBattleScene extends Phaser.Scene {
     const ward = this.wallWard;
     if (!ward?.active) return;
     this.wallWard = undefined;
-    this.wallWardFlames = [];
     this.tweens.killTweensOf(ward);
     this.tweens.add({
       targets: ward,
@@ -2161,26 +2128,42 @@ export class GreatBattleScene extends Phaser.Scene {
   private redrawCandles(): void {
     const previous = this.drawnCandles;
     this.candleGroup.removeAll(true);
+    const hasArt = this.textures.exists(UI_TEXTURES.hudCandle);
     for (let i = 0; i < WAVE_CANDLES; i++) {
       const lit = i < this.candles;
-      const x = (i - (WAVE_CANDLES - 1) / 2) * 26;
-      const g = this.add.graphics();
-      // Candle body
-      g.fillStyle(0xe8dcb5, 1);
-      g.fillRect(x - 4, -10, 8, 28);
-      // Wick
-      g.fillStyle(0x2a1f12, 1);
-      g.fillRect(x - 1, -16, 2, 6);
-      if (lit) {
-        g.fillStyle(PALETTE_HEX.ember, 1);
-        g.fillEllipse(x, -22, 10, 16);
-        g.fillStyle(PALETTE_HEX.brass, 1);
-        g.fillEllipse(x, -22, 5, 10);
+      const x = (i - (WAVE_CANDLES - 1) / 2) * (hasArt ? 54 : 26);
+      if (hasArt) {
+        if (lit) {
+          const glow = this.add.graphics();
+          glow.fillStyle(0xf6c25b, 0.28);
+          glow.fillCircle(x, -18, 28);
+          this.candleGroup.add(glow);
+        }
+        const img = this.add.image(x, 30, UI_TEXTURES.hudCandle).setOrigin(0.5, 1);
+        img.setScale(68 / Math.max(1, img.height));
+        if (!lit) {
+          img.setTint(0x524942).setAlpha(0.4);
+        }
+        this.candleGroup.add(img);
       } else {
-        g.fillStyle(0x8a8275, 0.45);
-        g.fillEllipse(x, -22, 6, 10);
+        const g = this.add.graphics();
+        // Candle body
+        g.fillStyle(0xe8dcb5, 1);
+        g.fillRect(x - 4, -10, 8, 28);
+        // Wick
+        g.fillStyle(0x2a1f12, 1);
+        g.fillRect(x - 1, -16, 2, 6);
+        if (lit) {
+          g.fillStyle(PALETTE_HEX.ember, 1);
+          g.fillEllipse(x, -22, 10, 16);
+          g.fillStyle(PALETTE_HEX.brass, 1);
+          g.fillEllipse(x, -22, 5, 10);
+        } else {
+          g.fillStyle(0x8a8275, 0.45);
+          g.fillEllipse(x, -22, 6, 10);
+        }
+        this.candleGroup.add(g);
       }
-      this.candleGroup.add(g);
     }
     if (previous !== null && previous !== this.candles) {
       pulseUiObject(this, this.candleGroup, { scale: 1.14 });

@@ -11,7 +11,7 @@ import { ConsoleBand } from "../game/ui/consoleBand";
 import { PauseOverlay } from "../game/ui/pauseOverlay";
 import { preloadSatchelIcons } from "../game/ui/satchelIcons";
 import { preloadStorybookUi } from "../game/ui/uiTextures";
-import { cornerTicks, UI_CSS, UI_HEX, UI_TEXTURES } from "../game/ui/uiTheme";
+import { cornerTicks, makeParchmentPlate, UI_CSS, UI_HEX, UI_TEXTURES } from "../game/ui/uiTheme";
 import {
   flashDamageVignette,
   playCameraShake,
@@ -71,6 +71,7 @@ import {
   makeWrenSprite,
   playWrenHurt,
   preloadWren,
+  setWrenAmbientTint,
   type WrenSprite,
 } from "../game/wren";
 import { playBellToll } from "../audio/bellToll";
@@ -79,6 +80,7 @@ import { loadTextureOnce, preloadPortraitBusts } from "../game/assets";
 import { attachLoadingOverlay } from "../game/ui/loadingOverlay";
 import { playCameraPunch, playHitStop } from "../game/vfx";
 import greatBattleBackdrop from "../../art/references/great-battle-clean.webp";
+import againScarProp from "../../art/battle/props/again-scar.webp";
 import runaPortrait from "../../art/runa/runa-front.webp";
 import finaleWolfSprite from "../../art/wolf/wolf-pack.webp";
 import finaleBellGhostSprite from "../../art/bell/ghost.webp";
@@ -665,6 +667,7 @@ export class GreatBattleScene extends Phaser.Scene {
   preload(): void {
     attachLoadingOverlay(this, "Lighting the Holdfast wall…");
     loadTextureOnce(this, "great-battle-backdrop", greatBattleBackdrop);
+    loadTextureOnce(this, "battle-prop-again-scar", againScarProp);
     loadTextureOnce(this, "band-portrait-runa", runaPortrait);
     preloadStorybookUi(this);
     loadTextureOnce(this, "finale-wolf-pack", finaleWolfSprite);
@@ -2048,7 +2051,7 @@ export class GreatBattleScene extends Phaser.Scene {
     const displayHeight = 204;
     const scale = displayHeight / sprite.height;
     sprite.setScale(scale);
-    sprite.setTint(0xe5e0d4);
+    setWrenAmbientTint(sprite, 0xd8d0dc);
     c.add(sprite);
 
     this.wrenDefender = c;
@@ -2203,7 +2206,7 @@ export class GreatBattleScene extends Phaser.Scene {
 
   private stageWallAllies(satchel: readonly string[]): void {
     const siblingKey =
-      this.store.get().wrenGender === "boy" && this.textures.exists("finale-ally-magnus")
+      this.store.get().wrenGender === "girl" && this.textures.exists("finale-ally-magnus")
         ? "finale-ally-magnus"
         : "finale-ally-sibling";
     const specs: Array<{ id: string; key: string; required: boolean; x: number; y: number; h: number }> = [
@@ -2219,6 +2222,9 @@ export class GreatBattleScene extends Phaser.Scene {
       if (!s.required || !this.textures.exists(s.key)) continue;
       const img = this.add.image(s.x, s.y, s.key).setOrigin(0.5, 1).setDepth(1.5).setAlpha(0);
       img.setScale(s.h / img.height);
+      if (s.id !== "ghost-king" && s.id !== "etta") {
+        img.setTint(0xe0d6e4);
+      }
       if (s.x > this.scale.width / 2) img.setFlipX(true);
       this.allySprites.set(s.id, img);
       this.tweens.add({ targets: img, alpha: 0.9, duration: 750, ease: "Sine.easeOut" });
@@ -4807,50 +4813,58 @@ export class GreatBattleScene extends Phaser.Scene {
       .setAlpha(0)
       .setScale(0.92);
 
-    const scar = this.add.graphics();
-    scar.fillStyle(0x05040a, 0.4);
-    scar.fillPoints([
-      new Phaser.Geom.Point(-194, 18),
-      new Phaser.Geom.Point(-148, -7),
-      new Phaser.Geom.Point(-82, 4),
-      new Phaser.Geom.Point(-28, -12),
-      new Phaser.Geom.Point(36, 1),
-      new Phaser.Geom.Point(92, -9),
-      new Phaser.Geom.Point(154, 5),
-      new Phaser.Geom.Point(196, 22),
-      new Phaser.Geom.Point(132, 34),
-      new Phaser.Geom.Point(52, 29),
-      new Phaser.Geom.Point(-26, 37),
-      new Phaser.Geom.Point(-112, 31),
-    ], true);
-    scar.fillStyle(0x21172f, 0.38);
-    scar.fillTriangle(-142, 5, -112, -30, -86, 11);
-    scar.fillTriangle(-32, 3, -6, -42, 20, 6);
-    scar.fillTriangle(86, 7, 118, -25, 142, 14);
+    if (this.textures.exists("battle-prop-again-scar")) {
+      const scarImg = this.add
+        .image(0, 6, "battle-prop-again-scar")
+        .setOrigin(0.5, 0.5);
+      scarImg.setScale(420 / scarImg.width);
+      remnant.add(scarImg);
+    } else {
+      const scar = this.add.graphics();
+      scar.fillStyle(0x05040a, 0.4);
+      scar.fillPoints([
+        new Phaser.Geom.Point(-194, 18),
+        new Phaser.Geom.Point(-148, -7),
+        new Phaser.Geom.Point(-82, 4),
+        new Phaser.Geom.Point(-28, -12),
+        new Phaser.Geom.Point(36, 1),
+        new Phaser.Geom.Point(92, -9),
+        new Phaser.Geom.Point(154, 5),
+        new Phaser.Geom.Point(196, 22),
+        new Phaser.Geom.Point(132, 34),
+        new Phaser.Geom.Point(52, 29),
+        new Phaser.Geom.Point(-26, 37),
+        new Phaser.Geom.Point(-112, 31),
+      ], true);
+      scar.fillStyle(0x21172f, 0.38);
+      scar.fillTriangle(-142, 5, -112, -30, -86, 11);
+      scar.fillTriangle(-32, 3, -6, -42, 20, 6);
+      scar.fillTriangle(86, 7, 118, -25, 142, 14);
 
-    scar.lineStyle(2, 0xd4b8ff, 0.4);
-    for (const crack of [
-      [-182, 18, -120, 6, -70, 15],
-      [-96, 28, -38, 8, 18, 20],
-      [24, 20, 78, 5, 152, 18],
-      [-8, -5, -2, -26, 6, -39],
-    ] as const) {
-      scar.beginPath();
-      scar.moveTo(crack[0], crack[1]);
-      scar.lineTo(crack[2], crack[3]);
-      scar.lineTo(crack[4], crack[5]);
-      scar.strokePath();
+      scar.lineStyle(2, 0xd4b8ff, 0.4);
+      for (const crack of [
+        [-182, 18, -120, 6, -70, 15],
+        [-96, 28, -38, 8, 18, 20],
+        [24, 20, 78, 5, 152, 18],
+        [-8, -5, -2, -26, 6, -39],
+      ] as const) {
+        scar.beginPath();
+        scar.moveTo(crack[0], crack[1]);
+        scar.lineTo(crack[2], crack[3]);
+        scar.lineTo(crack[4], crack[5]);
+        scar.strokePath();
+      }
+      scar.lineStyle(1, UI_HEX.brass, 0.28);
+      scar.lineBetween(-146, 24, -78, 14);
+      scar.lineBetween(42, 16, 116, 25);
+      scar.fillStyle(0xd4b8ff, 0.24);
+      scar.fillCircle(-64, 13, 4);
+      scar.fillCircle(74, 10, 3.5);
+      scar.fillStyle(UI_HEX.brass, 0.24);
+      scar.fillCircle(164, 20, 3);
+
+      remnant.add(scar);
     }
-    scar.lineStyle(1, UI_HEX.brass, 0.28);
-    scar.lineBetween(-146, 24, -78, 14);
-    scar.lineBetween(42, 16, 116, 25);
-    scar.fillStyle(0xd4b8ff, 0.24);
-    scar.fillCircle(-64, 13, 4);
-    scar.fillCircle(74, 10, 3.5);
-    scar.fillStyle(UI_HEX.brass, 0.24);
-    scar.fillCircle(164, 20, 3);
-
-    remnant.add(scar);
     this.tweens.add({
       targets: remnant,
       alpha: 0.82,
@@ -5143,14 +5157,21 @@ export class GreatBattleScene extends Phaser.Scene {
       this.tweens.add({ targets: runa, alpha: 0.96, duration: 900 });
     }
 
-    const plate = this.add.graphics().setDepth(5);
-    plate.fillStyle(UI_HEX.parchment, 0.94);
-    plate.fillRoundedRect(width * 0.35, 280, 960, 290, 14);
-    plate.lineStyle(2.5, UI_HEX.brass, 0.9);
-    plate.strokeRoundedRect(width * 0.35, 280, 960, 290, 14);
+    const plateCx = width * 0.35 + 480;
+    const plateCy = 425;
+    const plate = makeParchmentPlate(this, 960, 300, { alpha: 0.98 })
+      .setPosition(plateCx, plateCy)
+      .setDepth(5);
+    void plate;
+    if (this.textures.exists(UI_TEXTURES.waxSeal)) {
+      this.add
+        .image(plateCx, 280, UI_TEXTURES.waxSeal)
+        .setDisplaySize(56, 56)
+        .setDepth(6);
+    }
 
     this.add
-      .text(width * 0.35 + 480, 340, "Dawn Over Holdfast", {
+      .text(plateCx, 344, "Dawn Over Holdfast", {
         fontFamily: SERIF,
         fontSize: "46px",
         color: UI_CSS.ink,
@@ -5159,7 +5180,7 @@ export class GreatBattleScene extends Phaser.Scene {
       .setDepth(6);
     this.add
       .text(
-        width * 0.35 + 480,
+        plateCx,
         452,
         "“The ink dries warm this morning. Every realm you answered remembers its own voice again — and for the first time in a hundred quiet years, I do not need to keep watch alone.”\n— Runa",
         {
@@ -5290,17 +5311,39 @@ export class GreatBattleScene extends Phaser.Scene {
     this.cameras.main.fadeIn(500, 11, 10, 15);
 
     const plateW = 980;
-    const plateH = 660;
+    const plateH = 680;
     const plate = this.add.container(this.scale.width / 2, 470).setDepth(1).setAlpha(0);
+    if (this.textures.exists(UI_TEXTURES.consoleWood)) {
+      const wood = this.add.image(0, 0, UI_TEXTURES.consoleWood).setAlpha(0.76);
+      const srcW = wood.width;
+      const srcH = wood.height;
+      const topCut = Math.round(srcH * 0.28);
+      const cropH = srcH - topCut;
+      const scaleX = plateW / srcW;
+      const scaleY = plateH / cropH;
+      wood
+        .setCrop(0, topCut, srcW, cropH)
+        .setScale(scaleX, scaleY)
+        .setY(-(topCut * scaleY) / 2);
+      wood.setTint(0xc8b49a);
+      plate.add(wood);
+    }
     const bg = this.add.graphics();
-    bg.fillStyle(UI_HEX.panel, 0.84);
+    bg.fillStyle(0x140f0c, 0.68);
     bg.fillRoundedRect(-plateW / 2, -plateH / 2, plateW, plateH, 12);
-    bg.lineStyle(3, UI_HEX.brass, 0.82);
+    bg.lineStyle(3, UI_HEX.brass, 0.88);
     bg.strokeRoundedRect(-plateW / 2, -plateH / 2, plateW, plateH, 12);
-    bg.lineStyle(1, UI_HEX.parchment, 0.2);
+    bg.lineStyle(1, UI_HEX.parchment, 0.22);
     bg.strokeRoundedRect(-plateW / 2 + 12, -plateH / 2 + 12, plateW - 24, plateH - 24, 9);
     plate.add(bg);
     plate.add(cornerTicks(this, plateW, plateH, { inset: 12, size: 20, width: 3 }));
+    if (this.textures.exists(UI_TEXTURES.waxSeal)) {
+      plate.add(
+        this.add
+          .image(0, -plateH / 2 + 4, UI_TEXTURES.waxSeal)
+          .setDisplaySize(64, 64),
+      );
+    }
     this.tweens.add({ targets: plate, alpha: 1, duration: 700, ease: "Sine.easeOut" });
 
     const lines: Array<{ text: string; y: number; fontSize: string; color: string; delay: number }> = [

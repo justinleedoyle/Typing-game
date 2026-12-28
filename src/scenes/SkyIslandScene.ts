@@ -79,8 +79,10 @@ import {
   playWrenFocus,
   playWrenHurt,
   preloadWren,
+  setWrenAmbientTint,
   type WrenSprite,
 } from "../game/wren";
+import { makeParchmentPlate, UI_TEXTURES } from "../game/ui/uiTheme";
 import { loadTextureOnce, preloadPortraitBusts } from "../game/assets";
 import { attachLoadingOverlay } from "../game/ui/loadingOverlay";
 import skyIslandBackdrop from "../../art/references/sky-island-clean.webp";
@@ -90,6 +92,9 @@ import scholarSpiritSprite from "../../art/sky/scholar-spirit.webp";
 import ettaSprite from "../../art/sky/etta.webp";
 import runaPortrait from "../../art/runa/runa-front.webp";
 import lanternMothSprite from "../../art/companions/lantern-moth.webp";
+import skyBridgeProp from "../../art/sky/props/moss-bridge-stones.webp";
+import skyFlagstonesProp from "../../art/sky/props/moss-flagstones.webp";
+import skyLanternProp from "../../art/sky/props/sky-lantern.webp";
 
 // Danger ramps in over the LAST 60% of a spirit's advance — earlier portion
 // stays cream so players can read the word, then it shifts red as the spirit
@@ -241,7 +246,7 @@ export class SkyIslandScene extends Phaser.Scene {
   private templeLanternPips: Phaser.GameObjects.Graphics[] = [];
   /** Lantern light-beam graphics. Drawn on the first temple, destroyed in
    *  scene shutdown — they persist across all five temples. */
-  private templeLanterns: Phaser.GameObjects.Graphics[] = [];
+  private templeLanterns: Phaser.GameObjects.GameObject[] = [];
   private warmLightCueShown = false;
   private graceSaveNoticed = false;
 
@@ -296,7 +301,7 @@ export class SkyIslandScene extends Phaser.Scene {
   private pathCue: Phaser.GameObjects.Container | null = null;
   private pathCueBeat: (typeof PATH_BEATS)[number] | null = null;
   private pathWordAnchors: WordBodyAnchorHandle[] = [];
-  private ambientLanterns: Phaser.GameObjects.Graphics[] = [];
+  private ambientLanterns: Array<Phaser.GameObjects.Graphics | Phaser.GameObjects.Image> = [];
   private revisitMemoryCue: Phaser.GameObjects.Container | null = null;
   private revisitMemoryWordAnchor: WordBodyAnchorHandle | null = null;
 
@@ -365,6 +370,9 @@ export class SkyIslandScene extends Phaser.Scene {
     loadTextureOnce(this, "etta", ettaSprite);
     loadTextureOnce(this, "sky-companion-lantern-moth", lanternMothSprite);
     loadTextureOnce(this, "band-portrait-runa", runaPortrait);
+    loadTextureOnce(this, "sky-prop-bridge", skyBridgeProp);
+    loadTextureOnce(this, "sky-prop-flagstones", skyFlagstonesProp);
+    loadTextureOnce(this, "sky-prop-lantern", skyLanternProp);
     preloadSatchelIcons(this, this.store.get().satchel ?? []);
     preloadStorybookUi(this);
     preloadPortraitBusts(this);
@@ -957,6 +965,13 @@ export class SkyIslandScene extends Phaser.Scene {
       .container(this.scale.width / 2 - 92, SKY_BALANCE_CUE_Y)
       .setDepth(-1)
       .setAlpha(0);
+    if (this.textures.exists("sky-prop-bridge")) {
+      c.add(addLocalGroundShadow(this, 310, 30, { x: -135, y: 24, alpha: 0.22 }));
+      const bridge = this.add.image(-142, 6, "sky-prop-bridge").setOrigin(0.5, 0.5);
+      bridge.setScale(350 / bridge.width);
+      c.add(bridge);
+      return c;
+    }
     const stones = this.add.graphics().setAngle(-3);
     const footholds = [
       {
@@ -1053,22 +1068,40 @@ export class SkyIslandScene extends Phaser.Scene {
     cord.lineBetween(0, -250, 0, -55);
     cord.lineStyle(1.5, 0x9b7d57, 0.66);
     cord.lineBetween(0, -250, 0, -55);
-    cord.lineStyle(2.4, 0x6f4f2a, 0.72);
-    cord.lineBetween(-42, -55, 42, -55);
-    cord.lineStyle(1, 0xe2bb68, 0.54);
-    cord.lineBetween(-31, -51, 31, -51);
-    cord.fillStyle(0x3d2d20, 0.94);
-    cord.fillCircle(0, -55, 5);
-    cord.lineStyle(1.2, 0xc9a14a, 0.64);
-    cord.strokeCircle(0, -55, 4.5);
     c.add(cord);
 
     const glow = this.add.graphics();
-    glow.fillStyle(0xf5c842, 0.1);
-    glow.fillEllipse(0, -8, 136, 124);
-    glow.fillStyle(0xffe4a2, 0.08);
-    glow.fillEllipse(0, -7, 94, 100);
+    glow.fillStyle(0xf5c842, 0.14);
+    glow.fillEllipse(0, -4, 136, 128);
+    glow.fillStyle(0xffe4a2, 0.1);
+    glow.fillEllipse(0, -4, 94, 102);
     c.add(glow);
+
+    if (this.textures.exists("sky-prop-lantern")) {
+      const lantern = this.add.image(0, -64, "sky-prop-lantern").setOrigin(0.5, 0.06);
+      lantern.setScale(132 / lantern.height);
+      lantern.setAngle(-1.2);
+      c.add(lantern);
+      this.tweens.add({
+        targets: glow,
+        alpha: { from: 0.74, to: 1 },
+        scaleX: 1.035,
+        scaleY: 1.05,
+        duration: 1250,
+        yoyo: true,
+        repeat: -1,
+        ease: "Sine.easeInOut",
+      });
+      this.tweens.add({
+        targets: lantern,
+        angle: 1.2,
+        duration: 2100,
+        yoyo: true,
+        repeat: -1,
+        ease: "Sine.easeInOut",
+      });
+      return c;
+    }
 
     const paper = this.add.graphics();
     paper.fillStyle(0x332419, 0.88);
@@ -1131,6 +1164,13 @@ export class SkyIslandScene extends Phaser.Scene {
 
   private drawSteppingStonesCue(): Phaser.GameObjects.Container {
     const c = this.add.container(this.scale.width / 2 + 36, SKY_STEPPING_CUE_Y).setDepth(-1).setAlpha(0);
+    if (this.textures.exists("sky-prop-flagstones")) {
+      c.add(addLocalGroundShadow(this, 310, 26, { y: 26, alpha: 0.22 }));
+      const stonesImg = this.add.image(0, 6, "sky-prop-flagstones").setOrigin(0.5, 0.5);
+      stonesImg.setScale(340 / stonesImg.width);
+      c.add(stonesImg);
+      return c;
+    }
     const stones = this.add.graphics();
     const stoneSpecs = [
       {
@@ -1741,47 +1781,51 @@ export class SkyIslandScene extends Phaser.Scene {
    *  the phrase target so the (equal-depth) text renders on top of it. */
   private drawSealedScroll(cx: number, cy: number): Phaser.GameObjects.Container {
     const c = this.add.container(cx, cy);
-    const shadow = this.add.graphics();
-    const g = this.add.graphics();
     const w = 920;
-    const h = 120;
+    const h = 128;
+    const shadow = this.add.graphics();
     shadow.fillStyle(0x05030a, 0.28);
     shadow.fillRoundedRect(-w / 2 + 10, -h / 2 + 14, w, h, 14);
     c.add(shadow);
-    // Hanging cords/pins: the scroll is "pinned in still air", not a loose UI
-    // card. Keep these subtle so the phrase remains the focal point.
-    g.lineStyle(2, 0xc9a14a, 0.38);
-    g.lineBetween(-w / 2 + 110, -h / 2 - 58, -w / 2 + 76, -h / 2 + 8);
-    g.lineBetween(w / 2 - 110, -h / 2 - 58, w / 2 - 76, -h / 2 + 8);
-    g.fillStyle(0xc9a14a, 0.66);
-    g.fillCircle(-w / 2 + 110, -h / 2 - 58, 6);
-    g.fillCircle(w / 2 - 110, -h / 2 - 58, 6);
-    g.fillStyle(0xf3ead2, 0.95);
-    g.fillRoundedRect(-w / 2, -h / 2, w, h, 14);
-    g.fillStyle(0xe1d2ad, 0.55);
-    g.fillTriangle(-w / 2 + 18, -h / 2 + 12, -w / 2 + 66, -h / 2 + 12, -w / 2 + 18, -h / 2 + 46);
-    g.fillTriangle(w / 2 - 18, h / 2 - 12, w / 2 - 66, h / 2 - 12, w / 2 - 18, h / 2 - 46);
-    g.lineStyle(3, 0xc9a14a, 0.9);
-    g.strokeRoundedRect(-w / 2, -h / 2, w, h, 14);
-    // Rolled ends.
-    g.fillStyle(0xc9a14a, 0.85);
-    g.fillRoundedRect(-w / 2 - 14, -h / 2 - 6, 14, h + 12, 6);
-    g.fillRoundedRect(w / 2, -h / 2 - 6, 14, h + 12, 6);
-    g.lineStyle(2, 0x8a7060, 0.55);
-    g.lineBetween(-w / 2 + 34, -h / 2 + 22, w / 2 - 34, -h / 2 + 22);
-    g.lineBetween(-w / 2 + 34, h / 2 - 22, w / 2 - 34, h / 2 - 22);
-    c.add(g);
-    // Wax seal motif at the bottom edge (centered on its own origin so pulse stays anchored).
-    const seal = this.add.graphics().setPosition(0, h / 2 - 8);
-    seal.fillStyle(0xa33b2a, 0.9);
-    seal.fillCircle(0, 0, 16);
-    seal.fillStyle(0x7a2a1e, 0.9);
-    seal.fillCircle(0, 0, 8);
+    // Hanging cords/pins: the scroll is "pinned in still air".
+    const cords = this.add.graphics();
+    cords.lineStyle(2, 0xc9a14a, 0.42);
+    cords.lineBetween(-w / 2 + 110, -h / 2 - 58, -w / 2 + 76, -h / 2 + 8);
+    cords.lineBetween(w / 2 - 110, -h / 2 - 58, w / 2 - 76, -h / 2 + 8);
+    cords.fillStyle(0xc9a14a, 0.72);
+    cords.fillCircle(-w / 2 + 110, -h / 2 - 58, 6);
+    cords.fillCircle(w / 2 - 110, -h / 2 - 58, 6);
+    c.add(cords);
+
+    c.add(makeParchmentPlate(this, w, h, { alpha: 0.99 }));
+
+    const caps = this.add.graphics();
+    caps.fillStyle(0x8e6b32, 0.92);
+    caps.fillRoundedRect(-w / 2 - 14, -h / 2 - 4, 14, h + 8, 6);
+    caps.fillRoundedRect(w / 2, -h / 2 - 4, 14, h + 8, 6);
+    caps.lineStyle(1.5, 0xe8c878, 0.65);
+    caps.strokeRoundedRect(-w / 2 - 14, -h / 2 - 4, 14, h + 8, 6);
+    caps.strokeRoundedRect(w / 2, -h / 2 - 4, 14, h + 8, 6);
+    c.add(caps);
+
+    let seal: Phaser.GameObjects.GameObject;
+    if (this.textures.exists(UI_TEXTURES.waxSeal)) {
+      seal = this.add
+        .image(0, 56, UI_TEXTURES.waxSeal)
+        .setDisplaySize(44, 44);
+    } else {
+      const g = this.add.graphics().setPosition(0, h / 2 - 8);
+      g.fillStyle(0xa33b2a, 0.9);
+      g.fillCircle(0, 0, 16);
+      g.fillStyle(0x7a2a1e, 0.9);
+      g.fillCircle(0, 0, 8);
+      seal = g;
+    }
     c.add(seal);
     this.tweens.add({
       targets: seal,
-      scaleX: 1.08,
-      scaleY: 1.08,
+      scaleX: seal instanceof Phaser.GameObjects.Image ? seal.scaleX * 1.08 : 1.08,
+      scaleY: seal instanceof Phaser.GameObjects.Image ? seal.scaleY * 1.08 : 1.08,
       duration: 1300,
       yoyo: true,
       repeat: -1,
@@ -2154,6 +2198,7 @@ export class SkyIslandScene extends Phaser.Scene {
     const sprite = this.add
       .image(ETTA_SPRITE_X, ETTA_SPRITE_Y, "etta")
       .setOrigin(0.5, 1)
+      .setTint(0xfff3dc)
       .setDepth(ETTA_SPRITE_DEPTH);
     sprite.setScale(ETTA_SPRITE_HEIGHT / sprite.height);
     this.ettaSprite = sprite;
@@ -4394,20 +4439,31 @@ export class SkyIslandScene extends Phaser.Scene {
       // Inner brighter core — narrower column for the "you're in the zone" cue
       g.fillStyle(0xfdedb0, 0.18);
       g.fillRect(x - 36, beamTop, 72, beamBottom - beamTop);
-      // Lantern body at the top of the beam
-      g.fillStyle(0xd49020, 0.85);
-      g.fillEllipse(x, beamTop + 20, 40, 54);
-      g.fillStyle(0xfdedb0, 0.95);
-      g.fillEllipse(x, beamTop + 20, 18, 24);
       // Hanging string
       g.lineStyle(1.5, 0x8a7060, 0.85);
       g.beginPath();
       g.moveTo(x, beamTop - 30);
-      g.lineTo(x, beamTop);
+      g.lineTo(x, beamTop + 6);
       g.strokePath();
+
+      const targets: Phaser.GameObjects.GameObject[] = [g];
+      if (this.textures.exists("sky-prop-lantern")) {
+        const lImg = this.add
+          .image(x, beamTop + 24, "sky-prop-lantern")
+          .setOrigin(0.5, 0.5)
+          .setDepth(16);
+        lImg.setScale(68 / lImg.height);
+        this.templeLanterns.push(lImg);
+        targets.push(lImg);
+      } else {
+        g.fillStyle(0xd49020, 0.85);
+        g.fillEllipse(x, beamTop + 20, 40, 54);
+        g.fillStyle(0xfdedb0, 0.95);
+        g.fillEllipse(x, beamTop + 20, 18, 24);
+      }
       // Gentle pulse — the beam breathes so it doesn't feel like dead UI
       this.tweens.add({
-        targets: g,
+        targets,
         alpha: { from: 0.85, to: 1 },
         duration: 2200 + Math.random() * 600,
         yoyo: true,
@@ -4436,7 +4492,28 @@ export class SkyIslandScene extends Phaser.Scene {
       { x: 1540, y: 480 },
     ];
 
-    lanternPositions.forEach(({ x, y }) => {
+    lanternPositions.forEach(({ x, y }, idx) => {
+      if (this.textures.exists("sky-prop-lantern")) {
+        const lImg = this.add
+          .image(x, y, "sky-prop-lantern")
+          .setOrigin(0.5, 0.5)
+          .setDepth(-4)
+          .setAlpha(0.38 + (idx % 3) * 0.07);
+        const h = 42 + (idx % 3) * 6;
+        lImg.setScale(h / lImg.height);
+        this.tweens.add({
+          targets: lImg,
+          y: { from: y, to: y - 6 },
+          duration: 1400 + Math.random() * 600,
+          yoyo: true,
+          repeat: -1,
+          ease: "Sine.easeInOut",
+          delay: Math.random() * 1000,
+        });
+        this.ambientLanterns.push(lImg);
+        return;
+      }
+
       const g = this.add.graphics().setDepth(-4).setAlpha(0.42);
       // Hanging string
       g.lineStyle(1, 0x8a7060, 0.34);
@@ -4493,6 +4570,7 @@ export class SkyIslandScene extends Phaser.Scene {
     const c = this.add.container(x, y);
     c.add(addLocalGroundShadow(this, 92, 20, { y: 6, alpha: 0.28 }));
     this.wrenSprite = makeWrenSprite(this);
+    setWrenAmbientTint(this.wrenSprite, 0xfff0d4);
     c.add(this.wrenSprite);
     stageContainerEntrance(this, c, {
       breathDy: -5,
@@ -4527,6 +4605,7 @@ export class SkyIslandScene extends Phaser.Scene {
           : "sky-lantern-spirit",
       )
       .setOrigin(0.5, 1)
+      .setTint(0xfff3dc)
       .setDepth(LIGHTER_SPRITE_DEPTH);
     sprite.setScale(LIGHTER_SPRITE_HEIGHT / sprite.height);
     this.lighterSprite = sprite;

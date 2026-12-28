@@ -4,7 +4,8 @@
 import Phaser from "phaser";
 import { SERIF } from "../palette";
 import { RELICS } from "../relics";
-import { UI_CSS, UI_HEX } from "./uiTheme";
+import { UI_CSS } from "./uiTheme";
+import { makeParchmentPlate } from "./uiTheme";
 
 const RELIC_EFFECT_NOTES: Record<string, string> = {
   "hunters-horn": "Sigrid pauses an advancing foe briefly in battle.",
@@ -44,7 +45,7 @@ export function getRelicTooltip(id: string): { name: string; summary: string } {
   };
 }
 
-/** Attach a floating brass hover tooltip anchored near (x, y) to any interactive zone. */
+/** Attach a floating parchment hover tooltip anchored near (x, y) to any interactive zone. */
 export function attachRelicTooltip(
   scene: Phaser.Scene,
   zone: Phaser.GameObjects.GameObject,
@@ -61,33 +62,30 @@ export function attachRelicTooltip(
   const showCard = (): void => {
     destroyCard();
     const { name, summary } = getRelicTooltip(id);
-    const w = 286;
-    const h = 68;
+    const w = 296;
+    const h = 74;
     const cx = Phaser.Math.Clamp(x, w / 2 + 16, scene.scale.width - w / 2 - 16);
     const offset = opts.align === "bottom" ? h / 2 + 26 : -(h / 2 + 28);
     const cy = Phaser.Math.Clamp(y + offset, h / 2 + 16, scene.scale.height - h / 2 - 16);
 
     const root = scene.add.container(cx, cy).setDepth(opts.depth ?? 2200).setScrollFactor(0);
-    const bg = scene.add.graphics();
-    bg.fillStyle(UI_HEX.panel, 0.96);
-    bg.fillRoundedRect(-w / 2, -h / 2, w, h, 8);
-    bg.lineStyle(1.5, UI_HEX.brass, 0.9);
-    bg.strokeRoundedRect(-w / 2, -h / 2, w, h, 8);
+    const bg = makeParchmentPlate(scene, w, h, { alpha: 0.98 });
     const title = scene.add
-      .text(0, -14, name, {
+      .text(0, -15, name, {
         fontFamily: SERIF,
         fontSize: "16px",
-        color: UI_CSS.parchment,
+        fontStyle: "bold",
+        color: UI_CSS.ink,
       })
       .setOrigin(0.5);
     const desc = scene.add
-      .text(0, 12, summary, {
+      .text(0, 13, summary, {
         fontFamily: SERIF,
         fontSize: "13px",
         fontStyle: "italic",
-        color: "#d4b878",
+        color: UI_CSS.inkSoft,
         align: "center",
-        wordWrap: { width: w - 24 },
+        wordWrap: { width: w - 34 },
       })
       .setOrigin(0.5);
     root.add([bg, title, desc]);

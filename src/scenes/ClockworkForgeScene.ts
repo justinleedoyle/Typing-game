@@ -81,6 +81,7 @@ import {
   playWrenFocus,
   playWrenHurt,
   preloadWren,
+  setWrenAmbientTint,
   setWrenPose,
   type WrenSprite,
 } from "../game/wren";
@@ -98,6 +99,13 @@ import gregorSprite from "../../art/forge/gregor.webp";
 import runaPortrait from "../../art/runa/runa-front.webp";
 import brassSongbirdSprite from "../../art/companions/brass-songbird.webp";
 import snowFoxSprite from "../../art/companions/snow-fox.webp";
+import forgeCatwalkProp from "../../art/forge/props/catwalk-beam.webp";
+import forgeGrateProp from "../../art/forge/props/loose-grate.webp";
+import forgePipeProp from "../../art/forge/props/steam-pipe.webp";
+import forgeRailProp from "../../art/forge/props/rail-grip.webp";
+import forgeHammerProp from "../../art/relics/bellows-hammer.webp";
+import forgeKeyProp from "../../art/relics/master-key.webp";
+import forgeHeartProp from "../../art/relics/golem-heart.webp";
 
 // Danger ramps in over the LAST 60% of a golem's advance — earlier portion
 // stays cream so players can read the word, then it shifts ember as the
@@ -312,6 +320,13 @@ export class ClockworkForgeScene extends Phaser.Scene {
     loadTextureOnce(this, "forge-companion-songbird", brassSongbirdSprite);
     loadTextureOnce(this, "forge-companion-snow-fox", snowFoxSprite);
     loadTextureOnce(this, "band-portrait-runa", runaPortrait);
+    loadTextureOnce(this, "forge-prop-catwalk", forgeCatwalkProp);
+    loadTextureOnce(this, "forge-prop-grate", forgeGrateProp);
+    loadTextureOnce(this, "forge-prop-pipe", forgePipeProp);
+    loadTextureOnce(this, "forge-prop-rail", forgeRailProp);
+    loadTextureOnce(this, "forge-prop-hammer", forgeHammerProp);
+    loadTextureOnce(this, "forge-prop-key", forgeKeyProp);
+    loadTextureOnce(this, "forge-prop-heart", forgeHeartProp);
     preloadSatchelIcons(this, this.store.get().satchel ?? []);
     preloadStorybookUi(this);
     preloadPortraitBusts(this);
@@ -1159,7 +1174,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
    *  feet near FLOOR_Y. Narration NPC only — no word/hit anchor. Idempotent. */
   private showFornSprite(): void {
     if (this.fornSprite) return;
-    const sprite = this.add.image(400, FLOOR_Y, "forn");
+    const sprite = this.add.image(400, FLOOR_Y, "forn").setTint(0xf6dec4);
     sprite.setOrigin(0.5, 1); // feet on the floor line
     sprite.setScale(FORN_SPRITE_HEIGHT / sprite.height);
     sprite.setDepth(40); // above backdrop (-100), below narration band (y≈150)
@@ -1192,7 +1207,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
   /** Fade Old Gregor onto the catwalk beside Wren for his typing lesson. */
   private showGregorSprite(): void {
     if (this.gregorSprite?.scene || !this.textures.exists("forge-gregor")) return;
-    const sprite = this.add.image(580, CATWALK_SURFACE_Y, "forge-gregor");
+    const sprite = this.add.image(580, CATWALK_SURFACE_Y, "forge-gregor").setTint(0xf6dec4);
     sprite.setOrigin(0.5, 1);
     sprite.setScale(255 / sprite.height);
     sprite.setDepth(15);
@@ -1240,37 +1255,27 @@ export class ClockworkForgeScene extends Phaser.Scene {
     const c = this.add.container(x, y).setDepth(39);
     c.add(addLocalGroundShadow(this, 148, 24, { y: 10, alpha: 0.28 }));
 
-    const g = this.add.graphics();
-    g.lineStyle(8, 0x1a120d, 0.98);
-    g.lineBetween(-76, -96, -76, 0);
-    g.lineBetween(56, -82, 56, 0);
-    g.lineStyle(3, 0x5a4632, 0.62);
-    g.lineBetween(-76, -94, 56, -82);
-    g.fillStyle(0x251711, 0.98);
-    g.fillRoundedRect(-108, -34, 216, 44, 9);
-    g.lineStyle(2, PALETTE_HEX.brass, 0.38);
-    g.strokeRoundedRect(-108, -34, 216, 44, 9);
-    g.fillStyle(0x120d0a, 0.98);
-    g.fillCircle(-28, -44, 34);
-    g.lineStyle(4, PALETTE_HEX.ember, 0.5);
-    g.strokeCircle(-28, -44, 25);
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2;
-      g.lineBetween(
-        -28,
-        -44,
-        -28 + Math.cos(a) * 24,
-        -44 + Math.sin(a) * 24,
-      );
+    if (this.textures.exists("forge-prop-hammer")) {
+      const plinth = this.add.graphics();
+      plinth.fillStyle(0x1b120d, 0.72);
+      plinth.fillEllipse(0, 2, 118, 22);
+      plinth.lineStyle(1.5, PALETTE_HEX.ember, 0.45);
+      plinth.strokeEllipse(0, 2, 118, 22);
+      c.add(plinth);
+      const img = this.add.image(0, -2, "forge-prop-hammer").setOrigin(0.5, 1);
+      img.setScale(108 / img.height);
+      c.add(img);
+    } else {
+      const g = this.add.graphics();
+      g.lineStyle(8, 0x1a120d, 0.98);
+      g.lineBetween(-76, -96, -76, 0);
+      g.lineBetween(56, -82, 56, 0);
+      g.fillStyle(0x251711, 0.98);
+      g.fillRoundedRect(-108, -34, 216, 44, 9);
+      g.lineStyle(2, PALETTE_HEX.brass, 0.38);
+      g.strokeRoundedRect(-108, -34, 216, 44, 9);
+      c.add(g);
     }
-    g.lineStyle(7, 0x483322, 0.95);
-    g.lineBetween(20, -28, 92, -80);
-    g.lineStyle(3, PALETTE_HEX.brass, 0.7);
-    g.lineBetween(22, -30, 88, -78);
-    g.fillStyle(PALETTE_HEX.ember, 0.28);
-    g.fillCircle(74, -70, 8);
-    g.fillCircle(-64, -22, 6);
-    c.add(g);
 
     addContainerWake(this, c, {
       kind: "ember",
@@ -1296,25 +1301,24 @@ export class ClockworkForgeScene extends Phaser.Scene {
     const c = this.add.container(x, y).setDepth(39);
     c.add(addLocalGroundShadow(this, 140, 22, { y: 10, alpha: 0.24 }));
 
-    const g = this.add.graphics();
-    g.fillStyle(0x1d1712, 0.96);
-    g.fillRoundedRect(-80, -38, 160, 48, 10);
-    g.lineStyle(2, PALETTE_HEX.brass, 0.55);
-    g.strokeRoundedRect(-80, -38, 160, 48, 10);
-    g.lineStyle(5, 0x5a4632, 0.82);
-    g.lineBetween(-54, -94, -22, -56);
-    g.lineBetween(54, -94, 22, -56);
-    g.lineStyle(4, PALETTE_HEX.brass, 0.5);
-    g.strokeCircle(0, -56, 38);
-    g.lineStyle(2, PALETTE_HEX.brass, 0.35);
-    g.strokeCircle(0, -56, 24);
-    g.fillStyle(PALETTE_HEX.brass, 0.18);
-    g.fillCircle(0, -56, 30);
-    g.fillStyle(0x0f0c09, 0.96);
-    g.fillRoundedRect(-38, -72, 76, 28, 6);
-    g.lineStyle(3, PALETTE_HEX.brass, 0.62);
-    g.lineBetween(-24, -58, 24, -58);
-    c.add(g);
+    if (this.textures.exists("forge-prop-key")) {
+      const plinth = this.add.graphics();
+      plinth.fillStyle(0x1b120d, 0.72);
+      plinth.fillEllipse(0, 2, 114, 22);
+      plinth.lineStyle(1.5, PALETTE_HEX.brass, 0.52);
+      plinth.strokeEllipse(0, 2, 114, 22);
+      c.add(plinth);
+      const img = this.add.image(0, -2, "forge-prop-key").setOrigin(0.5, 1);
+      img.setScale(108 / img.height);
+      c.add(img);
+    } else {
+      const g = this.add.graphics();
+      g.fillStyle(0x1d1712, 0.96);
+      g.fillRoundedRect(-80, -38, 160, 48, 10);
+      g.lineStyle(2, PALETTE_HEX.brass, 0.55);
+      g.strokeRoundedRect(-80, -38, 160, 48, 10);
+      c.add(g);
+    }
 
     addContainerWake(this, c, {
       kind: "mote",
@@ -1341,24 +1345,24 @@ export class ClockworkForgeScene extends Phaser.Scene {
     const c = this.add.container(x, y).setDepth(39);
     c.add(addLocalGroundShadow(this, 148, 24, { y: 10, alpha: 0.28 }));
 
-    const g = this.add.graphics();
-    g.fillStyle(0x1a110d, 0.98);
-    g.fillRoundedRect(-88, -34, 176, 44, 9);
-    g.lineStyle(2, PALETTE_HEX.ember, 0.46);
-    g.strokeRoundedRect(-88, -34, 176, 44, 9);
-    g.fillStyle(0x4b3825, 0.96);
-    g.fillRoundedRect(-48, -68, 96, 32, 7);
-    g.lineStyle(5, 0x120c08, 0.96);
-    g.lineBetween(-74, -18, -18, -94);
-    g.lineBetween(20, -94, 78, -18);
-    g.lineStyle(3, PALETTE_HEX.brass, 0.58);
-    g.lineBetween(-70, -20, -20, -90);
-    g.lineBetween(24, -90, 74, -20);
-    g.fillStyle(PALETTE_HEX.ember, 0.35);
-    g.fillCircle(-8, -86, 7);
-    g.fillCircle(52, -32, 6);
-    g.fillCircle(-62, -30, 5);
-    c.add(g);
+    if (this.textures.exists("forge-prop-heart")) {
+      const plinth = this.add.graphics();
+      plinth.fillStyle(0x1b120d, 0.72);
+      plinth.fillEllipse(0, 2, 118, 22);
+      plinth.lineStyle(1.5, PALETTE_HEX.ember, 0.55);
+      plinth.strokeEllipse(0, 2, 118, 22);
+      c.add(plinth);
+      const img = this.add.image(0, -2, "forge-prop-heart").setOrigin(0.5, 1);
+      img.setScale(108 / img.height);
+      c.add(img);
+    } else {
+      const g = this.add.graphics();
+      g.fillStyle(0x1a110d, 0.98);
+      g.fillRoundedRect(-88, -34, 176, 44, 9);
+      g.lineStyle(2, PALETTE_HEX.ember, 0.46);
+      g.strokeRoundedRect(-88, -34, 176, 44, 9);
+      c.add(g);
+    }
 
     addContainerWake(this, c, {
       kind: "ember",
@@ -2917,6 +2921,22 @@ export class ClockworkForgeScene extends Phaser.Scene {
 
   private drawLooseGrateCue(x: number): Phaser.GameObjects.Container {
     const c = this.add.container(x, CATWALK_Y + 10).setDepth(-2).setAlpha(0);
+    if (this.textures.exists("forge-prop-grate")) {
+      c.add(addLocalGroundShadow(this, 198, 18, { y: 12, alpha: 0.34 }));
+      const grate = this.add.image(0, -10, "forge-prop-grate").setOrigin(0.5, 0.5);
+      const s = 204 / grate.width;
+      grate.setScale(s, s * 0.68);
+      c.add(grate);
+      this.tweens.add({
+        targets: c,
+        rotation: { from: -0.01, to: 0.012 },
+        duration: 540,
+        yoyo: true,
+        repeat: -1,
+        ease: "Sine.easeInOut",
+      });
+      return c;
+    }
     const g = this.add.graphics();
     const fillPoly = (points: Array<{ x: number; y: number }>, color: number, alpha: number): void => {
       g.fillStyle(color, alpha);
@@ -3050,64 +3070,60 @@ export class ClockworkForgeScene extends Phaser.Scene {
 
   private drawSteamPipeCue(x: number): Phaser.GameObjects.Container {
     const c = this.add.container(x, CATWALK_Y - 36).setDepth(-2).setAlpha(0);
-    const pipe = this.add.graphics();
-    pipe.fillStyle(0x060403, 0.32);
-    pipe.fillEllipse(98, 54, 126, 13);
-    pipe.lineStyle(18, 0x090706, 0.46);
-    pipe.lineBetween(-142, -86, 124, -86);
-    pipe.lineStyle(14, 0x1a1411, 0.96);
-    pipe.lineBetween(-140, -84, 126, -84);
-    pipe.lineStyle(5, 0x6f5338, 0.68);
-    pipe.lineBetween(-132, -92, 118, -92);
-    pipe.fillStyle(0x2a211b, 1);
-    pipe.fillRoundedRect(54, -102, 62, 33, 7);
-    pipe.fillStyle(0x0d0907, 0.94);
-    pipe.fillRoundedRect(70, -78, 38, 19, 6);
-    pipe.lineStyle(3, 0x8b6843, 0.55);
-    pipe.strokeRoundedRect(54, -102, 62, 33, 7);
-    pipe.fillStyle(PALETTE_HEX.ember, 0.18);
-    pipe.fillEllipse(88, -62, 66, 13);
-    pipe.lineStyle(2, 0xf0c074, 0.42);
-    pipe.strokeEllipse(88, -68, 42, 18);
-    pipe.fillStyle(0xe0a15d, 0.34);
-    pipe.fillCircle(88, -68, 3.5);
-    pipe.fillCircle(105, -75, 2.4);
-    pipe.lineStyle(2, PALETTE_HEX.ember, 0.28);
-    pipe.lineBetween(63, -112, 45, -119);
-    pipe.lineBetween(110, -111, 125, -119);
-    c.add(pipe);
+    if (this.textures.exists("forge-prop-pipe")) {
+      const pipeImg = this.add.image(20, -68, "forge-prop-pipe").setOrigin(0.5, 0.5);
+      pipeImg.setScale(240 / pipeImg.width);
+      c.add(pipeImg);
+    } else {
+      const pipe = this.add.graphics();
+      pipe.fillStyle(0x060403, 0.32);
+      pipe.fillEllipse(98, 54, 126, 13);
+      pipe.lineStyle(18, 0x090706, 0.46);
+      pipe.lineBetween(-142, -86, 124, -86);
+      pipe.lineStyle(14, 0x1a1411, 0.96);
+      pipe.lineBetween(-140, -84, 126, -84);
+      pipe.lineStyle(5, 0x6f5338, 0.68);
+      pipe.lineBetween(-132, -92, 118, -92);
+      pipe.fillStyle(0x2a211b, 1);
+      pipe.fillRoundedRect(54, -102, 62, 33, 7);
+      pipe.fillStyle(0x0d0907, 0.94);
+      pipe.fillRoundedRect(70, -78, 38, 19, 6);
+      pipe.lineStyle(3, 0x8b6843, 0.55);
+      pipe.strokeRoundedRect(54, -102, 62, 33, 7);
+      pipe.fillStyle(PALETTE_HEX.ember, 0.18);
+      pipe.fillEllipse(88, -62, 66, 13);
+      pipe.lineStyle(2, 0xf0c074, 0.42);
+      pipe.strokeEllipse(88, -68, 42, 18);
+      pipe.fillStyle(0xe0a15d, 0.34);
+      pipe.fillCircle(88, -68, 3.5);
+      pipe.fillCircle(105, -75, 2.4);
+      pipe.lineStyle(2, PALETTE_HEX.ember, 0.28);
+      pipe.lineBetween(63, -112, 45, -119);
+      pipe.lineBetween(110, -111, 125, -119);
+      c.add(pipe);
+    }
 
     const steam = this.add.graphics();
     // Keep the jet as loose vapor strokes instead of a filled column; a solid
     // oval reads like selection UI against the painted forge.
     steam.lineStyle(5, 0xf3dfbd, 0.18);
-    steam.lineBetween(82, -62, 68, 18);
-    steam.lineBetween(98, -63, 92, 31);
-    steam.lineBetween(113, -62, 126, 20);
+    steam.lineBetween(82, -16, 68, 34);
+    steam.lineBetween(98, -17, 92, 42);
+    steam.lineBetween(113, -16, 126, 36);
     steam.lineStyle(2, 0xf5d195, 0.3);
-    steam.lineBetween(74, -51, 56, -28);
-    steam.lineBetween(122, -49, 142, -31);
-    steam.lineBetween(71, 8, 46, 20);
-    steam.lineBetween(122, 9, 148, 21);
-    steam.fillStyle(0xf3dfbd, 0.12);
-    steam.fillEllipse(86, -41, 42, 16);
-    steam.fillEllipse(109, -17, 52, 18);
-    steam.fillEllipse(78, 9, 40, 15);
-    steam.fillEllipse(121, 24, 45, 14);
-    steam.fillStyle(0xffffff, 0.09);
-    steam.fillEllipse(95, -56, 26, 10);
-    steam.fillEllipse(96, 31, 36, 12);
+    steam.lineBetween(74, -8, 56, 12);
+    steam.lineBetween(122, -6, 142, 10);
+    steam.lineBetween(71, 22, 46, 34);
+    steam.lineBetween(122, 24, 148, 36);
+    steam.fillStyle(0xf3dfbd, 0.14);
+    steam.fillEllipse(86, 2, 42, 16);
+    steam.fillEllipse(109, 18, 52, 18);
+    steam.fillEllipse(78, 32, 40, 15);
+    steam.fillEllipse(121, 40, 45, 14);
+    steam.fillStyle(0xffffff, 0.1);
+    steam.fillEllipse(95, -10, 26, 10);
+    steam.fillEllipse(96, 42, 36, 12);
     c.add(steam);
-
-    const deckCue = this.add.graphics();
-    deckCue.fillStyle(0x140c08, 0.6);
-    deckCue.fillRoundedRect(52, 42, 90, 13, 5);
-    deckCue.lineStyle(2, 0x7d6043, 0.36);
-    deckCue.strokeRoundedRect(52, 42, 90, 13, 5);
-    deckCue.fillStyle(PALETTE_HEX.ember, 0.3);
-    deckCue.fillCircle(69, 48, 2.8);
-    deckCue.fillCircle(125, 48, 2.8);
-    c.add(deckCue);
 
     this.tweens.add({
       targets: steam,
@@ -3124,6 +3140,13 @@ export class ClockworkForgeScene extends Phaser.Scene {
 
   private drawRailGripCue(x: number): Phaser.GameObjects.Container {
     const c = this.add.container(x, CATWALK_Y - 6).setDepth(-2).setAlpha(0);
+    if (this.textures.exists("forge-prop-rail")) {
+      c.add(addLocalGroundShadow(this, 218, 22, { y: 40, alpha: 0.34 }));
+      const rail = this.add.image(0, 38, "forge-prop-rail").setOrigin(0.5, 1);
+      rail.setScale(228 / rail.width);
+      c.add(rail);
+      return c;
+    }
     const g = this.add.graphics();
     g.fillStyle(0x070504, 0.38);
     g.fillEllipse(2, 42, 218, 24);
@@ -4108,19 +4131,22 @@ export class ClockworkForgeScene extends Phaser.Scene {
       g.lineTo(sx + 4, surfaceY + 124);
       g.strokePath();
     }
-    // Deck — slim top rail, shallow front face, and a soft under-shadow. The
-    // foot line is the readable surface; the rest stays transparent enough for
-    // the painted machinery to remain visible.
-    g.fillStyle(0x271e17, 0.9);
-    g.fillRect(0, surfaceY - 5, w, 17);
-    g.fillStyle(0x3a2d21, 0.82);
-    g.fillRect(0, surfaceY - 5, w, 6);
-    g.fillStyle(0x76573b, 0.42);
-    g.fillRect(0, surfaceY - 4, w, 2);
-    g.fillStyle(0x0d0907, 0.72);
-    g.fillRect(0, surfaceY + 10, w, 3);
-    // Local plates/rivets at the three obstacle beats keep the catwalk from
-    // reading as a flat UI stripe and give Wren clear places to step through.
+    if (this.textures.exists("forge-prop-catwalk")) {
+      const tileScale = 34 / 56;
+      this.add
+        .tileSprite(w / 2, surfaceY + 4, w, 34, "forge-prop-catwalk")
+        .setTileScale(tileScale, tileScale)
+        .setDepth(-3);
+    } else {
+      g.fillStyle(0x271e17, 0.9);
+      g.fillRect(0, surfaceY - 5, w, 17);
+      g.fillStyle(0x3a2d21, 0.82);
+      g.fillRect(0, surfaceY - 5, w, 6);
+      g.fillStyle(0x76573b, 0.42);
+      g.fillRect(0, surfaceY - 4, w, 2);
+      g.fillStyle(0x0d0907, 0.72);
+      g.fillRect(0, surfaceY + 10, w, 3);
+    }
     const plateXs = [
       this.catwalkCueX(0),
       this.catwalkWrenX(0),
@@ -4129,41 +4155,21 @@ export class ClockworkForgeScene extends Phaser.Scene {
       this.catwalkWrenX(2),
       this.scale.width / 2,
     ];
-    for (const px of plateXs) {
-      g.fillStyle(0x120e0b, 0.2);
-      g.fillEllipse(px, surfaceY + 8, 112, 8);
-      g.fillStyle(0x7d6043, 0.18);
-      g.fillRoundedRect(px - 70, surfaceY - 3, 140, 4, 2);
-      g.lineStyle(1.2, 0x7d6043, 0.2);
-      g.lineBetween(px - 78, surfaceY - 5, px - 78, surfaceY + 11);
-      g.lineBetween(px + 78, surfaceY - 5, px + 78, surfaceY + 11);
-      g.fillStyle(PALETTE_HEX.ember, 0.2);
-      g.fillCircle(px - 54, surfaceY + 5, 2.1);
-      g.fillCircle(px + 54, surfaceY + 5, 2.1);
-    }
     // Soft cast shadow under the deck.
-    g.fillStyle(0x000000, 0.2);
-    g.fillRect(0, surfaceY + 13, w, 9);
+    g.fillStyle(0x000000, 0.22);
+    g.fillRect(0, surfaceY + 18, w, 10);
 
-    // Foreground lip: the deck body is intentionally behind Wren and the cue
-    // props, but a thin front edge in front of them keeps feet/obstacles visually
-    // tucked into the walkway instead of pasted over a flat stripe.
+    // Subtle foreground lip glints so feet tuck onto the riveted girder.
     const lip = this.add.graphics().setDepth(4);
-    lip.fillStyle(0x0d0907, 0.5);
-    lip.fillRect(0, surfaceY + 6, w, 5);
-    lip.lineStyle(2, 0x725238, 0.32);
-    lip.lineBetween(0, surfaceY + 5, w, surfaceY + 5);
-    lip.lineStyle(1, 0xf0a35b, 0.14);
-    lip.lineBetween(0, surfaceY + 8, w, surfaceY + 8);
-    lip.fillStyle(0x000000, 0.14);
-    lip.fillRect(0, surfaceY + 11, w, 8);
+    lip.lineStyle(1.5, 0xf0a35b, 0.14);
+    lip.lineBetween(0, surfaceY + 17, w, surfaceY + 17);
 
     for (const px of plateXs) {
-      lip.fillStyle(0x050403, 0.28);
-      lip.fillEllipse(px, surfaceY + 11, 112, 7);
-      lip.fillStyle(PALETTE_HEX.ember, 0.18);
-      lip.fillCircle(px - 58, surfaceY + 8, 2);
-      lip.fillCircle(px + 58, surfaceY + 8, 2);
+      lip.fillStyle(0x050403, 0.22);
+      lip.fillEllipse(px, surfaceY + 10, 96, 6);
+      lip.fillStyle(PALETTE_HEX.ember, 0.16);
+      lip.fillCircle(px - 52, surfaceY + 8, 1.8);
+      lip.fillCircle(px + 52, surfaceY + 8, 1.8);
     }
   }
 
@@ -4172,6 +4178,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
     this.wrenContainer = c;
     c.add(addLocalGroundShadow(this, 92, 18, { y: 6, alpha: 0.32 }));
     this.wrenSprite = makeWrenSprite(this);
+    setWrenAmbientTint(this.wrenSprite, 0xf8d8b6);
     c.add(this.wrenSprite);
     this.wrenFootLock = this.makeCatwalkFootLock();
     c.add(this.wrenFootLock);

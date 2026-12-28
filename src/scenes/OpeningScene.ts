@@ -36,7 +36,7 @@ import { loadSpritesheetOnce, loadTextureOnce } from "../game/assets";
 import { isTouchDevice } from "../mobileInput";
 import openingBackdrop from "../../art/references/opening-typewriter-study-clean.webp";
 import portalActiveSheet from "../../art/portal/portal-active-sheet.webp";
-import { makeWrenSprite, preloadWren, setWrenPose } from "../game/wren";
+import { makeWrenSprite, preloadWren, setWrenAmbientTint, setWrenPose } from "../game/wren";
 import runaSprite from "../../art/runa/runa-front.webp";
 import siblingSprite from "../../art/sibling/sibling-front.webp";
 import magnusSprite from "../../art/sibling/magnus-front.webp";
@@ -753,6 +753,7 @@ export class OpeningScene extends Phaser.Scene {
 
     const actor = this.add.container(982, 936).setDepth(0).setAlpha(0);
     const sprite = makeWrenSprite(this);
+    setWrenAmbientTint(sprite, 0xf4e4ce);
     actor.add(addLocalGroundShadow(this, 92, 22, { y: 6, alpha: 0.3 }));
     actor.add(sprite);
     this.openingWren = actor;

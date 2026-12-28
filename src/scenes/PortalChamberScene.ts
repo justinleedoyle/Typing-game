@@ -35,7 +35,8 @@ import {
 } from "../game/livingScene";
 import { preloadSatchelIcons, satchelIconFor } from "../game/ui/satchelIcons";
 import { preloadStorybookUi } from "../game/ui/uiTextures";
-import { cornerTicks, UI_HEX } from "../game/ui/uiTheme";
+import { cornerTicks, makeParchmentPlate, UI_CSS, UI_HEX, UI_TEXTURES } from "../game/ui/uiTheme";
+import { suppressNextMobileKeyboardFocus } from "../mobileInput";
 import {
   bobWrenSprite,
   flashWrenMiss,
@@ -43,6 +44,7 @@ import {
   playWrenAction,
   playWrenFocus,
   preloadWren,
+  setWrenAmbientTint,
   setWrenPose,
   type WrenSprite,
 } from "../game/wren";
@@ -917,28 +919,20 @@ export class PortalChamberScene extends Phaser.Scene {
       }
     });
 
-    const paper = this.add.graphics();
-    paper.fillStyle(UI_HEX.parchment, 0.66);
-    paper.fillRoundedRect(-width / 2, -height / 2, width, height, 8);
-    paper.lineStyle(1, UI_HEX.brass, 0.3);
-    paper.strokeRoundedRect(-width / 2, -height / 2, width, height, 8);
-    paper.lineStyle(1, UI_HEX.frame, 0.18);
-    paper.lineBetween(-width / 2 + 26, -16, width / 2 - 30, -18);
-    paper.lineBetween(-width / 2 + 30, 2, width / 2 - 46, -1);
-    paper.lineBetween(-width / 2 + 36, 19, width / 2 - 60, 17);
+    const paper = makeParchmentPlate(this, width, height, { alpha: 0.94 });
     card.add(paper);
 
-    const corners = cornerTicks(this, width - 12, height - 10, {
-      inset: 5,
-      size: 8,
-      width: 1,
-    }).setAlpha(0.32);
-    card.add(corners);
+    const lines = this.add.graphics();
+    lines.lineStyle(1, UI_HEX.ink, 0.2);
+    lines.lineBetween(-width / 2 + 26, -16, width / 2 - 30, -18);
+    lines.lineBetween(-width / 2 + 30, 2, width / 2 - 46, -1);
+    lines.lineBetween(-width / 2 + 36, 19, width / 2 - 60, 17);
+    card.add(lines);
 
     const quill = this.add.graphics();
-    quill.lineStyle(2, UI_HEX.ink, 0.32);
+    quill.lineStyle(2, UI_HEX.ink, 0.34);
     quill.lineBetween(width / 2 - 48, -26, width / 2 - 14, 24);
-    quill.lineStyle(1, UI_HEX.brass, 0.34);
+    quill.lineStyle(1, UI_HEX.brass, 0.42);
     quill.strokeEllipse(width / 2 - 54, -29, 28, 11);
     quill.strokeEllipse(width / 2 - 44, -19, 22, 9);
     card.add(quill);
@@ -949,11 +943,20 @@ export class PortalChamberScene extends Phaser.Scene {
     for (let i = 0; i < REALM_SEQUENCE.length; i += 1) {
       const sx = startX + i * 22;
       const filled = i < clearedCount;
-      stamps.lineStyle(1, filled ? UI_HEX.brass : UI_HEX.frame, filled ? 0.42 : 0.22);
-      stamps.strokeCircle(sx, stampY, 6);
-      if (filled) {
-        stamps.fillStyle(UI_HEX.brass, lastCleared === REALM_SEQUENCE[i] ? 0.34 : 0.22);
-        stamps.fillCircle(sx, stampY, 3.2);
+      if (filled && this.textures.exists(UI_TEXTURES.waxSeal)) {
+        card.add(
+          this.add
+            .image(sx, stampY, UI_TEXTURES.waxSeal)
+            .setDisplaySize(14, 14)
+            .setAlpha(lastCleared === REALM_SEQUENCE[i] ? 1 : 0.86),
+        );
+      } else {
+        stamps.lineStyle(1, filled ? UI_HEX.brass : UI_HEX.frame, filled ? 0.42 : 0.28);
+        stamps.strokeCircle(sx, stampY, 6);
+        if (filled) {
+          stamps.fillStyle(UI_HEX.brass, lastCleared === REALM_SEQUENCE[i] ? 0.38 : 0.24);
+          stamps.fillCircle(sx, stampY, 3.2);
+        }
       }
     }
     card.add(stamps);
@@ -1314,23 +1317,30 @@ export class PortalChamberScene extends Phaser.Scene {
     this.typingInput.reset();
     const { width, height } = this.scale;
     const modal = this.add.container(width / 2, height / 2).setDepth(1800);
-    const dim = this.add.rectangle(0, 0, width * 2, height * 2, 0x05050a, 0.76).setInteractive();
-    const panelW = 540;
-    const panelH = 260;
-    const bg = this.add.graphics();
-    bg.fillStyle(UI_HEX.panel, 0.96);
-    bg.fillRoundedRect(-panelW / 2, -panelH / 2, panelW, panelH, 12);
-    bg.lineStyle(2, UI_HEX.brass, 0.9);
-    bg.strokeRoundedRect(-panelW / 2, -panelH / 2, panelW, panelH, 12);
-    const corners = cornerTicks(this, panelW, panelH, { inset: 8, size: 12, width: 1.5 });
+    const dim = this.add
+      .rectangle(0, 0, width * 2, height * 2, 0x05050a, 0.76)
+      .setInteractive();
+    dim.on("pointerdown", () => suppressNextMobileKeyboardFocus());
+    const panelW = 560;
+    const panelH = 310;
+    const bg = makeParchmentPlate(this, panelW, panelH, { alpha: 0.99 });
+    modal.add([dim, bg]);
+    if (this.textures.exists(UI_TEXTURES.waxSeal)) {
+      modal.add(
+        this.add
+          .image(0, -panelH / 2 + 3, UI_TEXTURES.waxSeal)
+          .setDisplaySize(52, 52),
+      );
+    }
     const title = this.add
-      .text(0, -86, "Return to this Realm", {
+      .text(0, -92, "Return to this Realm", {
         fontFamily: SERIF,
-        fontSize: "28px",
-        color: "#f2e7d0",
+        fontSize: "29px",
+        fontStyle: "bold",
+        color: UI_CSS.ink,
       })
       .setOrigin(0.5);
-    modal.add([dim, bg, corners, title]);
+    modal.add(title);
 
     const targets: TextWordTarget[] = [];
     const onEsc = (ev: KeyboardEvent): void => {
@@ -2156,8 +2166,20 @@ export class PortalChamberScene extends Phaser.Scene {
     const cleared = tone === "cleared";
     const color = cleared ? UI_HEX.brass : 0x4a4352;
     const alpha = cleared ? 0.42 : 0.24;
-    const g = this.add.graphics().setDepth(-1);
 
+    if (cleared && this.textures.exists(UI_TEXTURES.waxSeal)) {
+      const halo = this.add.graphics().setDepth(-1.1);
+      halo.fillStyle(UI_HEX.brass, 0.16);
+      halo.fillCircle(x, y, 22);
+      this.add
+        .image(x, y, UI_TEXTURES.waxSeal)
+        .setDisplaySize(36, 36)
+        .setAlpha(0.92)
+        .setDepth(-1);
+      return;
+    }
+
+    const g = this.add.graphics().setDepth(-1);
     g.fillStyle(UI_HEX.panel, alpha * 0.72);
     g.fillCircle(x, y, cleared ? 18 : 16);
     g.lineStyle(1.5, color, alpha + 0.18);
@@ -3018,7 +3040,8 @@ export class PortalChamberScene extends Phaser.Scene {
     addGroundShadow(this, 420, 982, 170, 26, { depth: -1, alpha: 0.34 });
     const img = this.add
       .image(420, 975, "runa-sprite")
-      .setOrigin(0.5, 1);
+      .setOrigin(0.5, 1)
+      .setTint(0xf6ead8);
     this.runaSprite = img;
     img.setScale(360 / img.height);
     addIdleBreath(this, img, { dy: -4, durationMs: 2200, delayMs: 300 });
@@ -3352,6 +3375,7 @@ export class PortalChamberScene extends Phaser.Scene {
     const c = this.add.container(x, y);
     c.add(addLocalGroundShadow(this, 94, 22, { y: 6, alpha: 0.32 }));
     this.wrenSprite = makeWrenSprite(this);
+    setWrenAmbientTint(this.wrenSprite, 0xf2e2cc);
     c.add(this.wrenSprite);
     addIdleBreath(this, c, { dy: -4, durationMs: 2100 });
     addContainerWake(this, c, {

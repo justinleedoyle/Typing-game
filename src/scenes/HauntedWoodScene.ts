@@ -77,6 +77,7 @@ import {
   playWrenFocus,
   playWrenHurt,
   preloadWren,
+  setWrenAmbientTint,
   type WrenSprite,
 } from "../game/wren";
 import { ConsoleBand } from "../game/ui/consoleBand";
@@ -92,6 +93,11 @@ import ghostKingSprite from "../../art/wood/ghost-king.webp";
 import runaPortrait from "../../art/runa/runa-front.webp";
 import wispCatSprite from "../../art/companions/wisp-cat.webp";
 import snowFoxSprite from "../../art/companions/snow-fox.webp";
+import woodRootsProp from "../../art/wood/props/gnarled-roots.webp";
+import woodBoughProp from "../../art/wood/props/moonlit-bough.webp";
+import woodPostProp from "../../art/wood/props/forest-lantern-post.webp";
+import woodShrineProp from "../../art/wood/props/moss-shrine.webp";
+import woodIngaLanternProp from "../../art/relics/firefly-lantern.webp";
 
 interface HauntedWoodSceneData {
   store: SaveStore;
@@ -279,6 +285,11 @@ export class HauntedWoodScene extends Phaser.Scene {
     loadTextureOnce(this, "wood-companion-wisp-cat", wispCatSprite);
     loadTextureOnce(this, "wood-companion-snow-fox", snowFoxSprite);
     loadTextureOnce(this, "band-portrait-runa", runaPortrait);
+    loadTextureOnce(this, "wood-prop-roots", woodRootsProp);
+    loadTextureOnce(this, "wood-prop-bough", woodBoughProp);
+    loadTextureOnce(this, "wood-prop-post", woodPostProp);
+    loadTextureOnce(this, "wood-prop-shrine", woodShrineProp);
+    loadTextureOnce(this, "wood-prop-inga-lantern", woodIngaLanternProp);
     preloadSatchelIcons(this, this.store.get().satchel ?? []);
     preloadStorybookUi(this);
     preloadPortraitBusts(this);
@@ -886,6 +897,13 @@ export class HauntedWoodScene extends Phaser.Scene {
       .container(this.scale.width / 2 - 22, WOOD_ROOT_CUE_Y)
       .setDepth(-1)
       .setAlpha(0);
+    if (this.textures.exists("wood-prop-roots")) {
+      c.add(addLocalGroundShadow(this, 300, 22, { y: 24, alpha: 0.24 }));
+      const rootsImg = this.add.image(0, 28, "wood-prop-roots").setOrigin(0.5, 0.92);
+      rootsImg.setScale(330 / rootsImg.width);
+      c.add(rootsImg);
+      return c;
+    }
     const roots = this.add.graphics().setAngle(-2);
 
     roots.fillStyle(0x090c09, 0.2);
@@ -950,16 +968,22 @@ export class HauntedWoodScene extends Phaser.Scene {
     mist.fillEllipse(-44, 8, 118, 30);
     mist.fillEllipse(50, -4, 132, 32);
     c.add(mist);
-    const leaves = this.add.graphics();
-    leaves.fillStyle(0x233020, 0.82);
-    leaves.fillEllipse(-80, -20, 92, 38);
-    leaves.fillEllipse(-18, -34, 110, 44);
-    leaves.fillEllipse(62, -24, 96, 40);
-    leaves.lineStyle(2, 0x5d7452, 0.22);
-    leaves.lineBetween(-98, -14, -54, -24);
-    leaves.lineBetween(-12, -28, 28, -42);
-    leaves.lineBetween(48, -18, 88, -34);
-    c.add(leaves);
+    if (this.textures.exists("wood-prop-bough")) {
+      const bough = this.add.image(0, -16, "wood-prop-bough").setOrigin(0.5, 0.5);
+      bough.setScale(300 / bough.width);
+      c.add(bough);
+    } else {
+      const leaves = this.add.graphics();
+      leaves.fillStyle(0x233020, 0.82);
+      leaves.fillEllipse(-80, -20, 92, 38);
+      leaves.fillEllipse(-18, -34, 110, 44);
+      leaves.fillEllipse(62, -24, 96, 40);
+      leaves.lineStyle(2, 0x5d7452, 0.22);
+      leaves.lineBetween(-98, -14, -54, -24);
+      leaves.lineBetween(-12, -28, 28, -42);
+      leaves.lineBetween(48, -18, 88, -34);
+      c.add(leaves);
+    }
     this.tweens.add({
       targets: mist,
       scaleX: 1.08,
@@ -974,7 +998,27 @@ export class HauntedWoodScene extends Phaser.Scene {
 
   private drawLanternPostCue(): Phaser.GameObjects.Container {
     const c = this.add.container(this.scale.width / 2 + 142, WOOD_LANTERN_CUE_Y).setDepth(-1).setAlpha(0);
-    c.add(addLocalGroundShadow(this, 90, 18, { y: 18, alpha: 0.16 }));
+    c.add(addLocalGroundShadow(this, 90, 18, { y: 18, alpha: 0.18 }));
+    if (this.textures.exists("wood-prop-post")) {
+      const glow = this.add.graphics().setPosition(26, -74);
+      glow.fillStyle(0xd4a040, 0.18);
+      glow.fillEllipse(0, 0, 86, 74);
+      c.add(glow);
+      const post = this.add.image(4, 16, "wood-prop-post").setOrigin(0.5, 0.86);
+      post.setScale(154 / post.height);
+      c.add(post);
+      this.tweens.add({
+        targets: glow,
+        scaleX: 1.12,
+        scaleY: 1.18,
+        alpha: 0.72,
+        duration: 1200,
+        yoyo: true,
+        repeat: -1,
+        ease: "Sine.easeInOut",
+      });
+      return c;
+    }
     const post = this.add.graphics();
     post.lineStyle(4, 0x2f2a23, 0.9);
     post.lineBetween(0, -104, 0, 24);
@@ -3451,46 +3495,52 @@ export class HauntedWoodScene extends Phaser.Scene {
     glow.fillEllipse(0, 14, 138, 44);
     c.add(glow);
 
-    const stone = this.add.graphics();
-    stone.fillStyle(0x171f18, 0.36);
-    stone.fillRoundedRect(-72, -4, 144, 18, 6);
-    stone.fillStyle(0x263028, 1);
-    stone.fillRoundedRect(-44, -58, 88, 58, 6);
-    stone.fillStyle(0x303a31, 1);
-    stone.fillRoundedRect(-56, -68, 112, 14, 5);
-    stone.fillStyle(0x202820, 1);
-    stone.fillRoundedRect(-60, 0, 120, 12, 5);
-    stone.fillStyle(0x495248, 0.8);
-    stone.fillRoundedRect(-38, -54, 32, 12, 4);
-    stone.fillRoundedRect(8, -50, 28, 14, 4);
-    stone.fillStyle(0x394238, 0.86);
-    stone.fillRoundedRect(-30, -34, 60, 20, 5);
-    stone.lineStyle(2, 0x6f725c, 0.22);
-    stone.lineBetween(-26, -54, -38, -8);
-    stone.lineBetween(18, -50, 34, -12);
-    stone.lineBetween(-56, -68, 56, -68);
-    c.add(stone);
+    if (this.textures.exists("wood-prop-shrine")) {
+      const shrineImg = this.add.image(0, 14, "wood-prop-shrine").setOrigin(0.5, 0.92);
+      shrineImg.setScale(156 / shrineImg.height);
+      c.add(shrineImg);
+    } else {
+      const stone = this.add.graphics();
+      stone.fillStyle(0x171f18, 0.36);
+      stone.fillRoundedRect(-72, -4, 144, 18, 6);
+      stone.fillStyle(0x263028, 1);
+      stone.fillRoundedRect(-44, -58, 88, 58, 6);
+      stone.fillStyle(0x303a31, 1);
+      stone.fillRoundedRect(-56, -68, 112, 14, 5);
+      stone.fillStyle(0x202820, 1);
+      stone.fillRoundedRect(-60, 0, 120, 12, 5);
+      stone.fillStyle(0x495248, 0.8);
+      stone.fillRoundedRect(-38, -54, 32, 12, 4);
+      stone.fillRoundedRect(8, -50, 28, 14, 4);
+      stone.fillStyle(0x394238, 0.86);
+      stone.fillRoundedRect(-30, -34, 60, 20, 5);
+      stone.lineStyle(2, 0x6f725c, 0.22);
+      stone.lineBetween(-26, -54, -38, -8);
+      stone.lineBetween(18, -50, 34, -12);
+      stone.lineBetween(-56, -68, 56, -68);
+      c.add(stone);
 
-    const bowl = this.add.graphics().setPosition(0, -70);
-    bowl.fillStyle(0x181510, 0.9);
-    bowl.fillEllipse(0, 9, 56, 18);
-    bowl.fillStyle(0x4c3e2c, 0.9);
-    bowl.fillEllipse(0, 4, 46, 14);
-    bowl.fillStyle(0xeec870, 0.26);
-    bowl.fillEllipse(0, 2, 30, 8);
-    c.add(bowl);
+      const bowl = this.add.graphics().setPosition(0, -70);
+      bowl.fillStyle(0x181510, 0.9);
+      bowl.fillEllipse(0, 9, 56, 18);
+      bowl.fillStyle(0x4c3e2c, 0.9);
+      bowl.fillEllipse(0, 4, 46, 14);
+      bowl.fillStyle(0xeec870, 0.26);
+      bowl.fillEllipse(0, 2, 30, 8);
+      c.add(bowl);
 
-    const flame = this.add.graphics().setPosition(0, -82);
+      const wick = this.add.graphics().setPosition(0, -72);
+      wick.lineStyle(1.5, 0x17100a, 0.65);
+      wick.lineBetween(0, 0, 0, 10);
+      c.add(wick);
+    }
+
+    const flame = this.add.graphics().setPosition(0, this.textures.exists("wood-prop-shrine") ? -118 : -82);
     flame.fillStyle(0xd4a040, 0.55);
     flame.fillEllipse(0, 4, 22, 28);
     flame.fillStyle(0xf6e5a8, 0.92);
     flame.fillEllipse(0, 0, 10, 18);
     c.add(flame);
-
-    const wick = this.add.graphics().setPosition(0, -72);
-    wick.lineStyle(1.5, 0x17100a, 0.65);
-    wick.lineBetween(0, 0, 0, 10);
-    c.add(wick);
 
     const wispOffsets = [-46, 44];
     for (let i = 0; i < wispOffsets.length; i += 1) {
@@ -3548,6 +3598,7 @@ export class HauntedWoodScene extends Phaser.Scene {
     const c = this.add.container(x, y);
     c.add(addLocalGroundShadow(this, 92, 20, { y: 6, alpha: 0.27 }));
     this.wrenSprite = makeWrenSprite(this);
+    setWrenAmbientTint(this.wrenSprite, 0xc8d2ea);
     c.add(this.wrenSprite);
     stageContainerEntrance(this, c, {
       breathDy: -4,
@@ -3589,48 +3640,30 @@ export class HauntedWoodScene extends Phaser.Scene {
       .setAlpha(useInga ? 0.92 : 0.72);
     c.add(sprite);
 
-    const g = this.add.graphics();
-    // A small ghost-lantern tethered to Inga. Keep it prop-like and warm so
-    // it doesn't read as a UI selection marker in still screenshots.
-    g.lineStyle(2, 0x4b4030, 0.74);
-    g.beginPath();
-    g.moveTo(24, -56);
-    g.lineTo(20, 25);
-    g.strokePath();
-    g.lineStyle(1.5, 0x7e6a42, 0.66);
-    g.beginPath();
-    g.arc(26, -68, 14, Math.PI * 0.08, Math.PI * 0.92, true);
-    g.strokePath();
-    g.fillStyle(0xf0d78a, 0.14);
-    g.fillCircle(26, -66, 31);
-    g.fillStyle(0xf0d78a, 0.09);
-    g.fillEllipse(26, -64, 48, 66);
-    g.fillStyle(0x251b13, 0.4);
-    g.fillEllipse(28, -61, 30, 46);
-    g.fillStyle(0xf0d78a, 0.2);
-    g.fillEllipse(26, -64, 28, 40);
-    g.fillStyle(0xfaf4e8, 0.12);
-    g.fillEllipse(26, -64, 18, 30);
-    g.lineStyle(1.5, 0xc9a14a, 0.54);
-    g.strokeEllipse(26, -64, 30, 42);
-    g.lineStyle(1, 0xfaf4e8, 0.26);
-    g.strokeEllipse(26, -75, 22, 8);
-    g.strokeEllipse(26, -53, 21, 7);
-    g.lineStyle(1, 0x7e6a42, 0.54);
-    g.lineBetween(17, -76, 20, -53);
-    g.lineBetween(35, -76, 32, -53);
-    g.fillStyle(0x8a5c2c, 0.74);
-    g.fillEllipse(26, -84, 18, 5);
-    g.fillEllipse(26, -44, 16, 5);
-    g.fillStyle(0xf6a35d, 0.75);
-    g.fillEllipse(26, -63, 8, 15);
-    g.fillStyle(0xfaf4e8, 0.68);
-    g.fillEllipse(26, -66, 4, 8);
-    g.lineStyle(1, 0xc9a14a, 0.42);
-    g.lineBetween(26, -44, 26, -34);
-    g.fillStyle(0xf0d78a, 0.5);
-    g.fillCircle(26, -36, 2.4);
-    c.add(g);
+    if (this.textures.exists("wood-prop-inga-lantern")) {
+      const lGlow = this.add.graphics();
+      lGlow.fillStyle(0xf0d78a, 0.18);
+      lGlow.fillCircle(28, -58, 30);
+      c.add(lGlow);
+      const lImg = this.add.image(28, -58, "wood-prop-inga-lantern").setOrigin(0.5, 0.5);
+      lImg.setScale(54 / lImg.height);
+      c.add(lImg);
+    } else {
+      const g = this.add.graphics();
+      // A small ghost-lantern tethered to Inga.
+      g.lineStyle(2, 0x4b4030, 0.74);
+      g.beginPath();
+      g.moveTo(24, -56);
+      g.lineTo(20, 25);
+      g.strokePath();
+      g.fillStyle(0xf0d78a, 0.2);
+      g.fillEllipse(26, -64, 28, 40);
+      g.lineStyle(1.5, 0xc9a14a, 0.54);
+      g.strokeEllipse(26, -64, 30, 42);
+      g.fillStyle(0xf6a35d, 0.75);
+      g.fillEllipse(26, -63, 8, 15);
+      c.add(g);
+    }
     this.ingaFigure = c;
     stageContainerEntrance(this, c, {
       entranceMs: 680,
@@ -3644,17 +3677,27 @@ export class HauntedWoodScene extends Phaser.Scene {
     const gky = 560;
     const rootBase = this.makeGhostKingRootBase(gkx, gky + 212);
 
-    // Root throne — kept as graphics (the painted sprite is just the king).
-    const throne = this.add.graphics();
-    throne.setAlpha(0);
-    throne.fillStyle(0x1e1208, 1);
-    for (const rx of [-80, -50, -20, 20, 50, 80]) {
-      const rh = 60 + Math.abs(rx) * 0.4;
-      throne.fillRect(gkx + rx - 6, gky + 180, 12, rh);
+    let throne: Phaser.GameObjects.Container | Phaser.GameObjects.Graphics;
+    if (this.textures.exists("wood-prop-roots")) {
+      const tc = this.add.container(gkx, gky + 218).setAlpha(0);
+      const backRoots = this.add.image(-30, 0, "wood-prop-roots").setOrigin(0.5, 0.92).setTint(0x6e6274);
+      backRoots.setScale(290 / backRoots.width);
+      const frontRoots = this.add.image(42, 12, "wood-prop-roots").setOrigin(0.5, 0.92).setTint(0x524858).setFlipX(true);
+      frontRoots.setScale(230 / frontRoots.width);
+      tc.add([backRoots, frontRoots]);
+      throne = tc;
+    } else {
+      const tg = this.add.graphics();
+      tg.setAlpha(0);
+      tg.fillStyle(0x1e1208, 1);
+      for (const rx of [-80, -50, -20, 20, 50, 80]) {
+        const rh = 60 + Math.abs(rx) * 0.4;
+        tg.fillRect(gkx + rx - 6, gky + 180, 12, rh);
+      }
+      tg.fillStyle(0x282018, 1);
+      tg.fillRect(gkx - 100, gky + 170, 200, 20);
+      throne = tg;
     }
-    // Throne seat slab
-    throne.fillStyle(0x282018, 1);
-    throne.fillRect(gkx - 100, gky + 170, 200, 20);
 
     // Ghost-King figure — painted sprite replaces the old translucent body +
     // head + crown + eye graphics. Scaled to the procedural figure height (crown

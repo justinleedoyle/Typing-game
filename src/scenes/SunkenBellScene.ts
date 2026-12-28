@@ -72,6 +72,7 @@ import {
   playWrenHurt,
   preloadWren,
   setWrenPose,
+  setWrenAmbientTint,
   type WrenSprite,
 } from "../game/wren";
 import { ConsoleBand } from "../game/ui/consoleBand";
@@ -88,6 +89,11 @@ import olinSprite from "../../art/bell/olin.webp";
 import aurlandSprite from "../../art/bell/aurland.webp";
 import glassFishSprite from "../../art/companions/glass-fish.webp";
 import snowFoxSprite from "../../art/companions/snow-fox.webp";
+import bellLanternProp from "../../art/bell/props/bell-lantern.webp";
+import bellPewProp from "../../art/bell/props/bell-pew.webp";
+import bellDoorProp from "../../art/bell/props/sunken-arch-door.webp";
+import bellAurlandCrownProp from "../../art/relics/king-aurland.webp";
+import bellTongueProp from "../../art/relics/bells-tongue.webp";
 
 // Danger ramps in over the LAST 60% of a ghost's advance — earlier portion
 // stays cream so players can read the word, then it shifts red as the ghost
@@ -109,6 +115,7 @@ interface DescentLantern {
   glow: Phaser.GameObjects.Graphics;
   body: Phaser.GameObjects.Graphics;
   flame: Phaser.GameObjects.Graphics;
+  sprite?: Phaser.GameObjects.Image;
   center: boolean;
 }
 
@@ -174,7 +181,7 @@ export class SunkenBellScene extends Phaser.Scene {
   /** Old Olin's painted sprite during the Act 1 teaching beat. */
   private olinImage?: Phaser.GameObjects.Image;
   /** Olin's low stone pew, dismissed with him when the ghost wave begins. */
-  private olinPew?: Phaser.GameObjects.Graphics;
+  private olinPew?: Phaser.GameObjects.Image | Phaser.GameObjects.Graphics;
   private glassFishCompanion: Phaser.GameObjects.Container | null = null;
   private doorChantCue: Phaser.GameObjects.Container | null = null;
   private doorForceCue: Phaser.GameObjects.Container | null = null;
@@ -284,6 +291,11 @@ export class SunkenBellScene extends Phaser.Scene {
     loadTextureOnce(this, "bell-companion-glass-fish", glassFishSprite);
     loadTextureOnce(this, "bell-companion-snow-fox", snowFoxSprite);
     loadTextureOnce(this, "band-portrait-runa", runaPortrait);
+    loadTextureOnce(this, "bell-prop-lantern", bellLanternProp);
+    loadTextureOnce(this, "bell-prop-pew", bellPewProp);
+    loadTextureOnce(this, "bell-prop-door", bellDoorProp);
+    loadTextureOnce(this, "bell-prop-aurland-crown", bellAurlandCrownProp);
+    loadTextureOnce(this, "bell-prop-tongue", bellTongueProp);
     preloadSatchelIcons(this, this.store.get().satchel ?? []);
     preloadStorybookUi(this);
     preloadPortraitBusts(this);
@@ -1436,14 +1448,27 @@ export class SunkenBellScene extends Phaser.Scene {
     container.add(glow);
 
     const body = this.add.graphics();
-    this.drawDescentLanternCage(body, false, centerLantern);
+    let lanternSprite: Phaser.GameObjects.Image | undefined;
+    if (this.textures.exists("bell-prop-lantern")) {
+      lanternSprite = this.add
+        .image(0, 6, "bell-prop-lantern")
+        .setOrigin(0.5, 0.5)
+        .setTint(0x7fb4c0)
+        .setAlpha(centerLantern ? 0.82 : 0.72);
+      lanternSprite.setScale((centerLantern ? 104 : 88) / lanternSprite.height);
+      container.add(lanternSprite);
+    } else {
+      this.drawDescentLanternCage(body, false, centerLantern);
+    }
     container.add(body);
 
-    const flame = this.add.graphics().setAlpha(0.12);
-    flame.fillStyle(0xc9a14a, centerLantern ? 0.48 : 0.36);
-    flame.fillEllipse(0, 4, centerLantern ? 28 : 22, centerLantern ? 40 : 34);
-    flame.fillStyle(0xf3ead2, centerLantern ? 0.84 : 0.72);
-    flame.fillEllipse(0, 2, centerLantern ? 12 : 10, centerLantern ? 24 : 20);
+    const flame = this.add.graphics().setAlpha(lanternSprite ? 0 : 0.12);
+    if (!lanternSprite) {
+      flame.fillStyle(0xc9a14a, centerLantern ? 0.48 : 0.36);
+      flame.fillEllipse(0, 4, centerLantern ? 28 : 22, centerLantern ? 40 : 34);
+      flame.fillStyle(0xf3ead2, centerLantern ? 0.84 : 0.72);
+      flame.fillEllipse(0, 2, centerLantern ? 12 : 10, centerLantern ? 24 : 20);
+    }
     container.add(flame);
 
     for (let bubbleIdx = 0; bubbleIdx < 3; bubbleIdx += 1) {
@@ -1467,7 +1492,7 @@ export class SunkenBellScene extends Phaser.Scene {
 
     this.tweens.add({
       targets: container,
-      alpha: 0.84,
+      alpha: 0.88,
       y: y - 8,
       duration: 420,
       delay: index * 120,
@@ -1477,15 +1502,19 @@ export class SunkenBellScene extends Phaser.Scene {
         durationMs: 2600 + index * 220,
       }),
     });
-    return { container, glow, body, flame, center: centerLantern };
+    return { container, glow, body, flame, sprite: lanternSprite, center: centerLantern };
   }
 
   private activateDescentLantern(lantern: DescentLantern): void {
     this.tweens.killTweensOf([lantern.glow, lantern.flame]);
     lantern.glow.setAlpha(0.56).setScale(1);
-    lantern.flame.setAlpha(0.42).setScale(1);
+    if (lantern.sprite) {
+      lantern.sprite.setTint(0xd4ebf0).setAlpha(0.92);
+    } else {
+      lantern.flame.setAlpha(0.42).setScale(1);
+    }
     this.tweens.add({
-      targets: [lantern.glow, lantern.flame],
+      targets: lantern.sprite ? [lantern.glow] : [lantern.glow, lantern.flame],
       scaleX: 1.06,
       scaleY: 1.1,
       alpha: 0.7,
@@ -1568,11 +1597,15 @@ export class SunkenBellScene extends Phaser.Scene {
 
   private lightDescentLantern(lantern: DescentLantern): void {
     this.tweens.killTweensOf([lantern.glow, lantern.flame]);
-    this.drawDescentLanternCage(lantern.body, true, lantern.center);
+    if (lantern.sprite) {
+      lantern.sprite.setTint(0xfff4d6).setAlpha(1);
+    } else {
+      this.drawDescentLanternCage(lantern.body, true, lantern.center);
+      lantern.flame.setAlpha(1).setScale(1.18, 1.28);
+    }
     lantern.glow.setAlpha(0.9).setScale(1.16);
-    lantern.flame.setAlpha(1).setScale(1.18, 1.28);
     this.tweens.add({
-      targets: [lantern.glow, lantern.flame],
+      targets: lantern.sprite ? [lantern.glow] : [lantern.glow, lantern.flame],
       alpha: { from: 0.78, to: 1 },
       scaleX: "+=0.04",
       scaleY: "+=0.06",
@@ -3422,35 +3455,55 @@ export class SunkenBellScene extends Phaser.Scene {
     mode: "chant" | "force",
   ): Phaser.GameObjects.Container {
     const c = this.add.container(x, y + 18).setDepth(42).setAlpha(0);
-    c.add(addLocalGroundShadow(this, 132, 18, { y: 12, alpha: 0.2 }));
+    c.add(addLocalGroundShadow(this, 132, 18, { y: 12, alpha: 0.24 }));
 
-    const g = this.add.graphics();
-    g.fillStyle(0x102335, 0.78);
-    g.fillRoundedRect(-48, -104, 96, 110, 8);
-    g.lineStyle(2, BELL_BURST_COLOR, 0.42);
-    g.strokeRoundedRect(-48, -104, 96, 110, 8);
-    g.lineStyle(1, 0xd8f6ff, 0.18);
-    g.lineBetween(0, -100, 0, 3);
-    g.lineBetween(-36, -66, 36, -66);
-    g.lineBetween(-34, -30, 34, -30);
+    if (this.textures.exists("bell-prop-door")) {
+      const door = this.add.image(0, 8, "bell-prop-door").setOrigin(0.5, 1);
+      door.setScale(132 / door.height);
+      if (mode === "force") door.setTint(0xd8c6aa);
+      c.add(door);
 
-    if (mode === "chant") {
-      g.lineStyle(2, 0xd8f6ff, 0.28);
-      g.strokeEllipse(0, -50, 116, 62);
-      g.fillStyle(BELL_BURST_COLOR, 0.42);
-      g.fillCircle(-32, -62, 4);
-      g.fillCircle(0, -72, 3.5);
-      g.fillCircle(32, -62, 4);
+      const glint = this.add.graphics();
+      if (mode === "chant") {
+        glint.lineStyle(2, 0xd8f6ff, 0.32);
+        glint.strokeEllipse(0, -56, 118, 62);
+      } else {
+        glint.fillStyle(0x5d4931, 0.9);
+        glint.fillRoundedRect(-52, -60, 104, 13, 5);
+        glint.fillStyle(PALETTE_HEX.brass, 0.78);
+        glint.fillCircle(-36, -54, 4);
+        glint.fillCircle(36, -54, 4);
+      }
+      c.add(glint);
     } else {
-      g.fillStyle(0x5d4931, 0.92);
-      g.fillRoundedRect(-60, -56, 120, 18, 6);
-      g.fillStyle(PALETTE_HEX.brass, 0.62);
-      g.fillCircle(-40, -47, 5);
-      g.fillCircle(40, -47, 5);
-      g.lineStyle(3, PALETTE_HEX.brass, 0.46);
-      g.lineBetween(-62, -37, 62, -71);
+      const g = this.add.graphics();
+      g.fillStyle(0x102335, 0.78);
+      g.fillRoundedRect(-48, -104, 96, 110, 8);
+      g.lineStyle(2, BELL_BURST_COLOR, 0.42);
+      g.strokeRoundedRect(-48, -104, 96, 110, 8);
+      g.lineStyle(1, 0xd8f6ff, 0.18);
+      g.lineBetween(0, -100, 0, 3);
+      g.lineBetween(-36, -66, 36, -66);
+      g.lineBetween(-34, -30, 34, -30);
+
+      if (mode === "chant") {
+        g.lineStyle(2, 0xd8f6ff, 0.28);
+        g.strokeEllipse(0, -50, 116, 62);
+        g.fillStyle(BELL_BURST_COLOR, 0.42);
+        g.fillCircle(-32, -62, 4);
+        g.fillCircle(0, -72, 3.5);
+        g.fillCircle(32, -62, 4);
+      } else {
+        g.fillStyle(0x5d4931, 0.92);
+        g.fillRoundedRect(-60, -56, 120, 18, 6);
+        g.fillStyle(PALETTE_HEX.brass, 0.62);
+        g.fillCircle(-40, -47, 5);
+        g.fillCircle(40, -47, 5);
+        g.lineStyle(3, PALETTE_HEX.brass, 0.46);
+        g.lineBetween(-62, -37, 62, -71);
+      }
+      c.add(g);
     }
-    c.add(g);
 
     addContainerWake(this, c, {
       kind: "bubble",
@@ -3468,7 +3521,7 @@ export class SunkenBellScene extends Phaser.Scene {
     this.tweens.add({
       targets: c,
       y,
-      alpha: 0.88,
+      alpha: 0.94,
       duration: 650,
       ease: "Sine.easeOut",
       onComplete: () => {
@@ -3490,23 +3543,28 @@ export class SunkenBellScene extends Phaser.Scene {
 
   private createAurlandFateCue(): Phaser.GameObjects.Container {
     const c = this.add.container(690, 812).setDepth(42).setAlpha(0);
-    c.add(addLocalGroundShadow(this, 138, 18, { y: 12, alpha: 0.2 }));
+    c.add(addLocalGroundShadow(this, 138, 18, { y: 12, alpha: 0.22 }));
 
-    const g = this.add.graphics();
-    g.lineStyle(2, BELL_BURST_COLOR, 0.34);
-    g.strokeEllipse(0, -52, 96, 110);
-    g.fillStyle(0x0d2b38, 0.62);
-    g.fillEllipse(0, -42, 78, 92);
-    g.fillStyle(PALETTE_HEX.brass, 0.74);
-    g.fillTriangle(-34, -66, -18, -96, -4, -66);
-    g.fillTriangle(-8, -66, 0, -104, 10, -66);
-    g.fillTriangle(6, -66, 24, -96, 36, -66);
-    g.fillRoundedRect(-38, -66, 76, 12, 4);
-    g.lineStyle(2, 0xd8f6ff, 0.26);
-    g.strokeCircle(-42, -36, 10);
-    g.strokeCircle(42, -36, 10);
-    g.lineBetween(-32, -36, 32, -36);
-    c.add(g);
+    const halo = this.add.graphics();
+    halo.lineStyle(2, BELL_BURST_COLOR, 0.34);
+    halo.strokeEllipse(0, -52, 96, 110);
+    halo.fillStyle(0x0d2b38, 0.36);
+    halo.fillEllipse(0, -48, 86, 98);
+    c.add(halo);
+
+    if (this.textures.exists("bell-prop-aurland-crown")) {
+      const crown = this.add.image(0, -4, "bell-prop-aurland-crown").setOrigin(0.5, 1);
+      crown.setScale(104 / crown.height);
+      c.add(crown);
+    } else {
+      const g = this.add.graphics();
+      g.fillStyle(PALETTE_HEX.brass, 0.74);
+      g.fillTriangle(-34, -66, -18, -96, -4, -66);
+      g.fillTriangle(-8, -66, 0, -104, 10, -66);
+      g.fillTriangle(6, -66, 24, -96, 36, -66);
+      g.fillRoundedRect(-38, -66, 76, 12, 4);
+      c.add(g);
+    }
 
     addContainerWake(this, c, {
       kind: "bubble",
@@ -3524,7 +3582,7 @@ export class SunkenBellScene extends Phaser.Scene {
     this.tweens.add({
       targets: c,
       y: 790,
-      alpha: 0.86,
+      alpha: 0.94,
       duration: 700,
       ease: "Sine.easeOut",
       onComplete: () => {
@@ -3537,21 +3595,32 @@ export class SunkenBellScene extends Phaser.Scene {
 
   private createBellTongueCue(): Phaser.GameObjects.Container {
     const c = this.add.container(1230, 812).setDepth(42).setAlpha(0);
-    c.add(addLocalGroundShadow(this, 126, 18, { y: 12, alpha: 0.2 }));
+    c.add(addLocalGroundShadow(this, 126, 18, { y: 12, alpha: 0.22 }));
 
-    const g = this.add.graphics();
-    g.lineStyle(2, PALETTE_HEX.brass, 0.5);
-    g.strokeCircle(0, -98, 18);
-    g.lineStyle(3, BELL_BURST_COLOR, 0.26);
-    g.lineBetween(0, -82, 0, -26);
-    g.fillStyle(0x6a4d29, 0.92);
-    g.fillRoundedRect(-18, -58, 36, 74, 9);
-    g.fillStyle(PALETTE_HEX.brass, 0.75);
-    g.fillCircle(0, -42, 5);
-    g.fillCircle(0, -4, 6);
-    g.lineStyle(2, 0xd8f6ff, 0.22);
-    g.strokeEllipse(0, -25, 72, 38);
-    c.add(g);
+    const halo = this.add.graphics();
+    halo.lineStyle(2, 0xd8f6ff, 0.26);
+    halo.strokeEllipse(0, -48, 92, 102);
+    halo.fillStyle(0x0d2b38, 0.34);
+    halo.fillEllipse(0, -46, 80, 92);
+    c.add(halo);
+
+    if (this.textures.exists("bell-prop-tongue")) {
+      const tongue = this.add.image(0, -2, "bell-prop-tongue").setOrigin(0.5, 1);
+      tongue.setScale(104 / tongue.height);
+      c.add(tongue);
+    } else {
+      const g = this.add.graphics();
+      g.lineStyle(2, PALETTE_HEX.brass, 0.5);
+      g.strokeCircle(0, -98, 18);
+      g.lineStyle(3, BELL_BURST_COLOR, 0.26);
+      g.lineBetween(0, -82, 0, -26);
+      g.fillStyle(0x6a4d29, 0.92);
+      g.fillRoundedRect(-18, -58, 36, 74, 9);
+      g.fillStyle(PALETTE_HEX.brass, 0.75);
+      g.fillCircle(0, -42, 5);
+      g.fillCircle(0, -4, 6);
+      c.add(g);
+    }
 
     addContainerWake(this, c, {
       kind: "bubble",
@@ -4026,6 +4095,7 @@ export class SunkenBellScene extends Phaser.Scene {
     const c = this.add.container(x, y);
     c.add(addLocalGroundShadow(this, 92, 20, { y: 6, alpha: 0.26 }));
     this.wrenSprite = makeWrenSprite(this);
+    setWrenAmbientTint(this.wrenSprite, 0xa8dce6);
     c.add(this.wrenSprite);
     stageContainerEntrance(this, c, {
       breathDy: -4,
@@ -4050,28 +4120,36 @@ export class SunkenBellScene extends Phaser.Scene {
 
   private drawOlin(): void {
     if (this.olinImage) return;
-    // Quiet stone shelf for Olin's teaching beat. Keep it low-contrast so it
-    // reads as part of the submerged ruin instead of a UI/debug platform.
-    const g = this.add.graphics().setDepth(0.85);
-    this.olinPew = g;
-    g.fillStyle(0x061018, 0.34);
-    g.fillEllipse(OLIN_X, OLIN_PEW_Y + 21, 326, 42);
-    g.fillStyle(0x26363a, 0.48);
-    g.fillRoundedRect(OLIN_X - 146, OLIN_PEW_Y + 2, 292, 18, 9);
-    g.fillStyle(0x4a6268, 0.2);
-    g.fillRoundedRect(OLIN_X - 132, OLIN_PEW_Y + 5, 72, 4, 2);
-    g.fillRoundedRect(OLIN_X - 34, OLIN_PEW_Y + 4, 112, 5, 2);
-    g.fillStyle(0x0b1822, 0.3);
-    g.fillRoundedRect(OLIN_X - 106, OLIN_PEW_Y + 18, 28, 20, 4);
-    g.fillRoundedRect(OLIN_X + 84, OLIN_PEW_Y + 17, 26, 18, 4);
-    g.lineStyle(1.25, 0x7fc6d1, 0.13);
-    g.lineBetween(OLIN_X - 130, OLIN_PEW_Y + 2, OLIN_X - 18, OLIN_PEW_Y + 2);
-    g.lineBetween(OLIN_X + 20, OLIN_PEW_Y + 2, OLIN_X + 132, OLIN_PEW_Y + 2);
-    // Painted Old Olin — a small hunched figure, feet on the pew top. Replaces
-    // the old procedural body/head/staff silhouette.
+    if (this.textures.exists("bell-prop-pew")) {
+      const pew = this.add
+        .image(OLIN_X, OLIN_PEW_Y - 12, "bell-prop-pew")
+        .setOrigin(0.5, 0.22)
+        .setDepth(0.85);
+      pew.setScale(350 / pew.width);
+      this.olinPew = pew;
+    } else {
+      // Quiet stone shelf fallback for Olin's teaching beat.
+      const g = this.add.graphics().setDepth(0.85);
+      this.olinPew = g;
+      g.fillStyle(0x061018, 0.34);
+      g.fillEllipse(OLIN_X, OLIN_PEW_Y + 21, 326, 42);
+      g.fillStyle(0x26363a, 0.48);
+      g.fillRoundedRect(OLIN_X - 146, OLIN_PEW_Y + 2, 292, 18, 9);
+      g.fillStyle(0x4a6268, 0.2);
+      g.fillRoundedRect(OLIN_X - 132, OLIN_PEW_Y + 5, 72, 4, 2);
+      g.fillRoundedRect(OLIN_X - 34, OLIN_PEW_Y + 4, 112, 5, 2);
+      g.fillStyle(0x0b1822, 0.3);
+      g.fillRoundedRect(OLIN_X - 106, OLIN_PEW_Y + 18, 28, 20, 4);
+      g.fillRoundedRect(OLIN_X + 84, OLIN_PEW_Y + 17, 26, 18, 4);
+      g.lineStyle(1.25, 0x7fc6d1, 0.13);
+      g.lineBetween(OLIN_X - 130, OLIN_PEW_Y + 2, OLIN_X - 18, OLIN_PEW_Y + 2);
+      g.lineBetween(OLIN_X + 20, OLIN_PEW_Y + 2, OLIN_X + 132, OLIN_PEW_Y + 2);
+    }
+    // Painted Old Olin — a small hunched figure, feet on the pew top.
     const sprite = this.add
       .image(OLIN_X, OLIN_PEW_Y + 2, "olin")
       .setOrigin(0.5, 1)
+      .setTint(0xb8e0e8)
       .setDepth(2);
     sprite.setScale(OLIN_SPRITE_HEIGHT / sprite.height);
     this.olinImage = sprite;

@@ -488,7 +488,9 @@ export class SunkenBellScene extends Phaser.Scene {
         fontFamily: SERIF,
         fontSize: "15px",
         fontStyle: "italic",
-        color: "#a59b89",
+        color: "#e6d8b9",
+        stroke: "#0e0b08",
+        strokeThickness: 4,
       })
       .setOrigin(0.5)
       .setDepth(1500)

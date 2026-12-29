@@ -53,6 +53,7 @@ export const DEV_SCENE_KEYS: Record<string, string> = {
 };
 
 export type DevFinalePhase = "phase2" | "phase3";
+export type DevWinterBeat = "fox" | "fork1" | "wave3";
 
 export interface DevTarget {
   /** True when `?dev` is present — unlock everything. */
@@ -67,6 +68,13 @@ export interface DevTarget {
   readonly finaleWaveRealmId?: string;
   /** Optional direct late-finale phase selector for screenshot/feel tuning. */
   readonly finalePhase?: DevFinalePhase;
+  /** Optional direct Winter plate/beat selector for screenshot/feel tuning. */
+  readonly winterBeat?: DevWinterBeat;
+}
+
+function parseWinterBeat(value: string): DevWinterBeat | null {
+  if (value === "fox" || value === "fork1" || value === "wave3") return value;
+  return null;
 }
 
 function parseFinalePhase(value: string): DevFinalePhase | null {
@@ -102,6 +110,8 @@ export function parseDevTarget(search: string): DevTarget {
     realm === "great-battle" && !finalePhase && Object.hasOwn(REALM_SCENE_KEYS, wave)
       ? wave
       : null;
+  const winterBeat =
+    realm === "winter-mountain" ? parseWinterBeat(params.get("beat") ?? "") : null;
   return {
     unlock: true,
     realmSceneKey: DEV_SCENE_KEYS[realm] ?? null,
@@ -109,6 +119,7 @@ export function parseDevTarget(search: string): DevTarget {
     ...(satchelOverride ? { satchelOverride } : {}),
     ...(finaleWaveRealmId ? { finaleWaveRealmId } : {}),
     ...(finalePhase ? { finalePhase } : {}),
+    ...(winterBeat ? { winterBeat } : {}),
   };
 }
 

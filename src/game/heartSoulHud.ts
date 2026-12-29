@@ -1,22 +1,22 @@
-// Heart/Soul meters — painterly cream-on-ink pips in the top-right corner.
+// Heart/Soul meters — hand-painted ember/gold gemstone pips floating cleanly
+// over the world (no wireframe bezels or flat square bars).
 //
 // Heart (ember) reads accuracy. Soul (brass) reads speed. Both lerp toward
 // their target each frame so values don't pop on every keystroke. Optional
 // `onSustainedLowHeart` callback fires when Heart sits below LOW_HEART_THRESHOLD
-// for LOW_HEART_HOLD_MS continuously — useful for triggering a tender Runa
-// line. The watcher rate-limits itself with LOW_HEART_COOLDOWN_MS so it never
-// spams during a rough patch. Event cues also wake their owning meter row, so
-// the feedback reads as coming from the console surface as well as the actor.
+// for LOW_HEART_HOLD_MS continuously — useful for triggering a tender Runa line.
 
 import Phaser from "phaser";
 import { PALETTE, PALETTE_HEX, SERIF } from "./palette";
-import { cornerTicks, UI_HEX } from "./ui/uiTheme";
+import { cornerTicks, UI_HEX, UI_TEXTURES } from "./ui/uiTheme";
 
 const PIP_COUNT = 8;
 const PIP_W = 16;
 const PIP_H = 12;
 const PIP_GAP = 6;
-const ROW_GAP = 22;
+const GEM_SIZE = 24;
+const GEM_STEP = 26;
+const ROW_GAP = 28;
 const LABEL_GAP = 14;
 const HUD_PADDING = 56;
 
@@ -28,45 +28,40 @@ const LOW_HEART_COOLDOWN_MS = 30_000;
 
 const PIP_EMPTY = 0x2a221d;
 const PIP_OUTLINE = 0x0b0a0f;
+const GEM_HEART_TINT = 0xf5845a;
+const GEM_SOUL_TINT = 0xf5cc5c;
+const GEM_EMPTY_TINT = 0x887968;
 
 interface HudOptions {
   getHeart: () => number;
   getSoul: () => number;
-  /** Set false in realms where Soul has no spendable keyboard action. Heart can
-   *  still carry the accuracy/low-heart feedback without advertising a false
-   *  resource row. Defaults true. */
+  /** Set false in realms where Soul has no spendable keyboard action. */
   showSoul?: boolean;
-  /** Current clean-streak combo. When provided, an "×N" flourish appears
-   *  below the meters once the streak clears COMBO_SHOW_MIN. */
+  /** Current clean-streak combo. */
   getCombo?: () => number;
-  /** True when the player has enough Soul banked to cast a spell. When
-   *  provided, the "soul" label pulses brass to signal a cast is armed —
-   *  the only ready-cue in realms (e.g. Forge) that have no charge pips. */
+  /** True when the player has enough Soul banked to cast a spell. */
   getCastReady?: () => boolean;
   /** Fires once when the Soul/spell state transitions from not-ready to ready. */
   onCastReady?: () => void;
   onSustainedLowHeart?: () => void;
-  /** UI-cohesion pass: render as a crafted "console" — brass-framed panel with
-   *  corner brackets (matches the dialogue card + the TTT console) instead of the
-   *  thin ink plate. Opt-in so only re-skinned scenes change. */
   console?: boolean;
-  /** Mount the meters at this absolute screen anchor (right edge of the pip rows)
-   *  instead of the default top-right corner — e.g. inside the console band. */
+  /** Right edge anchor for pip rows (e.g. inside the floating HUD margin). */
   anchor?: { x: number; y: number };
-  /** Draw the HUD's own plate. Default true; set false when a container (the
-   *  console band) already provides the surface. */
+  /** Draw the HUD's own plate. Default true; set false when mounted by ConsoleBand. */
   plate?: boolean;
 }
 
-/** Streak length at which the combo flourish first appears. */
 const COMBO_SHOW_MIN = 5;
-/** Combo at which the flourish shifts brass → ember (matches the ×2 tier). */
 const COMBO_HOT = 20;
+
+type PipNode = Phaser.GameObjects.Image | Phaser.GameObjects.Rectangle;
 
 export class HeartSoulHud {
   private readonly container: Phaser.GameObjects.Container;
-  private readonly heartPips: Phaser.GameObjects.Rectangle[] = [];
-  private readonly soulPips: Phaser.GameObjects.Rectangle[] = [];
+  private readonly heartPips: PipNode[] = [];
+  private readonly soulPips: PipNode[] = [];
+  private readonly useGems: boolean;
+  private readonly gemBaseScale: number;
   private currentHeart = 100;
   private currentSoul = 0;
   private heartTargetTier: number | null = null;
@@ -87,14 +82,18 @@ export class HeartSoulHud {
     private readonly opts: HudOptions,
   ) {
     this.showSoul = opts.showSoul !== false;
-    const rowW = PIP_COUNT * PIP_W + (PIP_COUNT - 1) * PIP_GAP;
+    this.useGems = scene.textures.exists(UI_TEXTURES.hudMeterGem);
+    const step = this.useGems ? GEM_STEP : PIP_W + PIP_GAP;
+    const rowW = this.useGems
+      ? (PIP_COUNT - 1) * GEM_STEP + GEM_SIZE
+      : PIP_COUNT * PIP_W + (PIP_COUNT - 1) * PIP_GAP;
     const labelW = 56;
     const padX = 14;
     const padY = 10;
     const plateW = rowW + LABEL_GAP + labelW + padX * 2;
-    const plateH = (this.showSoul ? ROW_GAP : 0) + PIP_H + padY * 2;
-    const plateCenterY = ROW_GAP / 2;
-    const heartRowY = this.showSoul ? 0 : ROW_GAP / 2;
+    const plateH = (this.showSoul ? ROW_GAP : 0) + (this.useGems ? GEM_SIZE : PIP_H) + padY * 2;
+    const plateCenterY = this.showSoul ? ROW_GAP / 2 : 0;
+    const heartRowY = this.showSoul ? 0 : 0;
     const x = opts.anchor?.x ?? scene.scale.width - HUD_PADDING;
     const y = opts.anchor?.y ?? HUD_PADDING;
     this.container = scene.add
@@ -103,10 +102,14 @@ export class HeartSoulHud {
       .setDepth(2000)
       .setAlpha(0);
 
-    // Ink-tinted plate so the HUD reads against warm backdrops (Forge, Sky-Island).
-    // Plate spans from the left edge of the labels to slightly past the right edge
-    // of the pip rows, centered on the HUD content. Skipped entirely when a
-    // container (the console band) already provides the surface.
+    let gemScale = 1;
+    if (this.useGems) {
+      const frame = scene.textures.getFrame(UI_TEXTURES.hudMeterGem);
+      const maxDim = Math.max(1, frame.width, frame.height);
+      gemScale = GEM_SIZE / maxDim;
+    }
+    this.gemBaseScale = gemScale;
+
     if (opts.plate !== false) {
       const plateCenterX = padX - plateW / 2;
       const consoleStyle = opts.console === true;
@@ -132,68 +135,79 @@ export class HeartSoulHud {
       }
     }
 
+    const labelStyle: Phaser.Types.GameObjects.Text.TextStyle = {
+      fontFamily: SERIF,
+      fontStyle: "italic",
+      fontSize: "17px",
+      color: PALETTE.cream,
+      stroke: "#0e0b08",
+      strokeThickness: 4,
+    };
+
     const heartLabel = scene.add
-      .text(-rowW - LABEL_GAP, heartRowY, "heart", {
-        fontFamily: SERIF,
-        fontStyle: "italic",
-        fontSize: "16px",
-        color: PALETTE.cream,
-      })
+      .text(-rowW - LABEL_GAP, heartRowY, "heart", labelStyle)
       .setOrigin(1, 0.5);
     this.container.add(heartLabel);
 
     if (this.showSoul) {
       this.soulLabel = scene.add
-        .text(-rowW - LABEL_GAP, ROW_GAP, "soul", {
-          fontFamily: SERIF,
-          fontStyle: "italic",
-          fontSize: "16px",
-          color: PALETTE.cream,
-        })
+        .text(-rowW - LABEL_GAP, ROW_GAP, "soul", labelStyle)
         .setOrigin(1, 0.5);
       this.container.add(this.soulLabel);
     }
 
-    // Combo flourish — sits just below the meters even in non-Soul realms.
     if (opts.getCombo) {
       this.comboText = scene.add
-        .text(0, this.showSoul ? ROW_GAP + 20 : heartRowY + 20, "", {
+        .text(0, this.showSoul ? ROW_GAP + 22 : heartRowY + 22, "", {
           fontFamily: SERIF,
           fontStyle: "italic",
           fontSize: "18px",
           color: PALETTE.brass,
+          stroke: "#0e0b08",
+          strokeThickness: 4,
         })
         .setOrigin(1, 0.5)
         .setAlpha(0);
       this.container.add(this.comboText);
     }
 
-    const pipFrameGfx = scene.add.graphics();
     for (let i = 0; i < PIP_COUNT; i++) {
-      const px = -rowW + i * (PIP_W + PIP_GAP) + PIP_W / 2;
-      // Outer recessed brass-rimmed socket bezel for each Heart pip.
-      pipFrameGfx.fillStyle(0x120e0b, 0.92);
-      pipFrameGfx.fillRoundedRect(px - PIP_W / 2 - 2, heartRowY - PIP_H / 2 - 2, PIP_W + 4, PIP_H + 4, 4);
-      pipFrameGfx.lineStyle(1, UI_HEX.brass, 0.55);
-      pipFrameGfx.strokeRoundedRect(px - PIP_W / 2 - 2, heartRowY - PIP_H / 2 - 2, PIP_W + 4, PIP_H + 4, 4);
-      const heart = scene.add
-        .rectangle(px, heartRowY, PIP_W, PIP_H, PIP_EMPTY)
-        .setStrokeStyle(1, PIP_OUTLINE, 0.8);
-      this.heartPips.push(heart);
-      this.container.add(heart);
-      if (this.showSoul) {
-        pipFrameGfx.fillStyle(0x120e0b, 0.92);
-        pipFrameGfx.fillRoundedRect(px - PIP_W / 2 - 2, ROW_GAP - PIP_H / 2 - 2, PIP_W + 4, PIP_H + 4, 4);
-        pipFrameGfx.lineStyle(1, UI_HEX.brass, 0.45);
-        pipFrameGfx.strokeRoundedRect(px - PIP_W / 2 - 2, ROW_GAP - PIP_H / 2 - 2, PIP_W + 4, PIP_H + 4, 4);
-        const soul = scene.add
-          .rectangle(px, ROW_GAP, PIP_W, PIP_H, PIP_EMPTY)
+      const px = this.useGems
+        ? -rowW + GEM_SIZE / 2 + i * step
+        : -rowW + i * step + PIP_W / 2;
+
+      if (this.useGems) {
+        const heart = scene.add
+          .image(px, heartRowY, UI_TEXTURES.hudMeterGem)
+          .setScale(this.gemBaseScale)
+          .setTint(GEM_HEART_TINT);
+        this.heartPips.push(heart);
+        this.container.add(heart);
+
+        if (this.showSoul) {
+          const soul = scene.add
+            .image(px, ROW_GAP, UI_TEXTURES.hudMeterGem)
+            .setScale(this.gemBaseScale * 0.86)
+            .setTint(GEM_EMPTY_TINT)
+            .setAlpha(0.56);
+          this.soulPips.push(soul);
+          this.container.add(soul);
+        }
+      } else {
+        const heart = scene.add
+          .rectangle(px, heartRowY, PIP_W, PIP_H, PIP_EMPTY)
           .setStrokeStyle(1, PIP_OUTLINE, 0.8);
-        this.soulPips.push(soul);
-        this.container.add(soul);
+        this.heartPips.push(heart);
+        this.container.add(heart);
+        if (this.showSoul) {
+          const soul = scene.add
+            .rectangle(px, ROW_GAP, PIP_W, PIP_H, PIP_EMPTY)
+            .setStrokeStyle(1, PIP_OUTLINE, 0.8);
+          this.soulPips.push(soul);
+          this.container.add(soul);
+        }
       }
     }
-    this.container.addAt(pipFrameGfx, opts.plate !== false ? 1 : 0);
 
     const baseY = this.container.y;
     this.container.setY(baseY + 6);
@@ -209,7 +223,7 @@ export class HeartSoulHud {
     this.updateHandler = (_t: number, delta: number) => this.tick(delta);
     scene.events.on(Phaser.Scenes.Events.UPDATE, this.updateHandler);
     const onTeardown = (): void => {
-      scene.events.off(Phaser.Scenes.Events.SHUTDOWN, onTeardown);
+      scene.events.off(Phaser.Scenes.Events.UPDATE, onTeardown);
       scene.events.off(Phaser.Scenes.Events.DESTROY, onTeardown);
       this.destroy();
     };
@@ -228,13 +242,13 @@ export class HeartSoulHud {
     this.maybePulseRow("heart", heart);
     const t = 1 - Math.pow(1 - LERP_RATE, deltaMs / 16.67);
     this.currentHeart += (heart - this.currentHeart) * t;
-    this.renderRow(this.heartPips, this.currentHeart, PALETTE_HEX.ember);
+    this.renderRow(this.heartPips, this.currentHeart, PALETTE_HEX.ember, GEM_HEART_TINT);
     if (this.opts.getCombo) this.tickCombo();
     if (this.showSoul) {
       const soul = this.opts.getSoul();
       this.maybePulseRow("soul", soul);
       this.currentSoul += (soul - this.currentSoul) * t;
-      this.renderRow(this.soulPips, this.currentSoul, PALETTE_HEX.brass);
+      this.renderRow(this.soulPips, this.currentSoul, PALETTE_HEX.brass, GEM_SOUL_TINT);
       this.tickCastReady();
     }
     this.tickLowHeartWatcher(heart, deltaMs);
@@ -255,22 +269,31 @@ export class HeartSoulHud {
     this.soulTargetTier = tier;
   }
 
-  private pulseRow(
-    pips: Phaser.GameObjects.Rectangle[],
-    color: number,
-  ): void {
+  private pulseRow(pips: PipNode[], color: number): void {
     for (const pip of pips) {
       this.scene.tweens.killTweensOf(pip);
-      pip.setStrokeStyle(2, color, 0.95);
-      pip.setScale(1.18);
-      this.scene.tweens.add({
-        targets: pip,
-        scaleX: 1,
-        scaleY: 1,
-        duration: 240,
-        ease: "Sine.easeOut",
-        onComplete: () => pip.setStrokeStyle(1, PIP_OUTLINE, 0.8),
-      });
+      if (pip instanceof Phaser.GameObjects.Image) {
+        const targetS = pip.scaleX;
+        this.scene.tweens.add({
+          targets: pip,
+          scaleX: targetS * 1.18,
+          scaleY: targetS * 1.18,
+          duration: 140,
+          yoyo: true,
+          ease: "Sine.easeOut",
+        });
+      } else {
+        pip.setStrokeStyle(2, color, 0.95);
+        pip.setScale(1.18);
+        this.scene.tweens.add({
+          targets: pip,
+          scaleX: 1,
+          scaleY: 1,
+          duration: 240,
+          ease: "Sine.easeOut",
+          onComplete: () => pip.setStrokeStyle(1, PIP_OUTLINE, 0.8),
+        });
+      }
     }
   }
 
@@ -309,7 +332,6 @@ export class HeartSoulHud {
       });
       return;
     }
-    // Pop the flourish when the visible streak climbs a fill tier.
     if (tier > this.comboTier) {
       this.comboTier = tier;
       this.scene.tweens.killTweensOf(this.comboText);
@@ -324,8 +346,7 @@ export class HeartSoulHud {
   }
 
   private tickCastReady(): void {
-    if (!this.soulLabel) return;
-    if (!this.opts.getCastReady) return;
+    if (!this.soulLabel || !this.opts.getCastReady) return;
     const ready = this.opts.getCastReady();
     if (ready && !this.castReadyLast) {
       this.pulseRow(this.soulPips, PALETTE_HEX.brass);
@@ -333,7 +354,7 @@ export class HeartSoulHud {
     }
     this.castReadyLast = ready;
     if (ready) {
-      const pulse = 0.6 + 0.4 * (0.5 + 0.5 * Math.sin(this.pulseMs / 320));
+      const pulse = 0.65 + 0.35 * (0.5 + 0.5 * Math.sin(this.pulseMs / 320));
       this.soulLabel.setColor(PALETTE.brass).setAlpha(pulse);
     } else {
       this.soulLabel.setColor(PALETTE.cream).setAlpha(1);
@@ -341,19 +362,32 @@ export class HeartSoulHud {
   }
 
   private renderRow(
-    pips: Phaser.GameObjects.Rectangle[],
+    pips: PipNode[],
     value: number,
-    fill: number,
+    rectFill: number,
+    gemTint: number,
   ): void {
     const filled = (value / 100) * PIP_COUNT;
     for (let i = 0; i < pips.length; i++) {
       const fillness = Math.max(0, Math.min(1, filled - i));
-      if (fillness <= 0) {
-        pips[i].setFillStyle(PIP_EMPTY, 1);
-      } else if (fillness >= 1) {
-        pips[i].setFillStyle(fill, 1);
+      const pip = pips[i]!;
+      if (pip instanceof Phaser.GameObjects.Image) {
+        if (fillness <= 0.02) {
+          pip.setTint(GEM_EMPTY_TINT).setAlpha(0.56).setScale(this.gemBaseScale * 0.86);
+        } else if (fillness >= 0.98) {
+          pip.setTint(gemTint).setAlpha(1).setScale(this.gemBaseScale);
+        } else {
+          const s = this.gemBaseScale * (0.86 + 0.14 * fillness);
+          pip.setTint(gemTint).setAlpha(0.45 + 0.55 * fillness).setScale(s);
+        }
       } else {
-        pips[i].setFillStyle(fill, fillness);
+        if (fillness <= 0) {
+          pip.setFillStyle(PIP_EMPTY, 1);
+        } else if (fillness >= 1) {
+          pip.setFillStyle(rectFill, 1);
+        } else {
+          pip.setFillStyle(rectFill, fillness);
+        }
       }
     }
   }
@@ -382,8 +416,6 @@ export class HeartSoulHud {
   }
 }
 
-/** Display tier for the combo flourish, aligned to the Soul-fill multiplier
- *  steps (8 / 20 / 40). Used only to decide when to pop the "×N" scale tween. */
 function comboTierOf(combo: number): number {
   if (combo >= 40) return 3;
   if (combo >= 20) return 2;

@@ -790,19 +790,21 @@ export class GreatBattleScene extends Phaser.Scene {
       onSpeak: (speakerName) => this.attendSpeaker(speakerName),
     });
 
-    // Candle HUD, docked centered inside the left carved shelf beside Runa.
+    // Candle HUD, docked centered inside the soft walnut pill wash beside Runa.
     const satchel = this.effectiveSatchel();
-    const meterY = band.bandTopY + 90;
-    const candleX = 278;
+    const meterY = band.bandTopY + 72;
+    const candleX = 286;
     this.candleGroup = this.add.container(candleX, meterY).setDepth(1500).setScrollFactor(0);
     const finaleHudLabel: Phaser.Types.GameObjects.Text.TextStyle = {
       fontFamily: SERIF,
       fontStyle: "italic",
       fontSize: "15px",
-      color: "#a59b89",
+      color: "#e6d8b9",
+      stroke: "#0e0b08",
+      strokeThickness: 4,
     };
     const candleLabel = this.add
-      .text(candleX, band.bandTopY + 48, "candles", finaleHudLabel)
+      .text(candleX, band.bandTopY + 34, "candles", finaleHudLabel)
       .setOrigin(0.5)
       .setDepth(1500)
       .setScrollFactor(0);

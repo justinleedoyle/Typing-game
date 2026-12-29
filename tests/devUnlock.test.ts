@@ -159,6 +159,26 @@ await suite("parseDevTarget: ?dev=<target> resolves the scene-key jump", () => {
     { unlock: true, realmSceneKey: "GreatBattleScene" },
     "unknown loadout values keep the standard full-satchel behavior",
   );
+  assertEqual(
+    parseDevTarget("?dev=winter-mountain&beat=fox"),
+    { unlock: true, realmSceneKey: "WinterMountainScene", winterBeat: "fox" },
+    "winter beat selector resolves valid beat",
+  );
+  assertEqual(
+    parseDevTarget("?dev=winter-mountain&beat=wave3"),
+    { unlock: true, realmSceneKey: "WinterMountainScene", winterBeat: "wave3" },
+    "winter wave3 beat selector resolves valid beat",
+  );
+  assertEqual(
+    parseDevTarget("?dev=winter-mountain&beat=invalid"),
+    { unlock: true, realmSceneKey: "WinterMountainScene" },
+    "unknown winter beat selectors are ignored",
+  );
+  assertEqual(
+    parseDevTarget("?dev=sunken-bell&beat=fox"),
+    { unlock: true, realmSceneKey: "SunkenBellScene" },
+    "winter beat selector only applies to winter-mountain",
+  );
   // Every mapped dev target resolves to a registered-looking scene key.
   for (const [id, key] of Object.entries(DEV_SCENE_KEYS)) {
     assertEqual(

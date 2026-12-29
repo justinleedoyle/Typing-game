@@ -6,21 +6,21 @@ import type Phaser from "phaser";
 
 export const STAGE_WIDTH = 1920;
 export const STAGE_HEIGHT = 1080;
-/** Compact bottom console height in design px. */
-export const CONSOLE_BAND_H = 148;
-/** World Y where the playable painted stage meets the console top rail. */
+/** Floating illustrated HUD footer reserve in design px (no solid slab). */
+export const CONSOLE_BAND_H = 118;
+/** World Y where the unobstructed playfield meets the floating HUD margin. */
 export const STAGE_BOTTOM_Y = STAGE_HEIGHT - CONSOLE_BAND_H;
 
-/** Shared screen-space bands so narration, actors, words, console, and modals
+/** Shared screen-space bands so narration, actors, words, HUD, and modals
  *  never collide with one another. */
 export const SAFE_ZONES = {
   narrationMaxY: 175,
   playfieldTopY: 190,
-  playfieldBottomY: 888,
+  playfieldBottomY: 930,
   wordMinX: 110,
   wordMaxX: 1810,
   wordMinY: 205,
-  wordMaxY: 884,
+  wordMaxY: 916,
   narrationDepth: 1350,
   consoleDepth: 1400,
   modalDepth: 2500,
@@ -35,8 +35,7 @@ export type RealmStageId =
   | "great-battle";
 
 export interface RealmStageSpec {
-  /** Pixels to shift the 1.03× backdrop upward so its painted ground rises
-   *  cleanly above the compact 148px console rail. */
+  /** Pixels to shift the 1.03× backdrop upward for framing/bleed. */
   readonly backdropOffsetY: number;
   /** Primary ground plane Y where Wren and grounded NPCs stand. */
   readonly groundY: number;
@@ -50,38 +49,38 @@ export interface RealmStageSpec {
 
 export const REALM_STAGES: Readonly<Record<RealmStageId, RealmStageSpec>> = {
   "winter-mountain": {
-    backdropOffsetY: 135,
-    groundY: 852,
+    backdropOffsetY: 24,
+    groundY: 890,
     ambientTint: 0xdbe6f6,
     propTint: 0xc6d6ec,
   },
   "sunken-bell": {
-    backdropOffsetY: 135,
+    backdropOffsetY: 60,
     groundY: 845,
     ambientTint: 0xa8dce6,
     propTint: 0x8ec4d4,
   },
   "clockwork-forge": {
-    backdropOffsetY: 130,
+    backdropOffsetY: 60,
     groundY: 838,
     catwalkY: 752,
     ambientTint: 0xf8d8b6,
     propTint: 0xe8c49e,
   },
   "sky-island": {
-    backdropOffsetY: 125,
-    groundY: 695,
+    backdropOffsetY: 54,
+    groundY: 665,
     ambientTint: 0xfff0d4,
     propTint: 0xf7e6c4,
   },
   "haunted-wood": {
-    backdropOffsetY: 135,
+    backdropOffsetY: 60,
     groundY: 845,
     ambientTint: 0xc8d2ea,
     propTint: 0x8e9ec4,
   },
   "great-battle": {
-    backdropOffsetY: 140,
+    backdropOffsetY: 60,
     groundY: 865,
     ambientTint: 0xd8d0dc,
     propTint: 0xb8b2c4,

@@ -116,7 +116,7 @@ const PORTAL_REALM_TINTS: Readonly<Record<string, number>> = {
   "haunted-wood": 0xc4a4ff,
 };
 
-// Wren's X position when standing in each zone — clear of Runa (x=336), the
+// Wren's X position when standing in each zone — clear of Runa (x=286), the
 // desk, the arches, and the Curio Cabinet ledger.
 const ZONE_X: Record<Zone, number> = {
   desk:    520,
@@ -149,11 +149,11 @@ const SHELF_STATION = {
   targetY: 818,
 } as const;
 const RUNA_DESK_STATION = {
-  x: 170,
+  x: 158,
   y: 648,
   width: 152,
   height: 48,
-  targetX: 170,
+  targetX: 158,
   targetY: 648,
 } as const;
 const DESK_REFLECTION_CARD = {
@@ -2218,14 +2218,23 @@ export class PortalChamberScene extends Phaser.Scene {
     const color = cleared ? UI_HEX.brass : 0x4a4352;
     const alpha = cleared ? 0.56 : 0.28;
 
-    if (cleared && this.textures.exists(UI_TEXTURES.waxSeal)) {
-      const halo = this.add.graphics().setDepth(-1.1);
-      halo.fillStyle(UI_HEX.brass, 0.22);
-      halo.fillCircle(x, y, 22);
+    if (this.textures.exists(UI_TEXTURES.waxSeal)) {
+      if (cleared) {
+        const halo = this.add.graphics().setDepth(-1.1);
+        halo.fillStyle(UI_HEX.brass, 0.22);
+        halo.fillCircle(x, y, 22);
+        this.add
+          .image(x, y, UI_TEXTURES.waxSeal)
+          .setDisplaySize(38, 38)
+          .setAlpha(0.96)
+          .setDepth(-1);
+        return;
+      }
       this.add
         .image(x, y, UI_TEXTURES.waxSeal)
-        .setDisplaySize(38, 38)
-        .setAlpha(0.96)
+        .setDisplaySize(30, 30)
+        .setTint(0x524c5c)
+        .setAlpha(0.45)
         .setDepth(-1);
       return;
     }
@@ -2261,9 +2270,9 @@ export class PortalChamberScene extends Phaser.Scene {
     subtitle: string,
     tone: "next" | "cleared" | "locked",
   ): void {
-    const width = tone === "locked" ? 212 : 182;
-    const height = subtitle ? 56 : 42;
-    const y = arch.baseY + (subtitle ? 36 : 30);
+    const width = tone === "locked" ? 212 : 166;
+    const height = subtitle ? 50 : 40;
+    const y = arch.baseY + (subtitle ? 26 : 24);
 
     const container = this.add.container(arch.x, y).setDepth(-0.8);
     const plate = makeParchmentPlate(this, width, height, {
@@ -2273,9 +2282,9 @@ export class PortalChamberScene extends Phaser.Scene {
 
     container.add(
       this.add
-        .text(0, subtitle ? -9 : -1, title, {
+        .text(0, subtitle ? -8 : -1, title, {
           fontFamily: SERIF,
-          fontSize: tone === "locked" ? "16px" : "16px",
+          fontSize: "15px",
           fontStyle: "italic",
           color: UI_CSS.ink,
         })
@@ -2285,9 +2294,9 @@ export class PortalChamberScene extends Phaser.Scene {
     if (!subtitle) return;
     container.add(
       this.add
-        .text(0, 11, subtitle, {
+        .text(0, 10, subtitle, {
           fontFamily: SERIF,
-          fontSize: "13px",
+          fontSize: "12px",
           color: UI_CSS.inkSoft,
         })
         .setOrigin(0.5),
@@ -3018,9 +3027,9 @@ export class PortalChamberScene extends Phaser.Scene {
 
   /** Painted Runa stands at her desk on the far left of the hub, clear of Arch 1. */
   private drawRuna(): void {
-    addGroundShadow(this, 336, 928, 166, 26, { depth: -1, alpha: 0.34 });
+    addGroundShadow(this, 286, 928, 166, 26, { depth: -1, alpha: 0.34 });
     const img = this.add
-      .image(336, 922, "runa-sprite")
+      .image(286, 922, "runa-sprite")
       .setOrigin(0.5, 1)
       .setTint(0xf6ead8);
     this.runaSprite = img;

@@ -10,8 +10,8 @@ import {
 } from "../src/game/stageLayout.ts";
 
 await suite("stageLayout — constants & backdrop bleed", () => {
-  assertEqual(CONSOLE_BAND_H, 148, "console band height");
-  assertEqual(STAGE_BOTTOM_Y, STAGE_HEIGHT - 148, "stage bottom Y");
+  assertEqual(CONSOLE_BAND_H, 118, "console band height");
+  assertEqual(STAGE_BOTTOM_Y, STAGE_HEIGHT - 118, "stage bottom Y");
   assert(SAFE_ZONES.playfieldTopY > SAFE_ZONES.narrationMaxY, "playfield clears narration");
   assert(SAFE_ZONES.playfieldBottomY < STAGE_BOTTOM_Y, "playfield clears console rail");
   assert(SAFE_ZONES.modalDepth > SAFE_ZONES.consoleDepth, "modals above console");

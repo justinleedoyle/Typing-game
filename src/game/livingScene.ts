@@ -323,7 +323,24 @@ export type DismissStagedCueOptions = DismissTrueNameSealOptions;
 
 const typedBodyPulseTimes = new WeakMap<object, number>();
 
-/** Local ellipse shadow for feet-anchored sprites inside a container. */
+function drawFeatheredShadow(
+  g: Phaser.GameObjects.Graphics,
+  cx: number,
+  cy: number,
+  width: number,
+  height: number,
+  color: number,
+  alpha: number,
+): void {
+  g.fillStyle(color, alpha * 0.16);
+  g.fillEllipse(cx, cy, width * 1.14, height * 1.16);
+  g.fillStyle(color, alpha * 0.30);
+  g.fillEllipse(cx, cy, width * 0.86, height * 0.86);
+  g.fillStyle(color, alpha * 0.44);
+  g.fillEllipse(cx, cy, width * 0.56, height * 0.58);
+}
+
+/** Local soft feathered ellipse shadow for feet-anchored sprites inside a container. */
 export function addLocalGroundShadow(
   scene: Phaser.Scene,
   width: number,
@@ -331,13 +348,20 @@ export function addLocalGroundShadow(
   opts: ShadowOptions = {},
 ): Phaser.GameObjects.Graphics {
   const g = scene.add.graphics();
-  g.fillStyle(opts.color ?? 0x000000, opts.alpha ?? 0.28);
-  g.fillEllipse(opts.x ?? 0, opts.y ?? 4, width, height);
+  drawFeatheredShadow(
+    g,
+    opts.x ?? 0,
+    opts.y ?? 4,
+    width,
+    height,
+    opts.color ?? 0x0d121d,
+    opts.alpha ?? 0.42,
+  );
   if (opts.depth !== undefined) g.setDepth(opts.depth);
   return g;
 }
 
-/** Absolute ground shadow for standalone figures that are not container-backed. */
+/** Absolute soft feathered ground shadow for standalone figures that are not container-backed. */
 export function addGroundShadow(
   scene: Phaser.Scene,
   x: number,
@@ -347,8 +371,15 @@ export function addGroundShadow(
   opts: ShadowOptions = {},
 ): Phaser.GameObjects.Graphics {
   const g = scene.add.graphics();
-  g.fillStyle(opts.color ?? 0x000000, opts.alpha ?? 0.28);
-  g.fillEllipse(x, y, width, height);
+  drawFeatheredShadow(
+    g,
+    x,
+    y,
+    width,
+    height,
+    opts.color ?? 0x0d121d,
+    opts.alpha ?? 0.42,
+  );
   if (opts.depth !== undefined) g.setDepth(opts.depth);
   return g;
 }

@@ -327,7 +327,7 @@ export class TitleScene extends Phaser.Scene {
       .setDepth(4);
 
     const subtitle = this.add
-      .text(x, y + 78, "a typing adventure", {
+      .text(x, y + 72, "a typing adventure", {
         fontFamily: SERIF,
         fontSize: "30px",
         fontStyle: "italic",
@@ -592,6 +592,7 @@ export class TitleScene extends Phaser.Scene {
               revisit: false,
               devWaveRealmId: dev.finaleWaveRealmId,
               devFinalePhase: dev.finalePhase,
+              devWinterBeat: dev.winterBeat,
             });
             return;
           }

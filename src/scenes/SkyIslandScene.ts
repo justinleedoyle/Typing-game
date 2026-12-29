@@ -40,7 +40,7 @@ import {
   SKY_ISLAND_WORD_BANK,
 } from "../game/wordBank";
 import { TextWordTarget, type TextWordTargetOptions } from "../game/wordTarget";
-import { showAlmanacStampCard } from "../game/ui/almanacStamp";
+import { buildRealmStampSummary, showAlmanacStampCard } from "../game/ui/almanacStamp";
 import { ConsoleBand } from "../game/ui/consoleBand";
 import { PauseOverlay } from "../game/ui/pauseOverlay";
 import { WaveDirector } from "../game/waveDirector";
@@ -242,7 +242,7 @@ export class SkyIslandScene extends Phaser.Scene {
   private templeMissedAny = false;
   private templeFailed = false;
   private templeLanternHud: Phaser.GameObjects.Container | null = null;
-  private templeLanternPips: Phaser.GameObjects.Graphics[] = [];
+  private templeLanternPips: Phaser.GameObjects.Container[] = [];
   /** Lantern light-beam graphics. Drawn on the first temple, destroyed in
    *  scene shutdown — they persist across all five temples. */
   private templeLanterns: Phaser.GameObjects.GameObject[] = [];
@@ -1547,19 +1547,25 @@ export class SkyIslandScene extends Phaser.Scene {
 
   private ensureTempleLanternHud(): void {
     if (this.templeLanternHud?.scene) return;
-    const hud = this.add.container(44, 42).setDepth(1500).setScrollFactor(0);
+    const hud = this.add.container(44, 46).setDepth(1500).setScrollFactor(0);
+    const wash = this.add.graphics();
+    wash.fillStyle(0x110d0a, 0.38);
+    wash.fillRoundedRect(-18, -26, 214, 52, 26);
+    hud.add(wash);
     const label = this.add
       .text(0, 0, "Lanterns", {
         fontFamily: SERIF,
         fontSize: "15px",
         fontStyle: "italic",
-        color: "#d4b878",
+        color: "#e6d8b9",
+        stroke: "#0e0b08",
+        strokeThickness: 4,
       })
       .setOrigin(0, 0.5);
     hud.add(label);
     this.templeLanternPips = [];
     for (let i = 0; i < 3; i++) {
-      const pip = this.add.graphics().setPosition(82 + i * 26, 0);
+      const pip = this.add.container(100 + i * 34, 0);
       hud.add(pip);
       this.templeLanternPips.push(pip);
     }
@@ -1567,16 +1573,33 @@ export class SkyIslandScene extends Phaser.Scene {
   }
 
   private refreshTempleLanternHud(): void {
+    const hasArt = this.textures.exists(UI_TEXTURES.hudCandle);
     this.templeLanternPips.forEach((pip, i) => {
       const lit = i < this.templeLanternsRemaining;
-      pip.clear();
-      pip.fillStyle(lit ? 0xf5c842 : 0x26211c, lit ? 0.96 : 0.72);
-      pip.fillRoundedRect(-7, -10, 14, 20, 4);
-      pip.lineStyle(1.4, lit ? 0xfff0b8 : 0x6b5c48, 0.85);
-      pip.strokeRoundedRect(-7, -10, 14, 20, 4);
-      if (lit) {
-        pip.fillStyle(0xfff4cc, 0.3);
-        pip.fillCircle(0, -1, 10);
+      pip.removeAll(true);
+      if (hasArt) {
+        if (lit) {
+          const glow = this.add.graphics();
+          glow.fillStyle(0xf5c842, 0.26);
+          glow.fillCircle(0, -8, 17);
+          glow.setBlendMode(Phaser.BlendModes.ADD);
+          pip.add(glow);
+        }
+        const img = this.add.image(0, 10, UI_TEXTURES.hudCandle).setOrigin(0.5, 0.65);
+        img.setScale(40 / Math.max(1, img.height));
+        if (!lit) img.setTint(0x6b5c48).setAlpha(0.45);
+        pip.add(img);
+      } else {
+        const g = this.add.graphics();
+        g.fillStyle(lit ? 0xf5c842 : 0x26211c, lit ? 0.96 : 0.72);
+        g.fillRoundedRect(-7, -10, 14, 20, 4);
+        g.lineStyle(1.4, lit ? 0xfff0b8 : 0x6b5c48, 0.85);
+        g.strokeRoundedRect(-7, -10, 14, 20, 4);
+        if (lit) {
+          g.fillStyle(0xfff4cc, 0.3);
+          g.fillCircle(0, -1, 10);
+        }
+        pip.add(g);
       }
     });
   }
@@ -3018,6 +3041,7 @@ export class SkyIslandScene extends Phaser.Scene {
     showAlmanacStampCard(this, "the sky island of lanterns", onDone, {
       fontSize: 50,
       onReveal: playChime,
+      summary: buildRealmStampSummary(this.typingInput.getStats(), this.store, "sky-island"),
     });
   }
 

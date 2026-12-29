@@ -83,7 +83,8 @@ import {
 import { ConsoleBand } from "../game/ui/consoleBand";
 import { preloadSatchelIcons } from "../game/ui/satchelIcons";
 import { preloadStorybookUi } from "../game/ui/uiTextures";
-import { showAlmanacStampCard } from "../game/ui/almanacStamp";
+import { UI_TEXTURES } from "../game/ui/uiTheme";
+import { buildRealmStampSummary, showAlmanacStampCard } from "../game/ui/almanacStamp";
 import { loadTextureOnce, preloadPortraitBusts } from "../game/assets";
 import { attachLoadingOverlay } from "../game/ui/loadingOverlay";
 import { mountRealmBackdrop, REALM_STAGES } from "../game/stageLayout";
@@ -119,7 +120,7 @@ const WOOD_PATH_STAGE_Y = 845;
 const WOOD_ROOT_CUE_Y = 845;
 const WOOD_CANOPY_CUE_Y = 674;
 const WOOD_LANTERN_CUE_Y = 842;
-const WOOD_NORTH_GHOST_REST_Y = 340;
+const WOOD_NORTH_GHOST_REST_Y = 370;
 const WOOD_SOUTH_GHOST_REST_Y = 812;
 const WOOD_SIDE_GHOST_REST_Y = 724;
 const WOOD_SIDE_GHOST_STEP_Y = 46;
@@ -178,7 +179,7 @@ export class HauntedWoodScene extends Phaser.Scene {
   private woodWaveHit = false;
   private waveResetting = false;
   private wickHud: Phaser.GameObjects.Container | null = null;
-  private wickPips: Phaser.GameObjects.Graphics[] = [];
+  private wickPips: Phaser.GameObjects.Container[] = [];
   private currentWaveRetry: (() => void) | null = null;
 
   // Fork choices tracked for save state
@@ -2084,7 +2085,10 @@ export class HauntedWoodScene extends Phaser.Scene {
       color: PALETTE_HEX.moss,
       y: this.scale.height / 2 - 30,
     });
-    showAlmanacStampCard(this, "the haunted wood", onDone, { onReveal: playChime });
+    showAlmanacStampCard(this, "the haunted wood", onDone, {
+      onReveal: playChime,
+      summary: buildRealmStampSummary(this.typingInput.getStats(), this.store, "haunted-wood"),
+    });
   }
 
   // ─── Ghost spawning + combat ──────────────────────────────────────────────
@@ -2210,20 +2214,26 @@ export class HauntedWoodScene extends Phaser.Scene {
 
   private ensureWickHud(): void {
     if (this.wickHud?.scene) return;
-    const hud = this.add.container(44, 42).setDepth(1500).setScrollFactor(0);
+    const hud = this.add.container(44, 46).setDepth(1500).setScrollFactor(0);
+    const wash = this.add.graphics();
+    wash.fillStyle(0x110d0a, 0.38);
+    wash.fillRoundedRect(-18, -26, 186, 52, 26);
+    hud.add(wash);
     hud.add(
       this.add
         .text(0, 0, "Wicks", {
           fontFamily: SERIF,
           fontSize: "15px",
           fontStyle: "italic",
-          color: "#d4b878",
+          color: "#e6d8b9",
+          stroke: "#0e0b08",
+          strokeThickness: 4,
         })
         .setOrigin(0, 0.5),
     );
     this.wickPips = [];
     for (let i = 0; i < 3; i++) {
-      const pip = this.add.graphics().setPosition(58 + i * 26, 0);
+      const pip = this.add.container(76 + i * 34, 0);
       hud.add(pip);
       this.wickPips.push(pip);
     }
@@ -2232,16 +2242,34 @@ export class HauntedWoodScene extends Phaser.Scene {
   }
 
   private refreshWickHud(): void {
+    const hasArt = this.textures.exists(UI_TEXTURES.hudCandle);
     this.wickPips.forEach((pip, i) => {
       const lit = i < this.wicksRemaining;
-      pip.clear();
-      pip.fillStyle(lit ? 0x9de09e : 0x26211c, lit ? 0.94 : 0.72);
-      pip.fillRoundedRect(-7, -10, 14, 20, 4);
-      pip.lineStyle(1.4, lit ? 0xe0ffe0 : 0x6b5c48, 0.85);
-      pip.strokeRoundedRect(-7, -10, 14, 20, 4);
-      if (lit) {
-        pip.fillStyle(0xeaffea, 0.28);
-        pip.fillCircle(0, -1, 10);
+      pip.removeAll(true);
+      if (hasArt) {
+        if (lit) {
+          const glow = this.add.graphics();
+          glow.fillStyle(0x9de09e, 0.26);
+          glow.fillCircle(0, -8, 17);
+          glow.setBlendMode(Phaser.BlendModes.ADD);
+          pip.add(glow);
+        }
+        const img = this.add.image(0, 10, UI_TEXTURES.hudCandle).setOrigin(0.5, 0.65);
+        img.setScale(40 / Math.max(1, img.height));
+        if (lit) img.setTint(0xe0ffe8).setAlpha(1);
+        else img.setTint(0x525c52).setAlpha(0.45);
+        pip.add(img);
+      } else {
+        const g = this.add.graphics();
+        g.fillStyle(lit ? 0x9de09e : 0x26211c, lit ? 0.94 : 0.72);
+        g.fillRoundedRect(-7, -10, 14, 20, 4);
+        g.lineStyle(1.4, lit ? 0xe0ffe0 : 0x6b5c48, 0.85);
+        g.strokeRoundedRect(-7, -10, 14, 20, 4);
+        if (lit) {
+          g.fillStyle(0xeaffea, 0.28);
+          g.fillCircle(0, -1, 10);
+        }
+        pip.add(g);
       }
     });
   }
@@ -2262,7 +2290,7 @@ export class HauntedWoodScene extends Phaser.Scene {
         const restX = 760 + slot * 200;
         return {
           startX: restX,
-          startY: -120,
+          startY: 255,
           restX,
           restY: WOOD_NORTH_GHOST_REST_Y,
         };
@@ -2296,15 +2324,12 @@ export class HauntedWoodScene extends Phaser.Scene {
    *  the first ghost spawn. Idempotent — repeat calls do nothing. */
   private ensureCompassDrawn(): void {
     if (this.compassGlyphs.length > 0) return;
-    const RADIUS_X = 150;
-    const RADIUS_Y = 92;
-    const compassCenterY = WREN_Y - 104;
     const positions: Array<{ dir: WoodDirection; x: number; y: number }> = [
-      { dir: "north", x: WREN_X, y: compassCenterY - RADIUS_Y },
-      // Keep the south mark in the painted scene instead of under the console.
-      { dir: "south", x: WREN_X, y: compassCenterY + RADIUS_Y },
-      { dir: "east", x: WREN_X + RADIUS_X, y: compassCenterY },
-      { dir: "west", x: WREN_X - RADIUS_X, y: compassCenterY },
+      { dir: "north", x: WREN_X, y: WREN_Y - 266 },
+      // Keep the south mark cleanly below Wren's boots and above the bottom HUD.
+      { dir: "south", x: WREN_X, y: WREN_Y + 34 },
+      { dir: "east", x: WREN_X + 148, y: WREN_Y - 115 },
+      { dir: "west", x: WREN_X - 148, y: WREN_Y - 115 },
     ];
     for (const p of positions) {
       const medallion = this.add.graphics().setDepth(1.5).setAlpha(0.92);

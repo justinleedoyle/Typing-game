@@ -85,11 +85,12 @@ import {
   setWrenPose,
   type WrenSprite,
 } from "../game/wren";
-import { showAlmanacStampCard } from "../game/ui/almanacStamp";
+import { buildRealmStampSummary, showAlmanacStampCard } from "../game/ui/almanacStamp";
 import { ConsoleBand } from "../game/ui/consoleBand";
 import { preloadSatchelIcons } from "../game/ui/satchelIcons";
 import { mountRealmBackdrop, REALM_STAGES } from "../game/stageLayout";
 import { preloadStorybookUi } from "../game/ui/uiTextures";
+import { UI_TEXTURES } from "../game/ui/uiTheme";
 import { loadTextureOnce, preloadPortraitBusts } from "../game/assets";
 import { attachLoadingOverlay } from "../game/ui/loadingOverlay";
 import forgeBackdrop from "../../art/references/clockwork-forge-clean.webp";
@@ -227,7 +228,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
   private forgeWaveHit = false;
   private forgeWaveResetting = false;
   private forgeWardHud: Phaser.GameObjects.Container | null = null;
-  private forgeWardPips: Phaser.GameObjects.Graphics[] = [];
+  private forgeWardPips: Phaser.GameObjects.Container[] = [];
   private currentWaveRetry: (() => void) | null = null;
   private bossStrikeTimer: Phaser.Time.TimerEvent | null = null;
   private currentBossRetry: (() => void) | null = null;
@@ -2205,7 +2206,10 @@ export class ClockworkForgeScene extends Phaser.Scene {
       color: PALETTE_HEX.brass,
       y: this.scale.height / 2 - 40,
     });
-    showAlmanacStampCard(this, "the clockwork forge", onDone, { onReveal: playChime });
+    showAlmanacStampCard(this, "the clockwork forge", onDone, {
+      onReveal: playChime,
+      summary: buildRealmStampSummary(this.typingInput.getStats(), this.store, "clockwork-forge"),
+    });
   }
 
   // ─── Golem spawning ───────────────────────────────────────────────────────────
@@ -2328,20 +2332,26 @@ export class ClockworkForgeScene extends Phaser.Scene {
 
   private ensureForgeWardHud(): void {
     if (this.forgeWardHud?.scene) return;
-    const hud = this.add.container(44, 42).setDepth(1500).setScrollFactor(0);
+    const hud = this.add.container(44, 46).setDepth(1500).setScrollFactor(0);
+    const wash = this.add.graphics();
+    wash.fillStyle(0x110d0a, 0.38);
+    wash.fillRoundedRect(-18, -24, 180, 48, 24);
+    hud.add(wash);
     hud.add(
       this.add
         .text(0, 0, "Wards", {
           fontFamily: SERIF,
           fontSize: "15px",
           fontStyle: "italic",
-          color: "#d4b878",
+          color: "#e6d8b9",
+          stroke: "#0e0b08",
+          strokeThickness: 4,
         })
         .setOrigin(0, 0.5),
     );
     this.forgeWardPips = [];
     for (let i = 0; i < 3; i++) {
-      const pip = this.add.graphics().setPosition(64 + i * 26, 0);
+      const pip = this.add.container(76 + i * 32, 0);
       hud.add(pip);
       this.forgeWardPips.push(pip);
     }
@@ -2350,16 +2360,34 @@ export class ClockworkForgeScene extends Phaser.Scene {
   }
 
   private refreshForgeWardHud(): void {
+    const hasArt = this.textures.exists(UI_TEXTURES.hudMeterGem);
     this.forgeWardPips.forEach((pip, i) => {
       const lit = i < this.forgeWardsRemaining;
-      pip.clear();
-      pip.fillStyle(lit ? 0xd97d3c : 0x26211c, lit ? 0.96 : 0.72);
-      pip.fillRoundedRect(-7, -10, 14, 20, 4);
-      pip.lineStyle(1.4, lit ? 0xffd29a : 0x6b5c48, 0.85);
-      pip.strokeRoundedRect(-7, -10, 14, 20, 4);
-      if (lit) {
-        pip.fillStyle(0xffe0b0, 0.28);
-        pip.fillCircle(0, -1, 10);
+      pip.removeAll(true);
+      if (hasArt) {
+        if (lit) {
+          const glow = this.add.graphics();
+          glow.fillStyle(0xf5b962, 0.25);
+          glow.fillCircle(0, 0, 16);
+          glow.setBlendMode(Phaser.BlendModes.ADD);
+          pip.add(glow);
+        }
+        const img = this.add.image(0, 0, UI_TEXTURES.hudMeterGem);
+        img.setScale(26 / Math.max(1, img.height));
+        if (lit) img.setTint(0xf29f46).setAlpha(1);
+        else img.setTint(0x7a6a58).setAlpha(0.5);
+        pip.add(img);
+      } else {
+        const g = this.add.graphics();
+        g.fillStyle(lit ? 0xd97d3c : 0x26211c, lit ? 0.96 : 0.72);
+        g.fillRoundedRect(-7, -10, 14, 20, 4);
+        g.lineStyle(1.4, lit ? 0xffd29a : 0x6b5c48, 0.85);
+        g.strokeRoundedRect(-7, -10, 14, 20, 4);
+        if (lit) {
+          g.fillStyle(0xffe0b0, 0.28);
+          g.fillCircle(0, -1, 10);
+        }
+        pip.add(g);
       }
     });
   }

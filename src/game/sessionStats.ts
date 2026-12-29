@@ -49,17 +49,22 @@ export class SessionStats {
   private soul = 0;
   private combo = 0;
   private bestCombo = 0;
+  private totalHits = 0;
+  private totalAttempts = 0;
+  private wordsCompleted = 0;
   // Timestamps (performance.now) of recent CORRECT keystrokes, pruned to the
   // speed window. Drives getCPM/getWPM, separate from the Soul tank.
   private correctTimes: number[] = [];
 
   record(hit: boolean): void {
+    this.totalAttempts += 1;
     this.hits.push(hit);
     const cap = HEART_WINDOW * 4;
     if (this.hits.length > cap) {
       this.hits.splice(0, this.hits.length - cap);
     }
     if (hit) {
+      this.totalHits += 1;
       const now = performance.now();
       this.correctTimes.push(now);
       // Drop samples that have aged out of the window so the buffer stays
@@ -85,11 +90,19 @@ export class SessionStats {
     }
   }
 
+  /** Record a finished word/phrase target for chapter summary stamps. */
+  recordWordCompleted(): void {
+    this.wordsCompleted += 1;
+  }
+
   reset(): void {
     this.hits = [];
     this.soul = 0;
     this.combo = 0;
     this.bestCombo = 0;
+    this.totalHits = 0;
+    this.totalAttempts = 0;
+    this.wordsCompleted = 0;
     this.correctTimes = [];
   }
 
@@ -98,6 +111,17 @@ export class SessionStats {
     const recent = this.hits.slice(-HEART_WINDOW);
     const hits = recent.reduce((n, h) => n + (h ? 1 : 0), 0);
     return Math.round((hits / recent.length) * 100);
+  }
+
+  /** Whole-session accuracy (0–100) across all keystrokes since last reset(). */
+  getSessionAccuracy(): number {
+    if (this.totalAttempts === 0) return 100;
+    return Math.round((this.totalHits / this.totalAttempts) * 100);
+  }
+
+  /** Total completed words/targets since last reset(). */
+  getWordsCompleted(): number {
+    return this.wordsCompleted;
   }
 
   /** Current Soul fuel, 0–100. The HUD renders this directly. */

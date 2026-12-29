@@ -28,7 +28,7 @@ import {
 import { getTypingFontFamily, getWordSizeScale } from "./accessibility";
 import { PALETTE, PALETTE_HEX, SERIF } from "./palette";
 import type { TypingInputController } from "./typingInput";
-import { cornerTicks, framedPlate, UI_HEX } from "./ui/uiTheme";
+import { UI_HEX } from "./ui/uiTheme";
 import { TextWordTarget } from "./wordTarget";
 
 /** A live enemy as the realm sees it, plus the threat summary the pick needs. The
@@ -169,24 +169,22 @@ export class OneShotInvoker<E> {
     const titleY = this.compact ? -20 : -34;
     const wordOffsetY = this.compact ? 0 : -8;
 
-    // Compact (console band): a card plate behind the title/word/bar so each
-    // one-shot reads as a distinct, pickable card sitting in the band.
+    // Compact (console band): soft dark walnut pill card harmonized with
+    // ConsoleBand's floating washes and circular relic charms.
     if (this.compact) {
       const cw = this.barW + 30;
       const ch = 64;
-      const card = framedPlate(scene, cw, ch, {
-        fill: UI_HEX.panel,
-        fillAlpha: 0.92,
-        border: UI_HEX.frame,
-        borderWidth: 1,
-        radius: 7,
-      });
-      const ticks = cornerTicks(scene, cw, ch, { inset: 4, size: 6, width: 1 });
+      const card = scene.add.graphics();
+      card.fillStyle(0x140f0c, 0.74);
+      card.fillRoundedRect(-cw / 2, -ch / 2, cw, ch, 18);
+      card.lineStyle(1.4, UI_HEX.brass, 0.52);
+      card.strokeRoundedRect(-cw / 2, -ch / 2, cw, ch, 18);
       const readyRail = scene.add.graphics().setAlpha(0);
-      readyRail.fillStyle(UI_HEX.ember, 0.74);
-      readyRail.fillRoundedRect(-cw / 2 + 10, -ch / 2 + 5, cw - 20, 3, 2);
+      readyRail.fillStyle(0xf5c868, 0.16);
+      readyRail.fillRoundedRect(-cw / 2 + 2, -ch / 2 + 2, cw - 4, ch - 4, 16);
+      readyRail.lineStyle(2, 0xf5c868, 0.82);
+      readyRail.strokeRoundedRect(-cw / 2 + 2, -ch / 2 + 2, cw - 4, ch - 4, 16);
       container.add(card);
-      container.add(ticks);
       container.add(readyRail);
       return this.finishWidget(effect, container, titleY, wordOffsetY, cx, y, readyRail);
     }
@@ -212,7 +210,9 @@ export class OneShotInvoker<E> {
         fontFamily: SERIF,
         fontSize: this.compact ? "12px" : "16px",
         fontStyle: "italic",
-        color: PALETTE.dim,
+        color: "#e6d8b9",
+        stroke: "#0e0b08",
+        strokeThickness: 3,
       })
       .setOrigin(0.5);
     // The dim word preview while charging — swapped for the bright live target

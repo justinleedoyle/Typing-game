@@ -198,36 +198,77 @@ export class PauseOverlay {
       w: number,
       initialLabel: string,
       onClick: (labelObj: Phaser.GameObjects.Text) => void,
-      accent = false,
+      opts: { accent?: boolean; level?: () => number; active?: () => boolean } = {},
     ): Phaser.GameObjects.Text => {
+      const accent = opts.accent ?? false;
       const btn = this.scene.add.container(x, y);
       const g = this.scene.add.graphics();
+      const hasBar = typeof opts.level === "function";
+      const hasPip = typeof opts.active === "function";
       const paint = (hover: boolean): void => {
         g.clear();
-        g.fillStyle(hover ? 0x3f2f22 : accent ? 0x2a1c12 : 0x261d15, 0.98);
+        const activeOn = hasPip ? opts.active!() : false;
+        g.fillStyle(hover ? 0x3f2f22 : accent ? 0x2a1c12 : activeOn ? 0x352618 : 0x261d15, 0.98);
         g.fillRoundedRect(-w / 2, -20, w, 40, 7);
-        g.lineStyle(hover ? 2.2 : 1.8, hover ? 0xf2cf76 : UI_HEX.brass, hover ? 1 : 0.88);
+        g.lineStyle(
+          hover ? 2.2 : 1.8,
+          hover ? 0xf2cf76 : activeOn ? 0xe0b95e : UI_HEX.brass,
+          hover ? 1 : activeOn ? 0.96 : 0.88,
+        );
         g.strokeRoundedRect(-w / 2, -20, w, 40, 7);
         g.lineStyle(1, 0x8a6d38, hover ? 0.65 : 0.38);
         g.strokeRoundedRect(-w / 2 + 4, -16, w - 8, 32, 5);
         g.fillStyle(hover ? 0xf2cf76 : UI_HEX.brass, 0.85);
-        g.fillCircle(-w / 2 + 11, 0, 2);
+        if (!hasPip) {
+          g.fillCircle(-w / 2 + 11, 0, 2);
+        }
         g.fillCircle(w / 2 - 11, 0, 2);
+
+        if (hasBar) {
+          const trackW = w - 44;
+          const trackH = 4;
+          const trackX = -trackW / 2;
+          const trackY = 10;
+          const frac = Math.max(0, Math.min(1, opts.level!()));
+          g.fillStyle(0x120d09, 0.92);
+          g.fillRoundedRect(trackX, trackY, trackW, trackH, 2);
+          g.lineStyle(0.8, 0x6e5a36, 0.65);
+          g.strokeRoundedRect(trackX, trackY, trackW, trackH, 2);
+          if (frac > 0.005) {
+            g.fillStyle(hover ? 0xf6d37c : 0xdcb255, 0.95);
+            g.fillRoundedRect(trackX, trackY, Math.max(4, trackW * frac), trackH, 2);
+          }
+        }
+        if (hasPip) {
+          const px = -w / 2 + 24;
+          if (activeOn) {
+            g.fillStyle(0xf2b949, 0.28);
+            g.fillCircle(px, 0, 8);
+            g.fillStyle(0xf2b949, 0.96);
+            g.fillCircle(px, 0, 4.5);
+          } else {
+            g.lineStyle(1.4, 0x8a6d38, 0.7);
+            g.strokeCircle(px, 0, 4.2);
+          }
+        }
       };
       paint(false);
       const t = this.scene.add
-        .text(0, 0, initialLabel, {
+        .text(hasPip ? 8 : 0, hasBar ? -4 : 0, initialLabel, {
           fontFamily: SERIF,
-          fontSize: "19px",
+          fontSize: hasBar ? "17px" : "19px",
           color: accent ? "#f7da8c" : UI_CSS.parchment,
         })
         .setOrigin(0.5);
       const zone = this.scene.add.rectangle(0, 0, w, 40, 0, 0).setInteractive({ useHandCursor: true });
+      let hovered = false;
       zone.on("pointerover", () => {
+        hovered = true;
         t.setColor("#ffeab2");
         paint(true);
       });
       zone.on("pointerout", () => {
+        hovered = false;
         t.setColor(accent ? "#f7da8c" : UI_CSS.parchment);
         paint(false);
       });
@@ -235,6 +276,7 @@ export class PauseOverlay {
         suppressNextMobileKeyboardFocus();
         playChime();
         onClick(t);
+        paint(hovered);
       });
       btn.add([g, t, zone]);
       root.add(btn);
@@ -269,13 +311,20 @@ export class PauseOverlay {
       ["ambience", "Ambience", 55],
     ];
     for (const [key, label, by] of buses) {
-      addBtn(-210, by, 326, `${label}: ${Math.round(mix[key] * 100)}%`, (t) => {
-        const currentMix = getBusVolumes();
-        const next = nextVol(currentMix[key]);
-        this.opts.store.update((s) => { s.audioMix[key] = next; });
-        setBusVolumes({ [key]: next });
-        t.setText(`${label}: ${Math.round(next * 100)}%`);
-      });
+      addBtn(
+        -210,
+        by,
+        326,
+        `${label}: ${Math.round(mix[key] * 100)}%`,
+        (t) => {
+          const currentMix = getBusVolumes();
+          const next = nextVol(currentMix[key]);
+          this.opts.store.update((s) => { s.audioMix[key] = next; });
+          setBusVolumes({ [key]: next });
+          t.setText(`${label}: ${Math.round(next * 100)}%`);
+        },
+        { level: () => getBusVolumes()[key] },
+      );
     }
 
     // Right column — Difficulty & Accessibility
@@ -297,44 +346,79 @@ export class PauseOverlay {
       t.setText(`Difficulty: ${difficultyLabel(next)}`);
     });
     const acc = st.accessibility;
-    addBtn(210, -95, 326, `Slow Mode (0.72×): ${acc.slowMode ? "On" : "Off"}`, (t) => {
-      this.opts.store.update((s) => { s.accessibility.slowMode = !s.accessibility.slowMode; });
-      const next = this.opts.store.get().accessibility;
-      setActiveAccessibility(next);
-      t.setText(`Slow Mode (0.72×): ${next.slowMode ? "On" : "Off"}`);
-    });
-    addBtn(210, -45, 326, `Typing Font: ${acc.typingFont === "sans" ? "Atkinson Sans" : "Storybook Serif"}`, (t) => {
-      this.opts.store.update((s) => {
-        s.accessibility.typingFont = s.accessibility.typingFont === "sans" ? "serif" : "sans";
-      });
-      const next = this.opts.store.get().accessibility;
-      setActiveAccessibility(next);
-      t.setText(`Typing Font: ${next.typingFont === "sans" ? "Atkinson Sans" : "Storybook Serif"}`);
-    });
-    addBtn(210, 5, 326, `Word Size: ${acc.wordSize === "large" ? "Large" : "Standard"}`, (t) => {
-      this.opts.store.update((s) => {
-        s.accessibility.wordSize = s.accessibility.wordSize === "large" ? "standard" : "large";
-      });
-      const next = this.opts.store.get().accessibility;
-      setActiveAccessibility(next);
-      t.setText(`Word Size: ${next.wordSize === "large" ? "Large" : "Standard"}`);
-    });
-    addBtn(210, 55, 326, `Plates: ${acc.highContrastPlates ? "High Contrast" : "Standard"}`, (t) => {
-      this.opts.store.update((s) => {
-        s.accessibility.highContrastPlates = !s.accessibility.highContrastPlates;
-      });
-      const next = this.opts.store.get().accessibility;
-      setActiveAccessibility(next);
-      t.setText(`Plates: ${next.highContrastPlates ? "High Contrast" : "Standard"}`);
-    });
-    addBtn(210, 105, 326, `Reduced Motion: ${acc.reducedMotion ? "On" : "Off"}`, (t) => {
-      this.opts.store.update((s) => {
-        s.accessibility.reducedMotion = !s.accessibility.reducedMotion;
-      });
-      const next = this.opts.store.get().accessibility;
-      setActiveAccessibility(next);
-      t.setText(`Reduced Motion: ${next.reducedMotion ? "On" : "Off"}`);
-    });
+    addBtn(
+      210,
+      -95,
+      326,
+      `Slow Mode (0.72×): ${acc.slowMode ? "On" : "Off"}`,
+      (t) => {
+        this.opts.store.update((s) => { s.accessibility.slowMode = !s.accessibility.slowMode; });
+        const next = this.opts.store.get().accessibility;
+        setActiveAccessibility(next);
+        t.setText(`Slow Mode (0.72×): ${next.slowMode ? "On" : "Off"}`);
+      },
+      { active: () => this.opts.store.get().accessibility.slowMode },
+    );
+    addBtn(
+      210,
+      -45,
+      326,
+      `Typing Font: ${acc.typingFont === "sans" ? "Atkinson Sans" : "Storybook Serif"}`,
+      (t) => {
+        this.opts.store.update((s) => {
+          s.accessibility.typingFont = s.accessibility.typingFont === "sans" ? "serif" : "sans";
+        });
+        const next = this.opts.store.get().accessibility;
+        setActiveAccessibility(next);
+        t.setText(`Typing Font: ${next.typingFont === "sans" ? "Atkinson Sans" : "Storybook Serif"}`);
+      },
+      { active: () => this.opts.store.get().accessibility.typingFont === "sans" },
+    );
+    addBtn(
+      210,
+      5,
+      326,
+      `Word Size: ${acc.wordSize === "large" ? "Large" : "Standard"}`,
+      (t) => {
+        this.opts.store.update((s) => {
+          s.accessibility.wordSize = s.accessibility.wordSize === "large" ? "standard" : "large";
+        });
+        const next = this.opts.store.get().accessibility;
+        setActiveAccessibility(next);
+        t.setText(`Word Size: ${next.wordSize === "large" ? "Large" : "Standard"}`);
+      },
+      { active: () => this.opts.store.get().accessibility.wordSize === "large" },
+    );
+    addBtn(
+      210,
+      55,
+      326,
+      `Plates: ${acc.highContrastPlates ? "High Contrast" : "Standard"}`,
+      (t) => {
+        this.opts.store.update((s) => {
+          s.accessibility.highContrastPlates = !s.accessibility.highContrastPlates;
+        });
+        const next = this.opts.store.get().accessibility;
+        setActiveAccessibility(next);
+        t.setText(`Plates: ${next.highContrastPlates ? "High Contrast" : "Standard"}`);
+      },
+      { active: () => this.opts.store.get().accessibility.highContrastPlates },
+    );
+    addBtn(
+      210,
+      105,
+      326,
+      `Reduced Motion: ${acc.reducedMotion ? "On" : "Off"}`,
+      (t) => {
+        this.opts.store.update((s) => {
+          s.accessibility.reducedMotion = !s.accessibility.reducedMotion;
+        });
+        const next = this.opts.store.get().accessibility;
+        setActiveAccessibility(next);
+        t.setText(`Reduced Motion: ${next.reducedMotion ? "On" : "Off"}`);
+      },
+      { active: () => this.opts.store.get().accessibility.reducedMotion },
+    );
 
     // Controls glossary line
     root.add(
@@ -356,7 +440,7 @@ export class PauseOverlay {
     );
 
     // Primary footer actions
-    addBtn(-160, 240, 240, "Resume", () => this.resume(), true);
+    addBtn(-160, 240, 240, "Resume", () => this.resume(), { accent: true });
     addBtn(160, 240, 260, "Return to Hub", () => {
       this.resume();
       if (this.opts.onReturnToHub) {

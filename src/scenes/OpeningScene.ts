@@ -3,7 +3,7 @@ import { playChime } from "../audio/chime";
 import { playClack } from "../audio/clack";
 import { playClaim } from "../audio/claim";
 import { NarrationManager } from "../game/narrationManager";
-import { PALETTE, PALETTE_HEX, SERIF } from "../game/palette";
+import { PALETTE_HEX, SERIF } from "../game/palette";
 import type { SaveStore } from "../game/saveState";
 import { TypingInputController } from "../game/typingInput";
 import { TextWordTarget } from "../game/wordTarget";
@@ -21,6 +21,7 @@ import {
 } from "../game/livingScene";
 import {
   makeParchmentPlate,
+  UI_CSS,
   UI_HEX,
   UI_TEXTURES,
 } from "../game/ui/uiTheme";
@@ -83,7 +84,7 @@ export class OpeningScene extends Phaser.Scene {
   private narration!: NarrationManager;
 
   private advanceCallback: (() => void) | null = null;
-  private advanceHint: Phaser.GameObjects.Text | null = null;
+  private advanceHint: Phaser.GameObjects.Container | null = null;
   private advancePointerListener: (() => void) | null = null;
   private advancePointerTimer: Phaser.Time.TimerEvent | null = null;
   private runaActor: Phaser.GameObjects.Container | null = null;
@@ -486,20 +487,28 @@ export class OpeningScene extends Phaser.Scene {
       (isTouchDevice()
         ? "Tap anywhere or press Space to continue"
         : "Press Space or Enter to continue");
-    const hint = this.add
-      .text(this.scale.width / 2, this.scale.height - 54, text, {
+    const labelObj = this.add
+      .text(0, 0, text, {
         fontFamily: SERIF,
-        fontSize: "21px",
+        fontSize: "20px",
         fontStyle: "italic",
-        color: PALETTE.cream,
-        stroke: "#0b0a0f",
-        strokeThickness: 3,
+        color: UI_CSS.inkSoft,
       })
-      .setOrigin(0.5)
-      .setAlpha(0)
-      .setDepth(30)
+      .setOrigin(0.5);
+    const plateW = Math.max(320, Math.round(labelObj.width + 68));
+    const plateH = 46;
+    const shadow = this.add.graphics();
+    shadow.fillStyle(0x050408, 0.34);
+    shadow.fillRoundedRect(-plateW / 2 + 4, -plateH / 2 + 6, plateW, plateH, 10);
+    const plate = makeParchmentPlate(this, plateW, plateH, { alpha: 0.94 });
+    const hit = this.add
+      .rectangle(0, 0, plateW, plateH, 0, 0)
       .setInteractive({ useHandCursor: true });
-    this.tweens.add({ targets: hint, alpha: 0.78, duration: 360, delay: 420 });
+    const hint = this.add
+      .container(this.scale.width / 2, this.scale.height - 54, [shadow, plate, labelObj, hit])
+      .setAlpha(0)
+      .setDepth(30);
+    this.tweens.add({ targets: hint, alpha: 0.94, duration: 360, delay: 420 });
     this.advanceHint = hint;
 
     let fired = false;
@@ -519,7 +528,7 @@ export class OpeningScene extends Phaser.Scene {
       next();
     };
     this.advanceCallback = fire;
-    hint.once("pointerdown", fire);
+    hit.once("pointerdown", fire);
     this.advancePointerTimer?.remove();
     this.advancePointerTimer = this.time.delayedCall(420, () => {
       this.advancePointerTimer = null;

@@ -18,7 +18,7 @@ import { HeartSoulHud } from "../game/heartSoulHud";
 import { promptCompanionName } from "../game/ui/namePromptOverlay";
 import { showLowHeartFeedback } from "../game/lowHeartFeedback";
 import { NarrationManager } from "../game/narrationManager";
-import { showAlmanacStampCard } from "../game/ui/almanacStamp";
+import { buildRealmStampSummary, showAlmanacStampCard } from "../game/ui/almanacStamp";
 import { PALETTE, PALETTE_HEX, SERIF } from "../game/palette";
 import { flashQuietLordFragment, playQuietLordIntrusion } from "../game/quietLordIntrusion";
 import {
@@ -78,6 +78,7 @@ import {
 import { ConsoleBand } from "../game/ui/consoleBand";
 import { preloadSatchelIcons } from "../game/ui/satchelIcons";
 import { preloadStorybookUi } from "../game/ui/uiTextures";
+import { UI_TEXTURES } from "../game/ui/uiTheme";
 import { loadTextureOnce, preloadPortraitBusts } from "../game/assets";
 import { attachLoadingOverlay } from "../game/ui/loadingOverlay";
 import { mountRealmBackdrop, REALM_STAGES } from "../game/stageLayout";
@@ -200,7 +201,8 @@ export class SunkenBellScene extends Phaser.Scene {
   // the choir-wave combat.
   private breath = new BreathMeter();
   private breathActive = false;
-  private breathBar!: Phaser.GameObjects.Graphics;
+  private breathBar!: Phaser.GameObjects.Container;
+  private breathGems: (Phaser.GameObjects.Image | Phaser.GameObjects.Graphics)[] = [];
   private breathLabel!: Phaser.GameObjects.Text;
   /** Screen anchor where the air gauge docks inside the console band's satchel
    *  zone (set in create() from band.satchelAnchor) — like Winter's candles. */
@@ -482,7 +484,32 @@ export class SunkenBellScene extends Phaser.Scene {
       x: band.satchelAnchor.x + 520,
       y: band.satchelAnchor.y,
     };
-    this.breathBar = this.add.graphics().setDepth(1500).setAlpha(0).setScrollFactor(0);
+    this.breathBar = this.add
+      .container(this.breathAnchor.x, this.breathAnchor.y)
+      .setDepth(1500)
+      .setAlpha(0)
+      .setScrollFactor(0);
+    const breathWash = this.add.graphics();
+    breathWash.fillStyle(0x110d0a, 0.34);
+    breathWash.fillRoundedRect(-96, -24, 192, 48, 24);
+    this.breathBar.add(breathWash);
+    const hasGem = this.textures.exists(UI_TEXTURES.hudMeterGem);
+    this.breathGems = [];
+    for (let i = 0; i < 7; i++) {
+      const gx = (i - 3) * 24;
+      if (hasGem) {
+        const gem = this.add.image(gx, 4, UI_TEXTURES.hudMeterGem);
+        gem.setScale(22 / Math.max(1, gem.height));
+        this.breathGems.push(gem);
+        this.breathBar.add(gem);
+      } else {
+        const dot = this.add.graphics().setPosition(gx, 4);
+        dot.fillStyle(0x7dd8f5, 0.9);
+        dot.fillCircle(0, 0, 8);
+        this.breathGems.push(dot);
+        this.breathBar.add(dot);
+      }
+    }
     this.breathLabel = this.add
       .text(this.breathAnchor.x, this.breathAnchor.y - 38, "air", {
         fontFamily: SERIF,
@@ -519,6 +546,7 @@ export class SunkenBellScene extends Phaser.Scene {
       this.olinPew = undefined;
       this.aurlandImage?.destroy();
       this.aurlandImage = undefined;
+      this.breathGems = [];
     });
 
     this.ambientHandle = playAmbientBell();
@@ -785,7 +813,7 @@ export class SunkenBellScene extends Phaser.Scene {
       this.breathMeterWakeToken += 1;
       this.tweens.killTweensOf(this.breathBar);
       this.tweens.killTweensOf(this.breathLabel);
-      this.breathBar.setY(0);
+      this.breathBar.setY(this.breathAnchor.y);
       this.breathLabel.setY(this.breathAnchor.y - 38);
     }
     this.breathActive = active;
@@ -794,32 +822,41 @@ export class SunkenBellScene extends Phaser.Scene {
     if (active && !wasActive) this.stageBreathMeterEntry();
   }
 
-  /** Redraw the air gauge in the console band's satchel zone from the current
-   *  breath fraction. Frost when full, ember when low. Hidden entirely when the
-   *  stake is inactive. Drawn around breathAnchor (docked like Winter's candles). */
+  /** Redraw the 7-gem air gauge docked in the console band's slot from the
+   *  current breath fraction. Sea-frost when steady, coral-amber when low. */
   private drawBreathBar(): void {
     const bar = this.breathBar;
-    bar.clear();
     if (!this.breathActive) {
       this.tweens.killTweensOf(bar);
       this.tweens.killTweensOf(this.breathLabel);
-      bar.setAlpha(0).setY(0);
+      bar.setAlpha(0).setY(this.breathAnchor.y);
       this.breathLabel.setAlpha(0).setY(this.breathAnchor.y - 38);
       this.drawnBreathFraction = null;
       return;
     }
     bar.setAlpha(1);
-    this.breathLabel.setAlpha(0.8);
-    const w = 160;
-    const h = 14;
-    const x = this.breathAnchor.x - w / 2;
-    const y = this.breathAnchor.y - h / 2;
-    const frac = this.breath.getFraction();
+    this.breathLabel.setAlpha(0.88);
+    const frac = Math.max(0, Math.min(1, this.breath.getFraction()));
     const low = frac < 0.4;
-    bar.lineStyle(2, PALETTE_HEX.frost, 0.7);
-    bar.strokeRoundedRect(x, y, w, h, 4);
-    bar.fillStyle(low ? PALETTE_HEX.ember : PALETTE_HEX.frost, low ? 0.95 : 0.8);
-    bar.fillRoundedRect(x + 1, y + 1, Math.max(0, (w - 2) * frac), h - 2, 3);
+    const filledColor = low ? 0xe87b50 : 0x7dd8f5;
+    const emptyColor = 0x5b6c7a;
+    const filled = frac * this.breathGems.length;
+
+    this.breathGems.forEach((gem, i) => {
+      const partial = Math.max(0, Math.min(1, filled - i));
+      const isLit = partial > 0.05;
+      if (gem instanceof Phaser.GameObjects.Image) {
+        const baseScale = 22 / Math.max(1, gem.height);
+        gem.setTint(isLit ? filledColor : emptyColor);
+        gem.setAlpha(isLit ? 0.35 + partial * 0.65 : 0.45);
+        gem.setScale(baseScale * (isLit ? 0.86 + partial * 0.14 : 0.86));
+      } else {
+        gem.clear();
+        gem.fillStyle(isLit ? filledColor : emptyColor, isLit ? 0.35 + partial * 0.65 : 0.45);
+        gem.fillCircle(0, 0, isLit ? 6.6 + partial * 1.6 : 6.2);
+      }
+    });
+
     if (
       this.drawnBreathFraction !== null &&
       Math.abs(this.drawnBreathFraction - frac) > 0.001
@@ -827,9 +864,9 @@ export class SunkenBellScene extends Phaser.Scene {
       playMeterPulse(this, {
         x: this.breathAnchor.x,
         y: this.breathAnchor.y,
-        width: w + 14,
-        height: h + 12,
-        color: low ? PALETTE_HEX.ember : PALETTE_HEX.frost,
+        width: 196,
+        height: 46,
+        color: filledColor,
       });
     }
     this.drawnBreathFraction = frac;
@@ -842,7 +879,7 @@ export class SunkenBellScene extends Phaser.Scene {
       offsetY: 5,
     });
     this.stageBreathMeterObject(this.breathBar, wakeToken, 95, {
-      baseY: 0,
+      baseY: this.breathAnchor.y,
       offsetY: 8,
     });
   }
@@ -2980,7 +3017,10 @@ export class SunkenBellScene extends Phaser.Scene {
       color: PALETTE_HEX.frost,
       y: this.scale.height / 2 - 30,
     });
-    showAlmanacStampCard(this, "the sunken bell", onDone, { onReveal: playChime });
+    showAlmanacStampCard(this, "the sunken bell", onDone, {
+      onReveal: playChime,
+      summary: buildRealmStampSummary(this.typingInput.getStats(), this.store, "sunken-bell"),
+    });
   }
 
   // ─── Ghost enemies ────────────────────────────────────────────────────────

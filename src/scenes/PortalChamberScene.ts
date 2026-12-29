@@ -3075,9 +3075,11 @@ export class PortalChamberScene extends Phaser.Scene {
       const tileBg = this.add.graphics();
       const half = SHELF_GRID.tileSize / 2;
       tileBg.fillStyle(0x231a12, 0.94);
-      tileBg.fillRoundedRect(-half, -half, SHELF_GRID.tileSize, SHELF_GRID.tileSize, 8);
-      tileBg.lineStyle(1.6, UI_HEX.brass, 0.78);
-      tileBg.strokeRoundedRect(-half, -half, SHELF_GRID.tileSize, SHELF_GRID.tileSize, 8);
+      tileBg.fillCircle(0, 0, half);
+      tileBg.lineStyle(2, UI_HEX.brass, 0.85);
+      tileBg.strokeCircle(0, 0, half);
+      tileBg.lineStyle(1, 0x8c6d38, 0.45);
+      tileBg.strokeCircle(0, 0, half - 4);
       tile.add(tileBg);
 
       const icon = satchelIconFor(id);

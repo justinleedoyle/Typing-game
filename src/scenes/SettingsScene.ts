@@ -289,58 +289,22 @@ export class SettingsScene extends Phaser.Scene {
   // ─── Menu rendering ─────────────────────────────────────────────────────────
 
   private drawSettingsShell(): void {
-    // Rich painted walnut backing inside hammered brass border.
+    // Soft grounded shadow behind the painted parchment ledger.
     const shadow = this.add.graphics();
-    shadow.fillStyle(0x040308, 0.48);
+    shadow.fillStyle(0x040308, 0.5);
     shadow.fillRoundedRect(
       PANEL_X - PANEL_W / 2 + 10,
       PANEL_Y - PANEL_H / 2 + 14,
       PANEL_W,
       PANEL_H,
-      12,
+      14,
     );
-    if (this.textures.exists(UI_TEXTURES.consoleWood)) {
-      const wood = this.add.image(PANEL_X, PANEL_Y, UI_TEXTURES.consoleWood).setAlpha(0.76);
-      const srcW = wood.width;
-      const srcH = wood.height;
-      const topCut = Math.round(srcH * 0.28);
-      const cropH = srcH - topCut;
-      const scaleX = PANEL_W / srcW;
-      const scaleY = PANEL_H / cropH;
-      wood
-        .setCrop(0, topCut, srcW, cropH)
-        .setScale(scaleX, scaleY)
-        .setY(PANEL_Y - (topCut * scaleY) / 2);
-      wood.setTint(0xc8b49a);
+    const panelPlate = makeParchmentPlate(this, PANEL_W, PANEL_H, { alpha: 0.99 });
+    panelPlate.setPosition(PANEL_X, PANEL_Y);
+    if (!isNineSlicePlate(panelPlate)) {
+      cornerTicks(this, PANEL_W, PANEL_H, { inset: 12, size: 18, width: 2.5 })
+        .setPosition(PANEL_X, PANEL_Y);
     }
-    const bg = this.add.graphics();
-    bg.fillStyle(0x140f0c, 0.72);
-    bg.fillRoundedRect(
-      PANEL_X - PANEL_W / 2,
-      PANEL_Y - PANEL_H / 2,
-      PANEL_W,
-      PANEL_H,
-      10,
-    );
-    bg.lineStyle(3, UI_HEX.brass, 0.88);
-    bg.strokeRoundedRect(
-      PANEL_X - PANEL_W / 2,
-      PANEL_Y - PANEL_H / 2,
-      PANEL_W,
-      PANEL_H,
-      10,
-    );
-    bg.lineStyle(1, UI_HEX.frame, 0.55);
-    bg.strokeRoundedRect(
-      PANEL_X - PANEL_W / 2 + 8,
-      PANEL_Y - PANEL_H / 2 + 8,
-      PANEL_W - 16,
-      PANEL_H - 16,
-      7,
-    );
-
-    cornerTicks(this, PANEL_W, PANEL_H, { inset: 12, size: 18, width: 2.5 })
-      .setPosition(PANEL_X, PANEL_Y);
 
     // Painted parchment header plaque with miniature wax seal.
     const titleW = 480;
@@ -410,13 +374,13 @@ export class SettingsScene extends Phaser.Scene {
           fontFamily: SERIF,
           fontSize: "19px",
           fontStyle: "italic",
-          color: UI_CSS.brass,
+          color: UI_CSS.inkSoft,
         },
       )
       .setOrigin(0, 0.5)
       .setInteractive({ useHandCursor: true });
-    twBtn.on("pointerover", () => twBtn.setColor("#ffe6a0"));
-    twBtn.on("pointerout", () => twBtn.setColor(UI_CSS.brass));
+    twBtn.on("pointerover", () => twBtn.setColor("#8a4b12"));
+    twBtn.on("pointerout", () => twBtn.setColor(UI_CSS.inkSoft));
     twBtn.on("pointerdown", () => {
       suppressNextMobileKeyboardFocus();
       this.handleRenameTypewriter();
@@ -435,7 +399,7 @@ export class SettingsScene extends Phaser.Scene {
     const acc = st.accessibility;
     const ax = 1490;
     const divider = this.add.graphics();
-    divider.lineStyle(1, UI_HEX.brass, 0.3);
+    divider.lineStyle(1, UI_HEX.frame, 0.3);
     divider.lineBetween(ACCESS_DIVIDER_X, 294, ACCESS_DIVIDER_X, 858);
     this.rowTexts.push(divider);
     const header = this.add
@@ -443,7 +407,7 @@ export class SettingsScene extends Phaser.Scene {
         fontFamily: SERIF,
         fontSize: "24px",
         fontStyle: "italic",
-        color: UI_CSS.brass,
+        color: UI_CSS.inkSoft,
       })
       .setOrigin(0.5);
     this.rowTexts.push(header);
@@ -515,29 +479,37 @@ export class SettingsScene extends Phaser.Scene {
       const paint = (hover: boolean): void => {
         g.clear();
         const fill = isActiveToggle
-          ? (hover ? 0xf2e8cf : UI_HEX.parchment)
-          : (hover ? 0x3b2d21 : isLink ? 0x2c2116 : 0x211912);
-        g.fillStyle(fill, isActiveToggle ? 0.96 : 0.95);
+          ? (hover ? 0x4b3520 : 0x3b2a19)
+          : (hover ? 0x3a2a1c : isLink ? 0x2f2317 : 0x261d15);
+        g.fillStyle(fill, 0.98);
         g.fillRoundedRect(ax - 124, iy - 22, 248, 44, 7);
-        g.lineStyle(hover ? 2.2 : isActiveToggle ? 2 : 1.6, hover ? 0xf2cf76 : UI_HEX.brass, isLink || isActiveToggle ? 0.96 : 0.78);
+        g.lineStyle(hover ? 2.2 : isActiveToggle ? 2 : 1.6, hover || isActiveToggle ? 0xf2cf76 : UI_HEX.brass, isLink || isActiveToggle ? 0.96 : 0.85);
         g.strokeRoundedRect(ax - 124, iy - 22, 248, 44, 7);
-        g.lineStyle(1, isActiveToggle ? UI_HEX.frame : 0x8a6d38, hover ? 0.65 : 0.36);
+        g.lineStyle(1, 0x8a6d38, hover ? 0.65 : 0.36);
         g.strokeRoundedRect(ax - 120, iy - 18, 240, 36, 5);
-        g.fillStyle(isActiveToggle ? UI_HEX.ember : (hover ? 0xf2cf76 : UI_HEX.brass), 0.85);
-        g.fillCircle(ax - 113, iy, 2);
+        if (isActiveToggle) {
+          g.fillStyle(0xf2b949, 0.28);
+          g.fillCircle(ax - 104, iy, 8);
+          g.fillStyle(UI_HEX.ember, 0.96);
+          g.fillCircle(ax - 104, iy, 4.2);
+        } else {
+          g.fillStyle(hover ? 0xf2cf76 : UI_HEX.brass, 0.85);
+          g.fillCircle(ax - 113, iy, 2);
+        }
+        g.fillStyle(hover ? 0xf2cf76 : UI_HEX.brass, 0.85);
         g.fillCircle(ax + 113, iy, 2);
       };
       paint(false);
-      const baseColor = isActiveToggle ? UI_CSS.ink : isLink ? "#f5d484" : UI_CSS.cream;
+      const baseColor = isActiveToggle ? "#f7e8c4" : isLink ? "#f5d484" : UI_CSS.parchment;
       const t = this.add
-        .text(ax, iy, item.label, {
+        .text(ax + (isActiveToggle ? 6 : 0), iy, item.label, {
           fontFamily: SERIF,
           fontSize: "19px",
           color: baseColor,
         })
         .setOrigin(0.5);
       const hit = this.add.rectangle(ax, iy, 248, 44, 0, 0).setInteractive({ useHandCursor: true });
-      hit.on("pointerover", () => { paint(true); t.setColor(isActiveToggle ? UI_CSS.ink : "#ffeab2"); });
+      hit.on("pointerover", () => { paint(true); t.setColor("#ffeab2"); });
       hit.on("pointerout", () => { paint(false); t.setColor(baseColor); });
       hit.on("pointerdown", () => {
         suppressNextMobileKeyboardFocus();
@@ -573,7 +545,7 @@ export class SettingsScene extends Phaser.Scene {
     const y = ROW_START_Y + index * ROW_SPACING;
     if (index < 4) {
       const rowRule = this.add.graphics();
-      rowRule.lineStyle(1, UI_HEX.brass, 0.22);
+      rowRule.lineStyle(1, UI_HEX.frame, 0.3);
       rowRule.beginPath();
       rowRule.moveTo(LABEL_X, y + ROW_SPACING / 2);
       rowRule.lineTo(ACCESS_DIVIDER_X - 36, y + ROW_SPACING / 2);
@@ -586,7 +558,7 @@ export class SettingsScene extends Phaser.Scene {
       .text(LABEL_X, y, label, {
         fontFamily: SERIF,
         fontSize: "30px",
-        color: UI_CSS.cream,
+        color: UI_CSS.ink,
       })
       .setOrigin(0, 0.5);
     this.rowTexts.push(labelText);
@@ -598,7 +570,7 @@ export class SettingsScene extends Phaser.Scene {
           fontFamily: SERIF,
           fontSize: "27px",
           fontStyle: "italic",
-          color: UI_CSS.brass,
+          color: UI_CSS.inkSoft,
           wordWrap: valueOpts.maxW ? { width: valueOpts.maxW, useAdvancedWrap: true } : undefined,
         })
         .setOrigin(0, 0.5);
@@ -622,7 +594,7 @@ export class SettingsScene extends Phaser.Scene {
 
     const rail = this.add.graphics();
     rail.setPosition(trackX, y);
-    rail.fillStyle(0x130e09, 0.86);
+    rail.fillStyle(0xd8c6a1, 0.85);
     rail.fillRoundedRect(
       -totalW / 2 - 12,
       -opts.tokenH / 2 - 8,
@@ -630,7 +602,7 @@ export class SettingsScene extends Phaser.Scene {
       opts.tokenH + 16,
       9,
     );
-    rail.lineStyle(1.6, UI_HEX.brass, 0.58);
+    rail.lineStyle(1.6, UI_HEX.frame, 0.55);
     rail.strokeRoundedRect(
       -totalW / 2 - 12,
       -opts.tokenH / 2 - 8,
@@ -638,7 +610,7 @@ export class SettingsScene extends Phaser.Scene {
       opts.tokenH + 16,
       9,
     );
-    rail.lineStyle(1, 0x6e5a36, 0.34);
+    rail.lineStyle(1, 0x8a7042, 0.32);
     rail.strokeRoundedRect(
       -totalW / 2 - 8,
       -opts.tokenH / 2 - 4,
@@ -654,19 +626,21 @@ export class SettingsScene extends Phaser.Scene {
       const selected = option === active;
       const token = this.add.graphics();
       token.setPosition(x, y);
-      token.fillStyle(selected ? UI_HEX.parchment : 0x241b13, selected ? 0.98 : 0.92);
+      token.fillStyle(selected ? 0x261d15 : 0xefe4cc, selected ? 0.98 : 0.94);
       token.fillRoundedRect(-opts.tokenW / 2, -opts.tokenH / 2, opts.tokenW, opts.tokenH, 7);
       token.lineStyle(
         selected ? 2.2 : 1.4,
-        selected ? UI_HEX.brass : 0x6e5a36,
-        selected ? 0.98 : 0.72,
+        selected ? UI_HEX.brass : UI_HEX.frame,
+        selected ? 0.98 : 0.45,
       );
       token.strokeRoundedRect(-opts.tokenW / 2, -opts.tokenH / 2, opts.tokenW, opts.tokenH, 7);
       if (selected) {
-        token.lineStyle(1, UI_HEX.frame, 0.45);
+        token.lineStyle(1, 0x8a6d38, 0.45);
         token.strokeRoundedRect(-opts.tokenW / 2 + 3, -opts.tokenH / 2 + 3, opts.tokenW - 6, opts.tokenH - 6, 5);
-        token.fillStyle(UI_HEX.ember, 0.92);
-        token.fillCircle(-opts.tokenW / 2 + 12, 0, 4);
+        token.fillStyle(0xf2b949, 0.28);
+        token.fillCircle(-opts.tokenW / 2 + 12, 0, 7);
+        token.fillStyle(UI_HEX.ember, 0.96);
+        token.fillCircle(-opts.tokenW / 2 + 12, 0, 3.8);
       }
       this.rowTexts.push(token);
       if (animateEntry) this.stageLedgerObject(token, 64 + index * 34 + i * 18, { offsetY: 5 });
@@ -676,7 +650,7 @@ export class SettingsScene extends Phaser.Scene {
           fontFamily: SERIF,
           fontSize: selected ? "18px" : "17px",
           fontStyle: selected ? "normal" : "italic",
-          color: selected ? UI_CSS.ink : UI_CSS.cream,
+          color: selected ? "#f7e8c4" : UI_CSS.inkSoft,
         })
         .setOrigin(0.5);
       this.rowTexts.push(tokenLabel);

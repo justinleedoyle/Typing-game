@@ -30,7 +30,7 @@ import {
   showSpellReadyFeedback,
 } from "../game/lowHeartFeedback";
 import { NarrationManager } from "../game/narrationManager";
-import { showAlmanacStampCard } from "../game/ui/almanacStamp";
+import { buildRealmStampSummary, showAlmanacStampCard } from "../game/ui/almanacStamp";
 import { ConsoleBand } from "../game/ui/consoleBand";
 import { PauseOverlay } from "../game/ui/pauseOverlay";
 import runaPortrait from "../../art/runa/runa-front.webp";
@@ -3264,7 +3264,10 @@ export class WinterMountainScene extends Phaser.Scene {
       color: PALETTE_HEX.frost,
       y: this.scale.height / 2 - 70,
     });
-    showAlmanacStampCard(this, "the winter mountain", onDone, { onReveal: playChime });
+    showAlmanacStampCard(this, "the winter mountain", onDone, {
+      onReveal: playChime,
+      summary: buildRealmStampSummary(this.typingInput.getStats(), this.store, "winter-mountain"),
+    });
   }
 
   // ─── Shared utilities ─────────────────────────────────────────────────────

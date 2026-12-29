@@ -464,6 +464,7 @@ export class TypingInputController {
     this.lastKeyAt = null;
     this.dimOthers(false);
     this.unregister(completed);
+    this.stats.recordWordCompleted();
     completed.onComplete();
     this.syncMobileWord();
   }

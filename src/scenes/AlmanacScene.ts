@@ -623,10 +623,24 @@ export class AlmanacScene extends Phaser.Scene {
         }
         const kx = rowOffsetX + c * (keyW + gap);
         const tile = this.add.graphics();
-        tile.fillStyle(fill, 0.92);
-        tile.fillRoundedRect(kx, ry, keyW, keyH, 7);
-        tile.lineStyle(1.4, 0x241c14, 0.72);
-        tile.strokeRoundedRect(kx, ry, keyW, keyH, 7);
+        // Grounded drop shadow
+        tile.fillStyle(0x160f0a, 0.34);
+        tile.fillRoundedRect(kx + 1, ry + 2, keyW, keyH, 13);
+        // Brushed brass outer bezel
+        tile.fillStyle(0xc9a14a, 0.92);
+        tile.fillRoundedRect(kx, ry, keyW, keyH, 13);
+        // Dark espresso collar
+        tile.fillStyle(0x1e1610, 0.96);
+        tile.fillRoundedRect(kx + 2.5, ry + 2.5, keyW - 5, keyH - 5, 11.5);
+        // Colored enamel face
+        tile.fillStyle(fill, 0.96);
+        tile.fillRoundedRect(kx + 4, ry + 4, keyW - 8, keyH - 8, 10.5);
+        // Soft top highlight sheen
+        tile.fillStyle(0xffffff, 0.16);
+        tile.fillRoundedRect(kx + 8, ry + 6.5, keyW - 16, 8, 4);
+        // Subtle inner rim
+        tile.lineStyle(0.9, 0xf2dfad, 0.24);
+        tile.strokeRoundedRect(kx + 4.5, ry + 4.5, keyW - 9, keyH - 9, 10);
         const lbl = this.add
           .text(kx + keyW / 2, ry + keyH / 2 - 4, letter, {
             fontFamily: SERIF,
@@ -637,9 +651,9 @@ export class AlmanacScene extends Phaser.Scene {
         const sub = this.add
           .text(
             kx + keyW / 2,
-            ry + keyH - 11,
+            ry + keyH - 12,
             total > 0 ? `${Math.round((hits / total) * 100)}%` : "·",
-            { fontFamily: SERIF, fontSize: "11px", color: "#ede0c4" },
+            { fontFamily: SERIF, fontSize: "10.5px", color: "#ede0c4" },
           )
           .setOrigin(0.5);
         kbContainer.add([tile, lbl, sub]);
@@ -662,8 +676,12 @@ export class AlmanacScene extends Phaser.Scene {
       const lx = col * 290;
       const ly = row * 28;
       const sw = this.add.graphics();
-      sw.fillStyle(color, 0.92);
-      sw.fillRoundedRect(lx, ly - 7, 14, 14, 3);
+      sw.fillStyle(0xc9a14a, 0.92);
+      sw.fillCircle(lx + 7, ly, 7.5);
+      sw.fillStyle(0x1e1610, 0.92);
+      sw.fillCircle(lx + 7, ly, 6);
+      sw.fillStyle(color, 0.96);
+      sw.fillCircle(lx + 7, ly, 5);
       legend.add(sw);
       const t = this.add
         .text(lx + 22, ly, text, {

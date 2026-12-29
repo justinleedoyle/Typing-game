@@ -11,7 +11,7 @@ import { ConsoleBand } from "../game/ui/consoleBand";
 import { PauseOverlay } from "../game/ui/pauseOverlay";
 import { preloadSatchelIcons } from "../game/ui/satchelIcons";
 import { preloadStorybookUi } from "../game/ui/uiTextures";
-import { cornerTicks, makeParchmentPlate, UI_CSS, UI_HEX, UI_TEXTURES } from "../game/ui/uiTheme";
+import { makeParchmentPlate, UI_CSS, UI_HEX, UI_TEXTURES } from "../game/ui/uiTheme";
 import {
   flashDamageVignette,
   playCameraShake,
@@ -584,7 +584,7 @@ export class GreatBattleScene extends Phaser.Scene {
   private whirlwindTimer: Phaser.Time.TimerEvent | null = null;
   private lordResolve = 10;
   private resolveHud: Phaser.GameObjects.Container | null = null;
-  private resolvePips: Phaser.GameObjects.Graphics[] = [];
+  private resolvePips: Phaser.GameObjects.Container[] = [];
 
   // Phase 3
   private screenBrightnessOverlay!: Phaser.GameObjects.Graphics;
@@ -937,25 +937,32 @@ export class GreatBattleScene extends Phaser.Scene {
 
   private ensureResolveBar(): void {
     if (this.resolveHud?.scene) return;
-    const hud = this.add.container(this.scale.width / 2, 204).setDepth(1500).setScrollFactor(0);
-    const barW = 368;
-    const bg = this.add.graphics();
-    bg.fillStyle(UI_HEX.panel, 0.86);
-    bg.fillRoundedRect(-barW / 2, -24, barW, 48, 8);
-    bg.lineStyle(1.6, UI_HEX.brass, 0.8);
-    bg.strokeRoundedRect(-barW / 2, -24, barW, 48, 8);
+    const hud = this.add.container(this.scale.width / 2, 210).setDepth(1500).setScrollFactor(0);
+    const barW = 420;
+    const barH = 62;
+    const shadow = this.add.graphics();
+    shadow.fillStyle(0x050408, 0.42);
+    shadow.fillRoundedRect(-barW / 2 + 4, -barH / 2 + 6, barW, barH, 10);
+    const bg = makeParchmentPlate(this, barW, barH, { alpha: 0.96 });
+    const tabW = 204;
+    const tabH = 22;
+    const tab = this.add.graphics();
+    tab.fillStyle(0x211912, 0.96);
+    tab.fillRoundedRect(-tabW / 2, -barH / 2 - tabH + 6, tabW, tabH, { tl: 6, tr: 6, bl: 2, br: 2 });
+    tab.lineStyle(1.2, UI_HEX.brass, 0.8);
+    tab.strokeRoundedRect(-tabW / 2, -barH / 2 - tabH + 6, tabW, tabH, { tl: 6, tr: 6, bl: 2, br: 2 });
     const label = this.add
-      .text(0, -13, "QUIET LORD · RESOLVE", {
+      .text(0, -barH / 2 - tabH / 2 + 5, "QUIET LORD · RESOLVE", {
         fontFamily: SERIF,
         fontSize: "12px",
-        color: "#d4b878",
-        letterSpacing: 2,
+        color: "#ecd59d",
+        letterSpacing: 1.5,
       })
       .setOrigin(0.5);
-    hud.add([bg, label]);
+    hud.add([shadow, bg, tab, label]);
     this.resolvePips = [];
     for (let i = 0; i < 10; i++) {
-      const pip = this.add.graphics().setPosition(-144 + i * 32, 7);
+      const pip = this.add.container(-153 + i * 34, 4);
       hud.add(pip);
       this.resolvePips.push(pip);
     }
@@ -964,13 +971,31 @@ export class GreatBattleScene extends Phaser.Scene {
   }
 
   private refreshResolveBar(): void {
+    const hasArt = this.textures.exists(UI_TEXTURES.hudMeterGem);
     this.resolvePips.forEach((pip, i) => {
       const intact = i < this.lordResolve;
-      pip.clear();
-      pip.fillStyle(intact ? 0x7fd4ff : 0x1d1a26, intact ? 0.92 : 0.72);
-      pip.fillRoundedRect(-11, -7, 22, 14, 3);
-      pip.lineStyle(1.2, intact ? 0xdff6ff : 0x4b425c, 0.85);
-      pip.strokeRoundedRect(-11, -7, 22, 14, 3);
+      pip.removeAll(true);
+      if (hasArt) {
+        if (intact) {
+          const glow = this.add.graphics();
+          glow.fillStyle(0x7fd4ff, 0.28);
+          glow.fillCircle(0, 0, 14);
+          glow.setBlendMode(Phaser.BlendModes.ADD);
+          pip.add(glow);
+        }
+        const img = this.add.image(0, 0, UI_TEXTURES.hudMeterGem);
+        img.setScale(24 / Math.max(1, img.height));
+        if (intact) img.setTint(0x7fd4ff).setAlpha(1);
+        else img.setTint(0x6b6078).setAlpha(0.45);
+        pip.add(img);
+      } else {
+        const g = this.add.graphics();
+        g.fillStyle(intact ? 0x7fd4ff : 0x1d1a26, intact ? 0.92 : 0.72);
+        g.fillRoundedRect(-11, -7, 22, 14, 3);
+        g.lineStyle(1.2, intact ? 0xdff6ff : 0x4b425c, 0.85);
+        g.strokeRoundedRect(-11, -7, 22, 14, 3);
+        pip.add(g);
+      }
     });
   }
 
@@ -5338,58 +5363,44 @@ export class GreatBattleScene extends Phaser.Scene {
     this.cameras.main.setBackgroundColor(0x0b0a0f);
     this.cameras.main.fadeIn(500, 11, 10, 15);
 
-    const plateW = 980;
-    const plateH = 680;
-    const plate = this.add.container(this.scale.width / 2, 470).setDepth(1).setAlpha(0);
-    if (this.textures.exists(UI_TEXTURES.consoleWood)) {
-      const wood = this.add.image(0, 0, UI_TEXTURES.consoleWood).setAlpha(0.76);
-      const srcW = wood.width;
-      const srcH = wood.height;
-      const topCut = Math.round(srcH * 0.28);
-      const cropH = srcH - topCut;
-      const scaleX = plateW / srcW;
-      const scaleY = plateH / cropH;
-      wood
-        .setCrop(0, topCut, srcW, cropH)
-        .setScale(scaleX, scaleY)
-        .setY(-(topCut * scaleY) / 2);
-      wood.setTint(0xc8b49a);
-      plate.add(wood);
-    }
-    const bg = this.add.graphics();
-    bg.fillStyle(0x140f0c, 0.68);
-    bg.fillRoundedRect(-plateW / 2, -plateH / 2, plateW, plateH, 12);
-    bg.lineStyle(3, UI_HEX.brass, 0.88);
-    bg.strokeRoundedRect(-plateW / 2, -plateH / 2, plateW, plateH, 12);
-    bg.lineStyle(1, UI_HEX.parchment, 0.22);
-    bg.strokeRoundedRect(-plateW / 2 + 12, -plateH / 2 + 12, plateW - 24, plateH - 24, 9);
-    plate.add(bg);
-    plate.add(cornerTicks(this, plateW, plateH, { inset: 12, size: 20, width: 3 }));
+    const plateW = 960;
+    const plateH = 560;
+    const plateCy = 430;
+    const plate = this.add.container(this.scale.width / 2, plateCy).setDepth(1).setAlpha(0);
+    const shadow = this.add.graphics();
+    shadow.fillStyle(0x040308, 0.52);
+    shadow.fillRoundedRect(-plateW / 2 + 8, -plateH / 2 + 12, plateW, plateH, 16);
+    const bg = makeParchmentPlate(this, plateW, plateH, { alpha: 0.99 });
+    const rule = this.add.graphics();
+    rule.lineStyle(1.4, UI_HEX.brass, 0.55);
+    rule.lineBetween(-plateW / 2 + 110, 62, plateW / 2 - 110, 62);
+    plate.add([shadow, bg, rule]);
     if (this.textures.exists(UI_TEXTURES.waxSeal)) {
       plate.add(
         this.add
           .image(0, -plateH / 2 + 4, UI_TEXTURES.waxSeal)
-          .setDisplaySize(64, 64),
+          .setDisplaySize(72, 72),
       );
     }
     this.tweens.add({ targets: plate, alpha: 1, duration: 700, ease: "Sine.easeOut" });
 
-    const lines: Array<{ text: string; y: number; fontSize: string; color: string; delay: number }> = [
-      { text: "The Portalwright's Almanac", y: 215, fontSize: "52px", color: PALETTE.cream, delay: 0 },
-      { text: `Keeper: ${state.profileName}  ·  Typewriter: ${state.typewriterName || "Bjarn"}`, y: 290, fontSize: "26px", color: "#d4b878", delay: 300 },
-      { text: `Final Seal: “${finalPhrase}”`, y: 350, fontSize: "25px", color: PALETTE.cream, delay: 600 },
-      { text: `${alignment}  ·  ${state.almanacLore.length} Almanac Pages  ·  ${acc}% Key Accuracy`, y: 410, fontSize: "23px", color: "#cbbda6", delay: 900 },
+    const lines: Array<{ text: string; y: number; fontSize: string; color: string; fontStyle?: string; delay: number }> = [
+      { text: "The Portalwright's Almanac", y: 230, fontSize: "52px", color: UI_CSS.ink, delay: 0 },
+      { text: `Keeper: ${state.profileName}  ·  Typewriter: ${state.typewriterName || "Bjarn"}`, y: 300, fontSize: "25px", color: UI_CSS.inkSoft, fontStyle: "italic", delay: 300 },
+      { text: `Final Seal: “${finalPhrase}”`, y: 356, fontSize: "24px", color: UI_CSS.ink, delay: 600 },
+      { text: `${alignment}  ·  ${state.almanacLore.length} Almanac Pages  ·  ${acc}% Key Accuracy`, y: 408, fontSize: "22px", color: UI_CSS.inkSoft, delay: 900 },
       {
         text: namedCompanions.length > 0
           ? `Companions: ${namedCompanions.join(", ")}`
           : "Companions: None (stood with the keys alone)",
-        y: 462,
-        fontSize: "22px",
-        color: "#cbbda6",
+        y: 454,
+        fontSize: "21px",
+        color: UI_CSS.inkSoft,
+        fontStyle: "italic",
         delay: 1150,
       },
-      { text: "Co-designed by Aiden.", y: 560, fontSize: "34px", color: "#c8a84b", delay: 1450 },
-      { text: "Written and built by Justin.", y: 615, fontSize: "28px", color: PALETTE.dim, delay: 1750 },
+      { text: "Co-designed by Aiden.", y: 546, fontSize: "34px", color: "#8a5a18", delay: 1450 },
+      { text: "Written and built by Justin.", y: 600, fontSize: "26px", color: UI_CSS.inkSoft, fontStyle: "italic", delay: 1750 },
     ];
 
     for (const line of lines) {
@@ -5397,9 +5408,10 @@ export class GreatBattleScene extends Phaser.Scene {
         .text(this.scale.width / 2, line.y, line.text, {
           fontFamily: SERIF,
           fontSize: line.fontSize,
+          fontStyle: line.fontStyle ?? "normal",
           color: line.color,
           align: "center",
-          wordWrap: { width: 880 },
+          wordWrap: { width: 840 },
         })
         .setOrigin(0.5)
         .setAlpha(0)

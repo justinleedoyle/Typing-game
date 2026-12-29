@@ -16,7 +16,16 @@ await suite("sessionStats: Heart, Soul, Combo, and spending", async () => {
   assert(!s.spendSoul(999), "over-spend rejected safely");
   s.record(false);
   assertEqual(s.getCombo(), 0, "miss breaks combo");
+  assertEqual(s.getBestCombo(), 20, "best combo preserved after miss");
   assert(s.getHeart() < 100, "miss lowers rolling Heart");
+  assertEqual(s.getSessionAccuracy(), 95, "20/21 hits rounds to 95%");
+  s.recordWordCompleted();
+  s.recordWordCompleted();
+  assertEqual(s.getWordsCompleted(), 2, "words completed increments");
+  s.reset();
+  assertEqual(s.getBestCombo(), 0, "reset clears best combo");
+  assertEqual(s.getWordsCompleted(), 0, "reset clears words completed");
+  assertEqual(s.getSessionAccuracy(), 100, "reset restores clean session accuracy");
 });
 
 await suite("waveDirector: bounded intensity escalation", async () => {

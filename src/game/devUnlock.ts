@@ -52,8 +52,9 @@ export const DEV_SCENE_KEYS: Record<string, string> = {
   "great-battle": "GreatBattleScene",
 };
 
-export type DevFinalePhase = "phase2" | "phase3";
+export type DevFinalePhase = "phase2" | "phase3" | "credits";
 export type DevWinterBeat = "fox" | "fork1" | "wave3";
+export type DevRealmBeat = "act2" | "act3" | "stamp";
 
 export interface DevTarget {
   /** True when `?dev` is present — unlock everything. */
@@ -70,6 +71,8 @@ export interface DevTarget {
   readonly finalePhase?: DevFinalePhase;
   /** Optional direct Winter plate/beat selector for screenshot/feel tuning. */
   readonly winterBeat?: DevWinterBeat;
+  /** Optional direct Realm 2-5 act/stamp selector for screenshot/QA passes. */
+  readonly realmBeat?: DevRealmBeat;
 }
 
 function parseWinterBeat(value: string): DevWinterBeat | null {
@@ -77,9 +80,15 @@ function parseWinterBeat(value: string): DevWinterBeat | null {
   return null;
 }
 
+function parseRealmBeat(value: string): DevRealmBeat | null {
+  if (value === "act2" || value === "act3" || value === "stamp") return value;
+  return null;
+}
+
 function parseFinalePhase(value: string): DevFinalePhase | null {
   if (value === "2" || value === "phase2" || value === "duel") return "phase2";
   if (value === "3" || value === "phase3" || value === "final") return "phase3";
+  if (value === "credits" || value === "epilogue") return "credits";
   return null;
 }
 
@@ -112,6 +121,13 @@ export function parseDevTarget(search: string): DevTarget {
       : null;
   const winterBeat =
     realm === "winter-mountain" ? parseWinterBeat(params.get("beat") ?? "") : null;
+  const realmBeat =
+    realm === "sunken-bell" ||
+    realm === "clockwork-forge" ||
+    realm === "sky-island" ||
+    realm === "haunted-wood"
+      ? parseRealmBeat(params.get("beat") ?? "")
+      : null;
   return {
     unlock: true,
     realmSceneKey: DEV_SCENE_KEYS[realm] ?? null,
@@ -120,6 +136,7 @@ export function parseDevTarget(search: string): DevTarget {
     ...(finaleWaveRealmId ? { finaleWaveRealmId } : {}),
     ...(finalePhase ? { finalePhase } : {}),
     ...(winterBeat ? { winterBeat } : {}),
+    ...(realmBeat ? { realmBeat } : {}),
   };
 }
 

@@ -49,7 +49,6 @@ import {
 import { TextWordTarget, type TextWordTargetOptions } from "../game/wordTarget";
 import {
   addAmbientDrift,
-  addBackdropDrift,
   addContainerWake,
   attachWordBodyAnchor,
   dismissCompanionCameo,
@@ -87,8 +86,12 @@ import { UI_TEXTURES } from "../game/ui/uiTheme";
 import { buildRealmStampSummary, showAlmanacStampCard } from "../game/ui/almanacStamp";
 import { loadTextureOnce, preloadPortraitBusts } from "../game/assets";
 import { attachLoadingOverlay } from "../game/ui/loadingOverlay";
-import { mountRealmBackdrop, REALM_STAGES } from "../game/stageLayout";
+import { REALM_STAGES } from "../game/stageLayout";
+import { PlateStage } from "../game/plateStage";
+import type { DevRealmBeat } from "../game/devUnlock";
+import woodPlatePath from "../../art/wood/plates/wood-path.webp";
 import hauntedWoodBackdrop from "../../art/references/haunted-wood-clean.webp";
+import woodPlateHall from "../../art/wood/plates/wood-hall.webp";
 import woodGhostSprite from "../../art/wood/ghost.webp";
 import ingaSprite from "../../art/wood/inga.webp";
 import ghostKingSprite from "../../art/wood/ghost-king.webp";
@@ -101,9 +104,14 @@ import woodPostProp from "../../art/wood/props/forest-lantern-post.webp";
 import woodShrineProp from "../../art/wood/props/moss-shrine.webp";
 import woodIngaLanternProp from "../../art/relics/firefly-lantern.webp";
 
+const PLATE_PATH = "wood-plate-path";
+const PLATE_CROSSROADS = "haunted-wood-backdrop";
+const PLATE_HALL = "wood-plate-hall";
+
 interface HauntedWoodSceneData {
   store: SaveStore;
   revisit?: boolean;
+  devRealmBeat?: DevRealmBeat;
 }
 
 // ─── Ghost enemy ──────────────────────────────────────────────────────────────
@@ -229,6 +237,9 @@ export class HauntedWoodScene extends Phaser.Scene {
   private compassGlyphs: Phaser.GameObjects.Text[] = [];
   private ambientHandle?: AmbientHandle;
   private revisit = false;
+  private devRealmBeat?: DevRealmBeat;
+  private plateStage!: PlateStage;
+  private activePlateKey = PLATE_PATH;
 
   constructor() {
     super("HauntedWoodScene");
@@ -236,6 +247,8 @@ export class HauntedWoodScene extends Phaser.Scene {
 
   init(data: HauntedWoodSceneData): void {
     this.revisit = data.revisit === true;
+    this.devRealmBeat = data.devRealmBeat;
+    this.activePlateKey = this.initialPlateForStart();
     this.store = data.store;
     this.ghosts = [];
     this.activeTargets = [];
@@ -274,9 +287,46 @@ export class HauntedWoodScene extends Phaser.Scene {
       this.store.get().realms["haunted-wood"]?.quietLordIntruded ?? false;
   }
 
+  private initialPlateForStart(): string {
+    if (this.revisit || this.devRealmBeat === "act3" || this.devRealmBeat === "stamp") {
+      return PLATE_HALL;
+    }
+    if (this.devRealmBeat === "act2") return PLATE_CROSSROADS;
+    return PLATE_PATH;
+  }
+
+  private onSceneUpdate(): void {
+    if (this.plateStage && this.wrenContainer?.scene) {
+      this.plateStage.setParallaxForActorX(this.wrenContainer.x);
+    }
+  }
+
+  private transitionToPlate(
+    textureKey: string,
+    accentColor: number,
+    onReady: () => void,
+    opts: { onMidpoint?: () => void; durationMs?: number; offsetY?: number } = {},
+  ): void {
+    if (this.activePlateKey === textureKey) {
+      opts.onMidpoint?.();
+      onReady();
+      return;
+    }
+    this.activePlateKey = textureKey;
+    this.plateStage.transitionTo(textureKey, {
+      accentColor,
+      offsetY: opts.offsetY ?? 34,
+      durationMs: opts.durationMs ?? 780,
+      onMidpoint: opts.onMidpoint,
+      onComplete: onReady,
+    });
+  }
+
   preload(): void {
     attachLoadingOverlay(this, "Stepping into the mist…");
-    loadTextureOnce(this, "haunted-wood-backdrop", hauntedWoodBackdrop);
+    loadTextureOnce(this, PLATE_PATH, woodPlatePath);
+    loadTextureOnce(this, PLATE_CROSSROADS, hauntedWoodBackdrop);
+    loadTextureOnce(this, PLATE_HALL, woodPlateHall);
     loadTextureOnce(this, "wood-ghost", woodGhostSprite);
     loadTextureOnce(this, "wood-inga", ingaSprite);
     loadTextureOnce(this, "ghost-king", ghostKingSprite);
@@ -296,12 +346,9 @@ export class HauntedWoodScene extends Phaser.Scene {
 
   create(): void {
     this.cameras.main.fadeIn(600, 14, 18, 14);
-    const backdrop = mountRealmBackdrop(
-      this,
-      "haunted-wood-backdrop",
-      REALM_STAGES["haunted-wood"],
-    );
-    addBackdropDrift(this, backdrop, { durationMs: 20000, driftX: -4, driftY: -3 });
+    this.activePlateKey = this.initialPlateForStart();
+    this.plateStage = new PlateStage(this, this.activePlateKey, { offsetY: 34 });
+    this.events.on(Phaser.Scenes.Events.UPDATE, this.onSceneUpdate, this);
     this.ambientMistFields.push(
       addAmbientDrift(this, {
         kind: "mist",
@@ -511,6 +558,7 @@ export class HauntedWoodScene extends Phaser.Scene {
       this.wickHud = null;
       this.wickPips = [];
       this.input.keyboard?.off("keydown", this.onKeyDown, this);
+      this.events.off(Phaser.Scenes.Events.UPDATE, this.onSceneUpdate, this);
       this.ambientHandle?.stop();
       this.ambientMistFields = [];
     });
@@ -519,6 +567,14 @@ export class HauntedWoodScene extends Phaser.Scene {
 
     if (this.revisit) {
       this.startRevisit();
+      return;
+    }
+    if (this.devRealmBeat === "act2") {
+      this.beginCrossroads1();
+      return;
+    }
+    if (this.devRealmBeat === "act3") {
+      this.startAct3();
       return;
     }
     this.startArrival();
@@ -1189,17 +1245,23 @@ export class HauntedWoodScene extends Phaser.Scene {
   // ─── Act 2 — Through the Wood ─────────────────────────────────────────────
 
   private startAct2(): void {
-    this.stageIngaAtTreeLine();
-    this.setAmbientMistFieldAlpha(0.78, 900);
-    this.setNarrator("The crossroads. Shapes drift between the trees.");
-    // Schedule first mist roll during Act 2
-    this.mistTimer = this.time.addEvent({
-      delay: MIST_INTERVAL_MS,
-      callback: this.triggerMistRoll,
-      callbackScope: this,
-      loop: true,
-    });
-    this.time.delayedCall(1200, () => this.startCrossroads1());
+    this.transitionToPlate(
+      PLATE_CROSSROADS,
+      0x9de09e,
+      () => {
+        this.setAmbientMistFieldAlpha(0.78, 900);
+        this.setNarrator("The crossroads. Shapes drift between the trees.");
+        // Schedule first mist roll during Act 2
+        this.mistTimer = this.time.addEvent({
+          delay: MIST_INTERVAL_MS,
+          callback: this.triggerMistRoll,
+          callbackScope: this,
+          loop: true,
+        });
+        this.time.delayedCall(1200, () => this.startCrossroads1());
+      },
+      { onMidpoint: () => this.stageIngaAtTreeLine() },
+    );
   }
 
   /** Keep Inga present at the crossroads without leaving her as a combat prop. */
@@ -1604,11 +1666,24 @@ export class HauntedWoodScene extends Phaser.Scene {
   // ─── Act 3 — The Ghost-King's Hall ────────────────────────────────────────
 
   private startAct3(): void {
-    this.narration.say("wood_ghost_king_rise");
-    this.time.delayedCall(2200, () => {
-      this.drawGhostKing();
-      this.time.delayedCall(1200, () => this.startFork2());
-    });
+    this.transitionToPlate(
+      PLATE_HALL,
+      0x9de09e,
+      () => {
+        this.narration.say("wood_ghost_king_rise");
+        this.time.delayedCall(1800, () => {
+          this.drawGhostKing();
+          this.time.delayedCall(1200, () => this.startFork2());
+        });
+      },
+      {
+        onMidpoint: () => {
+          this.compassGlyphs.forEach((g) => g.destroy());
+          this.compassGlyphs = [];
+          this.clearWoodForkCues();
+        },
+      },
+    );
   }
 
   // ─── Fork 2 — Dialogue/Bargain ────────────────────────────────────────────
@@ -1621,9 +1696,7 @@ export class HauntedWoodScene extends Phaser.Scene {
     this.band.setObjective("Choose a bargain or light the grove.");
     this.showFork2Cues();
 
-    const bargainPos = this.ownerPassageWordPosition(this.ghostKingBody, -30, {
-      side: "left",
-    });
+    const bargainPos = { x: 1400, y: 410 };
     const bargainTarget = this.makeGhostKingWord({
       scene: this,
       word: "speak your true name",
@@ -1638,9 +1711,7 @@ export class HauntedWoodScene extends Phaser.Scene {
         this.startFork2Bargain();
       },
     });
-    const forcePos = this.ownerPassageWordPosition(this.groveLightCue, -58, {
-      side: "right",
-    });
+    const forcePos = { x: 520, y: 520 };
     const forceTarget = this.makeWoodForkWord(this.groveLightCue, {
       scene: this,
       word: "light the grove",
@@ -2950,24 +3021,47 @@ export class HauntedWoodScene extends Phaser.Scene {
   }
 
   private createGroveLightCue(): Phaser.GameObjects.Container {
-    const c = this.add.container(1210, 790).setDepth(42).setAlpha(0);
-    c.add(addLocalGroundShadow(this, 136, 18, { y: 12, alpha: 0.2 }));
+    const c = this.add.container(520, 815).setDepth(42).setAlpha(0);
+    c.add(addLocalGroundShadow(this, 106, 18, { y: 12, alpha: 0.24 }));
 
-    const g = this.add.graphics();
-    g.lineStyle(4, 0x342b1e, 0.78);
-    g.lineBetween(-28, -10, -28, -92);
-    g.lineBetween(30, -10, 30, -88);
-    g.fillStyle(0x1d160f, 0.8);
-    g.fillRoundedRect(-48, -88, 96, 42, 12);
-    g.lineStyle(2, PALETTE_HEX.moss, 0.34);
-    g.strokeRoundedRect(-48, -88, 96, 42, 12);
-    g.fillStyle(0xc9a14a, 0.5);
-    g.fillEllipse(0, -66, 46, 24);
-    g.fillStyle(0xf0d78a, 0.72);
-    g.fillEllipse(0, -70, 18, 30);
-    g.lineStyle(2, 0xf0d78a, 0.28);
-    g.strokeEllipse(0, -68, 128, 72);
-    c.add(g);
+    if (this.textures.exists("wood-prop-post")) {
+      const glow = this.add.graphics().setPosition(30, -90);
+      glow.fillStyle(0xd4a040, 0.22);
+      glow.fillEllipse(0, 0, 104, 88);
+      c.add(glow);
+      const post = this.add
+        .image(4, 12, "wood-prop-post")
+        .setOrigin(0.5, 0.88)
+        .setTint(REALM_STAGES["haunted-wood"].propTint);
+      post.setScale(185 / post.height);
+      c.add(post);
+      this.tweens.add({
+        targets: glow,
+        scaleX: 1.12,
+        scaleY: 1.18,
+        alpha: 0.72,
+        duration: 1200,
+        yoyo: true,
+        repeat: -1,
+        ease: "Sine.easeInOut",
+      });
+    } else {
+      const g = this.add.graphics();
+      g.lineStyle(4, 0x342b1e, 0.78);
+      g.lineBetween(-28, -10, -28, -92);
+      g.lineBetween(30, -10, 30, -88);
+      g.fillStyle(0x1d160f, 0.8);
+      g.fillRoundedRect(-48, -88, 96, 42, 12);
+      g.lineStyle(2, PALETTE_HEX.moss, 0.34);
+      g.strokeRoundedRect(-48, -88, 96, 42, 12);
+      g.fillStyle(0xc9a14a, 0.5);
+      g.fillEllipse(0, -66, 46, 24);
+      g.fillStyle(0xf0d78a, 0.72);
+      g.fillEllipse(0, -70, 18, 30);
+      g.lineStyle(2, 0xf0d78a, 0.28);
+      g.strokeEllipse(0, -68, 128, 72);
+      c.add(g);
+    }
 
     addContainerWake(this, c, {
       kind: "mist",
@@ -2985,8 +3079,8 @@ export class HauntedWoodScene extends Phaser.Scene {
 
     this.tweens.add({
       targets: c,
-      y: 770,
-      alpha: 0.88,
+      y: 795,
+      alpha: 0.94,
       duration: 680,
       ease: "Sine.easeOut",
       onComplete: () => {

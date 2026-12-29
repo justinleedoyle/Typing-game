@@ -593,6 +593,7 @@ export class TitleScene extends Phaser.Scene {
               devWaveRealmId: dev.finaleWaveRealmId,
               devFinalePhase: dev.finalePhase,
               devWinterBeat: dev.winterBeat,
+              devRealmBeat: dev.realmBeat,
             });
             return;
           }

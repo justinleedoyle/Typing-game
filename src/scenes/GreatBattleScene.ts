@@ -614,7 +614,9 @@ export class GreatBattleScene extends Phaser.Scene {
       ? data.devWaveRealmId
       : undefined;
     this.devFinalePhase =
-      data.devFinalePhase === "phase2" || data.devFinalePhase === "phase3"
+      data.devFinalePhase === "phase2" ||
+      data.devFinalePhase === "phase3" ||
+      data.devFinalePhase === "credits"
         ? data.devFinalePhase
         : undefined;
     this.activeTargets = [];
@@ -875,6 +877,11 @@ export class GreatBattleScene extends Phaser.Scene {
 
     if (this.devFinalePhase === "phase3") {
       this.startDirectFinalPhraseDevRoute();
+      return;
+    }
+
+    if (this.devFinalePhase === "credits") {
+      this.showCredits();
       return;
     }
 

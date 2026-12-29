@@ -45,7 +45,6 @@ import { WaveDirector } from "../game/waveDirector";
 import { MovingWordEnemy } from "../game/movingWordEnemy";
 import {
   addAmbientDrift,
-  addBackdropDrift,
   addContainerWake,
   addIdleBreath,
   attachWordBodyAnchor,
@@ -88,12 +87,16 @@ import {
 import { buildRealmStampSummary, showAlmanacStampCard } from "../game/ui/almanacStamp";
 import { ConsoleBand } from "../game/ui/consoleBand";
 import { preloadSatchelIcons } from "../game/ui/satchelIcons";
-import { mountRealmBackdrop, REALM_STAGES } from "../game/stageLayout";
+import { REALM_STAGES } from "../game/stageLayout";
+import { PlateStage } from "../game/plateStage";
+import type { DevRealmBeat } from "../game/devUnlock";
 import { preloadStorybookUi } from "../game/ui/uiTextures";
 import { UI_TEXTURES } from "../game/ui/uiTheme";
 import { loadTextureOnce, preloadPortraitBusts } from "../game/assets";
 import { attachLoadingOverlay } from "../game/ui/loadingOverlay";
 import forgeBackdrop from "../../art/references/clockwork-forge-clean.webp";
+import forgePlateFoundry from "../../art/forge/plates/forge-foundry.webp";
+import forgePlateHeart from "../../art/forge/plates/forge-heart.webp";
 import forgeGolemSprite from "../../art/forge/golem.webp";
 import forgeCommandGolemSprite from "../../art/forge/command-golem.webp";
 import fornSprite from "../../art/forge/forn.webp";
@@ -109,6 +112,10 @@ import forgeHammerProp from "../../art/relics/bellows-hammer.webp";
 import forgeKeyProp from "../../art/relics/master-key.webp";
 import forgeHeartProp from "../../art/relics/golem-heart.webp";
 
+const PLATE_CATWALK = "forge-backdrop";
+const PLATE_FOUNDRY = "forge-plate-foundry";
+const PLATE_HEART = "forge-plate-heart";
+
 // Danger ramps in over the LAST 60% of a golem's advance — earlier portion
 // stays cream so players can read the word, then it shifts ember as the
 // golem closes. Mirrors Winter Mountain.
@@ -119,6 +126,7 @@ const DANGER_RAMP_START = 0.4;
 interface ForgeSceneData {
   store: SaveStore;
   revisit?: boolean;
+  devRealmBeat?: DevRealmBeat;
 }
 
 // ─── Golem entity ─────────────────────────────────────────────────────────────
@@ -138,6 +146,8 @@ type ForgeChoiceCueKey = "apprentice" | "standDown" | "fight";
 
 const CATWALK_Y = 746;
 const FLOOR_Y = 842;
+const FOUNDRY_WREN_Y = 910;
+const HEART_WREN_X = 740;
 
 const GOLEM_ADVANCE_MS = 15000;
 
@@ -209,6 +219,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
   private wrenContainer!: Phaser.GameObjects.Container;
   private wrenSprite!: WrenSprite;
   private wrenFootLock: Phaser.GameObjects.Graphics | null = null;
+  private catwalkGraphics: Phaser.GameObjects.Graphics | null = null;
   private catwalkCue: Phaser.GameObjects.Container | null = null;
   private catwalkCueIndex: number | null = null;
   private catwalkCueWordAnchor: WordBodyAnchorHandle | null = null;
@@ -263,6 +274,9 @@ export class ClockworkForgeScene extends Phaser.Scene {
   private quietLordIntruded = false;
   private ambientHandle?: AmbientHandle;
   private revisit = false;
+  private devRealmBeat?: DevRealmBeat;
+  private plateStage!: PlateStage;
+  private activePlateKey = PLATE_CATWALK;
 
   constructor() {
     super("ClockworkForgeScene");
@@ -272,6 +286,8 @@ export class ClockworkForgeScene extends Phaser.Scene {
 
   init(data: ForgeSceneData): void {
     this.revisit = data.revisit === true;
+    this.devRealmBeat = data.devRealmBeat;
+    this.activePlateKey = this.initialPlateForStart();
     this.store = data.store;
     this.golems = [];
     this.activeTargets = [];
@@ -280,6 +296,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
     this.fornWordAnchors = [];
     this.forkChoiceWordAnchors = [];
     this.wrenFootLock = null;
+    this.catwalkGraphics = null;
     this.catwalkCue = null;
     this.catwalkCueIndex = null;
     this.catwalkCueWordAnchor = null;
@@ -312,9 +329,46 @@ export class ClockworkForgeScene extends Phaser.Scene {
       this.store.get().realms["clockwork-forge"]?.quietLordIntruded ?? false;
   }
 
+  private initialPlateForStart(): string {
+    if (this.revisit || this.devRealmBeat === "act3" || this.devRealmBeat === "stamp") {
+      return PLATE_HEART;
+    }
+    if (this.devRealmBeat === "act2") return PLATE_FOUNDRY;
+    return PLATE_CATWALK;
+  }
+
+  private onSceneUpdate(): void {
+    if (this.plateStage && this.wrenContainer?.scene) {
+      this.plateStage.setParallaxForActorX(this.wrenContainer.x);
+    }
+  }
+
+  private transitionToPlate(
+    textureKey: string,
+    accentColor: number,
+    onReady: () => void,
+    opts: { onMidpoint?: () => void; durationMs?: number; offsetY?: number } = {},
+  ): void {
+    if (this.activePlateKey === textureKey) {
+      opts.onMidpoint?.();
+      onReady();
+      return;
+    }
+    this.activePlateKey = textureKey;
+    this.plateStage.transitionTo(textureKey, {
+      accentColor,
+      offsetY: opts.offsetY ?? 34,
+      durationMs: opts.durationMs ?? 780,
+      onMidpoint: opts.onMidpoint,
+      onComplete: onReady,
+    });
+  }
+
   preload(): void {
     attachLoadingOverlay(this, "Entering the forge…");
-    loadTextureOnce(this, "forge-backdrop", forgeBackdrop);
+    loadTextureOnce(this, PLATE_CATWALK, forgeBackdrop);
+    loadTextureOnce(this, PLATE_FOUNDRY, forgePlateFoundry);
+    loadTextureOnce(this, PLATE_HEART, forgePlateHeart);
     loadTextureOnce(this, "forge-golem", forgeGolemSprite);
     loadTextureOnce(this, "forge-command-golem", forgeCommandGolemSprite);
     loadTextureOnce(this, "forn", fornSprite);
@@ -337,12 +391,9 @@ export class ClockworkForgeScene extends Phaser.Scene {
 
   create(): void {
     this.cameras.main.fadeIn(600, 26, 16, 8);
-    const backdrop = mountRealmBackdrop(
-      this,
-      "forge-backdrop",
-      REALM_STAGES["clockwork-forge"],
-    );
-    addBackdropDrift(this, backdrop, { durationMs: 15500, driftX: -5, driftY: -2 });
+    this.activePlateKey = this.initialPlateForStart();
+    this.plateStage = new PlateStage(this, this.activePlateKey, { offsetY: 34 });
+    this.events.on(Phaser.Scenes.Events.UPDATE, this.onSceneUpdate, this);
     addAmbientDrift(this, {
       kind: "ember",
       count: 44,
@@ -397,8 +448,15 @@ export class ClockworkForgeScene extends Phaser.Scene {
       maxDurationMs: 6800,
     });
     this.drawForgeGlow();
-    this.drawCatwalk();
-    this.drawWren(this.catwalkEntranceWrenX(), CATWALK_Y + 20);
+    if (this.activePlateKey === PLATE_CATWALK) {
+      this.drawCatwalk();
+      this.drawWren(this.catwalkEntranceWrenX(), CATWALK_Y + 20, true);
+    } else if (this.activePlateKey === PLATE_FOUNDRY) {
+      this.drawWren(this.scale.width / 2, FOUNDRY_WREN_Y, false);
+    } else {
+      const startX = this.devRealmBeat === "act3" ? HEART_WREN_X : this.scale.width / 2;
+      this.drawWren(startX, FOUNDRY_WREN_Y, false);
+    }
     playSceneEventPulse(this, {
       kind: "ember",
       color: PALETTE_HEX.ember,
@@ -522,6 +580,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
       this.oneShotInvoker?.destroy();
       this.oneShotInvoker = null;
       this.input.keyboard?.off("keydown", this.onKeyDown, this);
+      this.events.off(Phaser.Scenes.Events.UPDATE, this.onSceneUpdate, this);
       this.ambientHandle?.stop();
       this.releaseCatwalkCueWordAnchor();
       this.catwalkCue?.destroy();
@@ -540,12 +599,23 @@ export class ClockworkForgeScene extends Phaser.Scene {
       this.forgeWardHud?.destroy();
       this.forgeWardHud = null;
       this.forgeWardPips = [];
+      this.catwalkGraphics?.destroy();
+      this.catwalkGraphics = null;
     });
 
     this.ambientHandle = playAmbientForge();
 
     if (this.revisit) {
       this.startRevisit();
+      return;
+    }
+    if (this.devRealmBeat === "act2") {
+      this.startWave1();
+      return;
+    }
+    if (this.devRealmBeat === "act3") {
+      this.ensureForgeWardHud();
+      this.startAct3();
       return;
     }
     this.startAct1Arrival();
@@ -1023,7 +1093,19 @@ export class ClockworkForgeScene extends Phaser.Scene {
       "You descend to the foundry floor. The heat is immense. Iron shapes move through the dark.",
     );
     this.time.delayedCall(460, () => this.descendWrenToFoundry(() => {
-      this.time.delayedCall(260, () => this.startWave1());
+      this.transitionToPlate(
+        PLATE_FOUNDRY,
+        0xd97d3c,
+        () => {
+          this.time.delayedCall(200, () => this.startWave1());
+        },
+        {
+          onMidpoint: () => {
+            this.catwalkGraphics?.destroy();
+            this.catwalkGraphics = null;
+          },
+        },
+      );
     }));
   }
 
@@ -1603,10 +1685,30 @@ export class ClockworkForgeScene extends Phaser.Scene {
     this.clearActiveTargets();
     this.golems = [];
     this.waveActive = false;
-    this.playCommandGolemRiseCue();
-    playCameraShake(this, 300, 0.006);
-    this.narration.say("forge_command_golem_rise");
-    this.time.delayedCall(2800, () => this.startBossPhase1());
+    this.transitionToPlate(
+      PLATE_HEART,
+      0xd97d3c,
+      () => {
+        this.playCommandGolemRiseCue();
+        playCameraShake(this, 300, 0.006);
+        this.narration.say("forge_command_golem_rise");
+        this.time.delayedCall(2200, () => this.startBossPhase1());
+      },
+      {
+        onMidpoint: () => {
+          this.hideFornSprite();
+          this.clearForgeChoiceCues(false);
+          this.catwalkGraphics?.destroy();
+          this.catwalkGraphics = null;
+          if (this.wrenContainer?.scene) {
+            this.tweens.killTweensOf(this.wrenContainer);
+            this.wrenContainer.setPosition(HEART_WREN_X, FOUNDRY_WREN_Y);
+            this.wrenContainer.setAlpha(1);
+            addIdleBreath(this, this.wrenContainer, { dy: -4, durationMs: 2200 });
+          }
+        },
+      },
+    );
   }
 
   // Boss sprite — kept so phase 2 can flash it "commanded" (brass).
@@ -2830,7 +2932,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
     const steps = [
       { x: start.x + 118, y: start.y + 90 },
       { x: start.x + 38, y: start.y + 210 },
-      { x: this.scale.width / 2, y: FLOOR_Y },
+      { x: this.scale.width / 2, y: FOUNDRY_WREN_Y },
     ];
 
     this.tweens.add({
@@ -2892,7 +2994,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
     const steps = [
       { x: start.x + 118, y: start.y + 96, width: 116 },
       { x: start.x + 38, y: start.y + 216, width: 126 },
-      { x: this.scale.width / 2, y: FLOOR_Y + 2, width: 148 },
+      { x: this.scale.width / 2, y: FOUNDRY_WREN_Y + 2, width: 148 },
     ];
 
     g.lineStyle(3, 0x2b1a12, 0.68);
@@ -2916,8 +3018,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
 
   private swapWrenFootingToFoundry(): void {
     this.wrenFootLock?.destroy();
-    this.wrenFootLock = this.makeFoundryFootLock();
-    this.wrenContainer.add(this.wrenFootLock);
+    this.wrenFootLock = null;
   }
 
   private resetWrenToFront(): void {
@@ -4162,6 +4263,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
       this.scale.width / 2,
     ];
     const lip = this.add.graphics().setDepth(-3);
+    this.catwalkGraphics = lip;
     lip.lineStyle(1.5, 0xf0a35b, 0.12);
     lip.lineBetween(0, surfaceY + 4, w, surfaceY + 4);
     for (const px of plateXs) {
@@ -4173,15 +4275,19 @@ export class ClockworkForgeScene extends Phaser.Scene {
     }
   }
 
-  private drawWren(x: number, y: number): void {
+  private drawWren(x: number, y: number, onCatwalk = true): void {
     const c = this.add.container(x, y).setDepth(6);
     this.wrenContainer = c;
     c.add(addLocalGroundShadow(this, 92, 18, { y: 6, alpha: 0.32 }));
     this.wrenSprite = makeWrenSprite(this);
     setWrenAmbientTint(this.wrenSprite, 0xf8d8b6);
     c.add(this.wrenSprite);
-    this.wrenFootLock = this.makeCatwalkFootLock();
-    c.add(this.wrenFootLock);
+    if (onCatwalk) {
+      this.wrenFootLock = this.makeCatwalkFootLock();
+      c.add(this.wrenFootLock);
+    } else {
+      this.wrenFootLock = null;
+    }
     stageContainerEntrance(this, c, {
       breathDy: -3,
       breathMs: 1900,
@@ -4217,20 +4323,6 @@ export class ClockworkForgeScene extends Phaser.Scene {
     g.fillStyle(PALETTE_HEX.ember, 0.2);
     g.fillCircle(-40, 2, 2);
     g.fillCircle(40, 2, 2);
-    return g;
-  }
-
-  private makeFoundryFootLock(): Phaser.GameObjects.Graphics {
-    const g = this.add.graphics();
-    g.fillStyle(0x060403, 0.36);
-    g.fillEllipse(0, 6, 118, 16);
-    g.fillStyle(PALETTE_HEX.ember, 0.13);
-    g.fillEllipse(0, 2, 84, 10);
-    g.lineStyle(1.5, 0x6e442c, 0.32);
-    g.lineBetween(-48, 3, -18, -2);
-    g.lineBetween(10, -2, 48, 4);
-    g.lineStyle(1, PALETTE_HEX.ember, 0.22);
-    g.lineBetween(-8, 4, 10, 0);
     return g;
   }
 

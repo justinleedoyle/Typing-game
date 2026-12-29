@@ -35,7 +35,6 @@ import { PauseOverlay } from "../game/ui/pauseOverlay";
 import { MovingWordEnemy } from "../game/movingWordEnemy";
 import {
   addAmbientDrift,
-  addBackdropDrift,
   addContainerWake,
   dismissCompanionCameo,
   fadeOutStagedSprite,
@@ -81,8 +80,11 @@ import { preloadStorybookUi } from "../game/ui/uiTextures";
 import { UI_TEXTURES } from "../game/ui/uiTheme";
 import { loadTextureOnce, preloadPortraitBusts } from "../game/assets";
 import { attachLoadingOverlay } from "../game/ui/loadingOverlay";
-import { mountRealmBackdrop, REALM_STAGES } from "../game/stageLayout";
+import { PlateStage } from "../game/plateStage";
+import type { DevRealmBeat } from "../game/devUnlock";
 import runaPortrait from "../../art/runa/runa-front.webp";
+import bellPlateSteps from "../../art/bell/plates/bell-steps.webp";
+import bellPlateNave from "../../art/bell/plates/bell-nave.webp";
 import sunkenBellBackdrop from "../../art/references/sunken-bell-clean.webp";
 import bellGhostSprite from "../../art/bell/ghost.webp";
 import bellWardenSprite from "../../art/bell/bell-warden.webp";
@@ -97,6 +99,10 @@ import bellDoorProp from "../../art/bell/props/sunken-arch-door.webp";
 import bellAurlandCrownProp from "../../art/relics/king-aurland.webp";
 import bellTongueProp from "../../art/relics/bells-tongue.webp";
 
+const PLATE_STEPS = "bell-plate-steps";
+const PLATE_NAVE = "bell-plate-nave";
+const PLATE_CHAMBER = "sunken-bell-backdrop";
+
 // Danger ramps in over the LAST 60% of a ghost's advance — earlier portion
 // stays cream so players can read the word, then it shifts red as the ghost
 // closes. Mirrors Winter Mountain.
@@ -110,6 +116,7 @@ const BELL_BURST_COLOR = 0x4ab8d6;
 interface SunkenBellSceneData {
   store: SaveStore;
   revisit?: boolean;
+  devRealmBeat?: DevRealmBeat;
 }
 
 interface DescentLantern {
@@ -235,6 +242,9 @@ export class SunkenBellScene extends Phaser.Scene {
 
   private ambientHandle?: AmbientHandle;
   private revisit = false;
+  private devRealmBeat?: DevRealmBeat;
+  private plateStage!: PlateStage;
+  private activePlateKey = PLATE_STEPS;
 
   constructor() {
     super("SunkenBellScene");
@@ -242,6 +252,8 @@ export class SunkenBellScene extends Phaser.Scene {
 
   init(data: SunkenBellSceneData): void {
     this.revisit = data.revisit === true;
+    this.devRealmBeat = data.devRealmBeat;
+    this.activePlateKey = this.initialPlateForStart();
     this.store = data.store;
     this.ghosts = [];
     this.activeTargets = [];
@@ -277,9 +289,46 @@ export class SunkenBellScene extends Phaser.Scene {
       this.store.get().realms["sunken-bell"]?.quietLordIntruded ?? false;
   }
 
+  private initialPlateForStart(): string {
+    if (this.revisit || this.devRealmBeat === "act3" || this.devRealmBeat === "stamp") {
+      return PLATE_CHAMBER;
+    }
+    if (this.devRealmBeat === "act2") return PLATE_NAVE;
+    return PLATE_STEPS;
+  }
+
+  private onSceneUpdate(): void {
+    if (this.plateStage && this.wrenContainer?.scene) {
+      this.plateStage.setParallaxForActorX(this.wrenContainer.x);
+    }
+  }
+
+  private transitionToPlate(
+    textureKey: string,
+    accentColor: number,
+    onReady: () => void,
+    opts: { onMidpoint?: () => void; durationMs?: number; offsetY?: number } = {},
+  ): void {
+    if (this.activePlateKey === textureKey) {
+      opts.onMidpoint?.();
+      onReady();
+      return;
+    }
+    this.activePlateKey = textureKey;
+    this.plateStage.transitionTo(textureKey, {
+      accentColor,
+      offsetY: opts.offsetY ?? 34,
+      durationMs: opts.durationMs ?? 780,
+      onMidpoint: opts.onMidpoint,
+      onComplete: onReady,
+    });
+  }
+
   preload(): void {
     attachLoadingOverlay(this, "Descending to the bell…");
-    loadTextureOnce(this, "sunken-bell-backdrop", sunkenBellBackdrop);
+    loadTextureOnce(this, PLATE_STEPS, bellPlateSteps);
+    loadTextureOnce(this, PLATE_NAVE, bellPlateNave);
+    loadTextureOnce(this, PLATE_CHAMBER, sunkenBellBackdrop);
     loadTextureOnce(this, "bell-ghost", bellGhostSprite);
     loadTextureOnce(this, "bell-warden", bellWardenSprite);
     loadTextureOnce(this, "bell-warden-awake", bellWardenAwakeSprite);
@@ -301,12 +350,9 @@ export class SunkenBellScene extends Phaser.Scene {
 
   create(): void {
     this.cameras.main.fadeIn(600, 8, 24, 32);
-    const backdrop = mountRealmBackdrop(
-      this,
-      "sunken-bell-backdrop",
-      REALM_STAGES["sunken-bell"],
-    );
-    addBackdropDrift(this, backdrop, { durationMs: 19000, driftX: -3, driftY: -5 });
+    this.activePlateKey = this.initialPlateForStart();
+    this.plateStage = new PlateStage(this, this.activePlateKey, { offsetY: 34 });
+    this.events.on(Phaser.Scenes.Events.UPDATE, this.onSceneUpdate, this);
     addAmbientDrift(this, {
       kind: "bubble",
       count: 42,
@@ -534,6 +580,7 @@ export class SunkenBellScene extends Phaser.Scene {
       this.typingInput.reset();
       this.beatClock.stop();
       this.input.keyboard?.off("keydown", this.onKeyDown, this);
+      this.events.off(Phaser.Scenes.Events.UPDATE, this.onSceneUpdate, this);
       this.ambientHandle?.stop();
       this.clearBellForkCues();
       this.clearAurlandWordAnchors();
@@ -553,6 +600,25 @@ export class SunkenBellScene extends Phaser.Scene {
 
     if (this.revisit) {
       this.startRevisit();
+      return;
+    }
+    if (this.devRealmBeat === "act2") {
+      this.beatClock.start();
+      this.setBreathActive(true);
+      this.startAct2();
+      return;
+    }
+    if (this.devRealmBeat === "act3") {
+      this.beatClock.start();
+      this.startAct3();
+      return;
+    }
+    if (this.devRealmBeat === "stamp") {
+      const stats = this.typingInput.getStats();
+      for (let i = 0; i < 24; i++) stats.record(true);
+      stats.record(false);
+      for (let i = 0; i < 14; i++) stats.recordWordCompleted();
+      this.showAlmanacStamp(() => {});
       return;
     }
     this.startArrival();
@@ -1835,7 +1901,16 @@ export class SunkenBellScene extends Phaser.Scene {
 
   private onFirstEncounterCleared(): void {
     this.currentWaveRetry = null;
-    this.time.delayedCall(1200, () => this.startAct2());
+    this.time.delayedCall(900, () => {
+      this.transitionToPlate(PLATE_NAVE, 0x4ab8d6, () => this.startAct2(), {
+        onMidpoint: () => {
+          this.olinImage?.destroy();
+          this.olinImage = undefined;
+          this.olinPew?.destroy();
+          this.olinPew = undefined;
+        },
+      });
+    });
   }
 
   // ─── Act 2: Through the Cathedral ────────────────────────────────────────
@@ -2291,7 +2366,9 @@ export class SunkenBellScene extends Phaser.Scene {
     this.clearActiveTargets();
     this.clearBellForkCues();
     this.setNarrator("The Warden has been waiting.");
-    this.time.delayedCall(2000, () => this.startAct3());
+    this.transitionToPlate(PLATE_CHAMBER, 0x4ab8d6, () => {
+      this.time.delayedCall(900, () => this.startAct3());
+    });
   }
 
   // ─── Act 3: The Bell-Warden ───────────────────────────────────────────────

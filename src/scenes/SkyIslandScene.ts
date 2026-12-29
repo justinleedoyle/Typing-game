@@ -48,7 +48,6 @@ import { preloadSatchelIcons } from "../game/ui/satchelIcons";
 import { preloadStorybookUi } from "../game/ui/uiTextures";
 import {
   addAmbientDrift,
-  addBackdropDrift,
   addContainerWake,
   attachWordBodyAnchor,
   dismissCompanionCameo,
@@ -85,8 +84,12 @@ import {
 import { makeParchmentPlate, UI_TEXTURES } from "../game/ui/uiTheme";
 import { loadTextureOnce, preloadPortraitBusts } from "../game/assets";
 import { attachLoadingOverlay } from "../game/ui/loadingOverlay";
-import { mountRealmBackdrop, REALM_STAGES, SAFE_ZONES } from "../game/stageLayout";
+import { REALM_STAGES, SAFE_ZONES } from "../game/stageLayout";
+import { PlateStage } from "../game/plateStage";
+import type { DevRealmBeat } from "../game/devUnlock";
+import skyPlateBridge from "../../art/sky/plates/sky-bridge.webp";
 import skyIslandBackdrop from "../../art/references/sky-island-clean.webp";
+import skyPlateSanctuary from "../../art/sky/plates/sky-sanctuary.webp";
 import lanternSpiritSprite from "../../art/sky/lantern-spirit.webp";
 import lanternLighterSprite from "../../art/sky/lantern-lighter.webp";
 import scholarSpiritSprite from "../../art/sky/scholar-spirit.webp";
@@ -96,6 +99,10 @@ import lanternMothSprite from "../../art/companions/lantern-moth.webp";
 import skyBridgeProp from "../../art/sky/props/moss-bridge-stones.webp";
 import skyFlagstonesProp from "../../art/sky/props/moss-flagstones.webp";
 import skyLanternProp from "../../art/sky/props/sky-lantern.webp";
+
+const PLATE_BRIDGE = "sky-plate-bridge";
+const PLATE_TERRACE = "sky-island-backdrop";
+const PLATE_SANCTUARY = "sky-plate-sanctuary";
 
 // Danger ramps in over the LAST 60% of a spirit's advance — earlier portion
 // stays cream so players can read the word, then it shifts red as the spirit
@@ -129,6 +136,7 @@ const LIGHTER_RESTING_ALPHA = 0.94;
 interface SkyIslandSceneData {
   store: SaveStore;
   revisit?: boolean;
+  devRealmBeat?: DevRealmBeat;
 }
 
 interface LanternSpirit {
@@ -154,6 +162,7 @@ interface LanternSpirit {
 const PATH_BEATS = ["balance", "lantern", "stepping"] as const;
 const SKY_WREN_STAGE_X = 960;
 const SKY_WREN_STAGE_Y = 665;
+const SKY_SANCTUARY_WREN_Y = 875;
 const SKY_BALANCE_CUE_Y = 625;
 const SKY_LANTERN_CUE_Y = 530;
 const SKY_STEPPING_CUE_Y = 635;
@@ -306,6 +315,9 @@ export class SkyIslandScene extends Phaser.Scene {
 
   private ambientHandle?: AmbientHandle;
   private revisit = false;
+  private devRealmBeat?: DevRealmBeat;
+  private plateStage!: PlateStage;
+  private activePlateKey = PLATE_BRIDGE;
 
   constructor() {
     super("SkyIslandScene");
@@ -313,6 +325,8 @@ export class SkyIslandScene extends Phaser.Scene {
 
   init(data: SkyIslandSceneData): void {
     this.revisit = data.revisit === true;
+    this.devRealmBeat = data.devRealmBeat;
+    this.activePlateKey = this.initialPlateForStart();
     this.store = data.store;
     this.spirits = [];
     this.activeTargets = [];
@@ -360,9 +374,46 @@ export class SkyIslandScene extends Phaser.Scene {
     this.templePhrasesRemaining = 0;
   }
 
+  private initialPlateForStart(): string {
+    if (this.revisit || this.devRealmBeat === "act3" || this.devRealmBeat === "stamp") {
+      return PLATE_SANCTUARY;
+    }
+    if (this.devRealmBeat === "act2") return PLATE_TERRACE;
+    return PLATE_BRIDGE;
+  }
+
+  private onSceneUpdate(): void {
+    if (this.plateStage && this.wrenContainer?.scene) {
+      this.plateStage.setParallaxForActorX(this.wrenContainer.x);
+    }
+  }
+
+  private transitionToPlate(
+    textureKey: string,
+    accentColor: number,
+    onReady: () => void,
+    opts: { onMidpoint?: () => void; durationMs?: number; offsetY?: number } = {},
+  ): void {
+    if (this.activePlateKey === textureKey) {
+      opts.onMidpoint?.();
+      onReady();
+      return;
+    }
+    this.activePlateKey = textureKey;
+    this.plateStage.transitionTo(textureKey, {
+      accentColor,
+      offsetY: opts.offsetY ?? 34,
+      durationMs: opts.durationMs ?? 780,
+      onMidpoint: opts.onMidpoint,
+      onComplete: onReady,
+    });
+  }
+
   preload(): void {
     attachLoadingOverlay(this, "Climbing to the lanterns…");
-    loadTextureOnce(this, "sky-island-backdrop", skyIslandBackdrop);
+    loadTextureOnce(this, PLATE_BRIDGE, skyPlateBridge);
+    loadTextureOnce(this, PLATE_TERRACE, skyIslandBackdrop);
+    loadTextureOnce(this, PLATE_SANCTUARY, skyPlateSanctuary);
     loadTextureOnce(this, "sky-lantern-spirit", lanternSpiritSprite);
     loadTextureOnce(this, "sky-lantern-lighter", lanternLighterSprite);
     loadTextureOnce(this, "scholar-spirit", scholarSpiritSprite);
@@ -380,12 +431,9 @@ export class SkyIslandScene extends Phaser.Scene {
 
   create(): void {
     this.cameras.main.fadeIn(600, 26, 16, 8);
-    const backdrop = mountRealmBackdrop(
-      this,
-      "sky-island-backdrop",
-      REALM_STAGES["sky-island"],
-    );
-    addBackdropDrift(this, backdrop, { durationMs: 17500, driftX: -2, driftY: -6 });
+    this.activePlateKey = this.initialPlateForStart();
+    this.plateStage = new PlateStage(this, this.activePlateKey, { offsetY: 34 });
+    this.events.on(Phaser.Scenes.Events.UPDATE, this.onSceneUpdate, this);
     addAmbientDrift(this, {
       kind: "mote",
       count: 38,
@@ -466,7 +514,9 @@ export class SkyIslandScene extends Phaser.Scene {
     });
     this.drawTempleStones();
     this.drawAmbientLanterns();
-    this.wrenContainer = this.drawWren(this.scale.width / 2, SKY_WREN_STAGE_Y);
+    const initialWrenY =
+      this.activePlateKey === PLATE_SANCTUARY ? SKY_SANCTUARY_WREN_Y : SKY_WREN_STAGE_Y;
+    this.wrenContainer = this.drawWren(SKY_WREN_STAGE_X, initialWrenY);
     playSceneEventPulse(this, {
       kind: "mote",
       color: 0xf2cc65,
@@ -573,6 +623,7 @@ export class SkyIslandScene extends Phaser.Scene {
       this.pathCue = null;
       this.pathCueBeat = null;
       this.input.keyboard?.off("keydown", this.onKeyDown, this);
+      this.events.off(Phaser.Scenes.Events.UPDATE, this.onSceneUpdate, this);
       this.ambientHandle?.stop();
       this.clearAmbientLanterns();
       this.templeLanterns.forEach((g) => g.destroy());
@@ -595,6 +646,14 @@ export class SkyIslandScene extends Phaser.Scene {
 
     if (this.revisit) {
       this.startRevisit();
+      return;
+    }
+    if (this.devRealmBeat === "act2") {
+      this.startAct2();
+      return;
+    }
+    if (this.devRealmBeat === "act3") {
+      this.startAct3();
       return;
     }
     this.startAct1();
@@ -1442,7 +1501,11 @@ export class SkyIslandScene extends Phaser.Scene {
 
   private onFirstEncounterCleared(): void {
     this.setNarrator("Each lantern blooms as the spirit fades — the glow blooms wide and then rests.");
-    this.time.delayedCall(2000, () => this.startAct2());
+    this.time.delayedCall(1400, () => {
+      this.transitionToPlate(PLATE_TERRACE, 0xf5d488, () => this.startAct2(), {
+        onMidpoint: () => this.hideLanternLighter(),
+      });
+    });
   }
 
   // ═══════════════════════════════════════════════════════════════════════════
@@ -2473,9 +2536,30 @@ export class SkyIslandScene extends Phaser.Scene {
 
   private startAct3(): void {
     this.clearActiveTargets();
-    this.narration.say("sky_scholar_spirit_rise");
-    this.bossContainer = this.drawScholarSpirit();
-    this.time.delayedCall(2400, () => this.startBossPhase1());
+    this.transitionToPlate(
+      PLATE_SANCTUARY,
+      0xf5d488,
+      () => {
+        this.narration.say("sky_scholar_spirit_rise");
+        this.bossContainer = this.drawScholarSpirit();
+        this.time.delayedCall(2200, () => this.startBossPhase1());
+      },
+      {
+        onMidpoint: () => {
+          this.templeLanterns.forEach((g) => g.destroy());
+          this.templeLanterns = [];
+          this.clearSkyForkCues();
+          this.ettaSprite?.destroy();
+          this.ettaSprite = null;
+          if (this.wrenContainer?.scene) {
+            this.tweens.killTweensOf(this.wrenContainer);
+            this.wrenContainer.setPosition(SKY_WREN_STAGE_X, SKY_SANCTUARY_WREN_Y);
+            this.wrenContainer.setAlpha(1);
+            addIdleBreath(this, this.wrenContainer, { dy: -5, durationMs: 2200 });
+          }
+        },
+      },
+    );
   }
 
   private spawnRiddleChoices(
@@ -2494,16 +2578,14 @@ export class SkyIslandScene extends Phaser.Scene {
       const j = Math.floor(Math.random() * (i + 1));
       [options[i], options[j]] = [options[j]!, options[i]!];
     }
-    const baseY = this.bossContainer?.scene
-      ? Phaser.Math.Clamp(this.bossContainer.y + 132, 330, this.scale.height - 460)
-      : this.scale.height / 2 + 20;
     const baseX = this.bossContainer?.scene
       ? Phaser.Math.Clamp(this.bossContainer.x, 420, this.scale.width - 420)
       : this.scale.width / 2;
     const long = answer.length > 18;
+    const baseY = long ? 470 : 505;
     const offsets = long
-      ? [{ x: 0, y: 0 }, { x: 0, y: 74 }, { x: 0, y: 148 }]
-      : [{ x: -290, y: 0 }, { x: 0, y: 68 }, { x: 290, y: 0 }];
+      ? [{ x: 0, y: 0 }, { x: 0, y: 60 }, { x: 0, y: 120 }]
+      : [{ x: -330, y: 0 }, { x: 0, y: 46 }, { x: 330, y: 0 }];
 
     const created: TextWordTarget[] = [];
     options.forEach((opt, i) => {
@@ -4688,7 +4770,7 @@ export class SkyIslandScene extends Phaser.Scene {
   /** Draw the Scholar-Spirit boss: rotating rings of amber dots */
   private drawScholarSpirit(): Phaser.GameObjects.Container {
     const bx = this.scale.width / 2;
-    const by = 400;
+    const by = 365;
     const c = this.add.container(bx, by);
     c.setAlpha(0);
     c.y = by - 24;

@@ -18,7 +18,7 @@ import {
   playCameraFlash,
 } from "../game/vfx";
 import { flashQuietLordFragment } from "../game/quietLordIntrusion";
-import { PALETTE, PALETTE_HEX, SERIF } from "../game/palette";
+import { PALETTE_HEX, SERIF } from "../game/palette";
 import { getSlowModeDurationMult } from "../game/accessibility";
 import { candleAfterHit, candleAfterCleanWave } from "../game/winterMechanics";
 import { COMPANION_IDS, selectFinalPhrase } from "../game/relicAlignment";
@@ -47,7 +47,6 @@ import {
 import { TextWordTarget, type TextWordTargetOptions } from "../game/wordTarget";
 import {
   addAmbientDrift,
-  addBackdropDrift,
   addContainerWake,
   addIdleBreath,
   addLocalGroundShadow,
@@ -79,8 +78,11 @@ import type { DevFinalePhase } from "../game/devUnlock";
 import { loadTextureOnce, preloadPortraitBusts } from "../game/assets";
 import { attachLoadingOverlay } from "../game/ui/loadingOverlay";
 import { playCameraPunch, playHitStop } from "../game/vfx";
-import { mountRealmBackdrop, REALM_STAGES } from "../game/stageLayout";
+import { PlateStage } from "../game/plateStage";
 import greatBattleBackdrop from "../../art/references/great-battle-clean.webp";
+import battlePlateDuel from "../../art/battle/plates/battle-duel.webp";
+import battlePlateDawn from "../../art/battle/plates/battle-dawn.webp";
+import openingStudyBackdrop from "../../art/references/opening-typewriter-study-clean.webp";
 import againScarProp from "../../art/battle/props/again-scar.webp";
 import runaPortrait from "../../art/runa/runa-front.webp";
 import finaleWolfSprite from "../../art/wolf/wolf-pack.webp";
@@ -101,6 +103,11 @@ import allyEttaSprite from "../../art/sky/etta.webp";
 import allyGhostKingSprite from "../../art/wood/ghost-king.webp";
 import allySiblingSprite from "../../art/sibling/sibling-front.webp";
 import allyMagnusSprite from "../../art/sibling/magnus-front.webp";
+
+const PLATE_SIEGE = "great-battle-backdrop";
+const PLATE_DUEL = "battle-plate-duel";
+const PLATE_DAWN = "battle-plate-dawn";
+const PLATE_STUDY = "battle-epilogue-study";
 
 // ─── Scene data ────────────────────────────────────────────────────────────────
 
@@ -601,6 +608,8 @@ export class GreatBattleScene extends Phaser.Scene {
   private epiloguePointerListener: (() => void) | null = null;
   private epiloguePointerTimer: Phaser.Time.TimerEvent | null = null;
   private ambientHandle?: AmbientHandle;
+  private plateStage!: PlateStage;
+  private activePlateKey = PLATE_SIEGE;
 
   constructor() {
     super("GreatBattleScene");
@@ -616,9 +625,12 @@ export class GreatBattleScene extends Phaser.Scene {
     this.devFinalePhase =
       data.devFinalePhase === "phase2" ||
       data.devFinalePhase === "phase3" ||
+      data.devFinalePhase === "epilogue1" ||
+      data.devFinalePhase === "epilogue2" ||
       data.devFinalePhase === "credits"
         ? data.devFinalePhase
         : undefined;
+    this.activePlateKey = this.initialPlateForStart();
     this.activeTargets = [];
     this.targetAnchors = new Map();
     this.enemies = [];
@@ -667,9 +679,51 @@ export class GreatBattleScene extends Phaser.Scene {
     this.facetChannel = null;
   }
 
+  private initialPlateForStart(): string {
+    if (
+      this.devFinalePhase === "phase3" ||
+      this.devFinalePhase === "epilogue1" ||
+      this.devFinalePhase === "epilogue2"
+    ) {
+      return PLATE_DAWN;
+    }
+    if (this.devFinalePhase === "phase2") return PLATE_DUEL;
+    return PLATE_SIEGE;
+  }
+
+  private onSceneUpdate(): void {
+    if (this.plateStage && this.wrenDefender?.scene) {
+      this.plateStage.setParallaxForActorX(this.wrenDefender.x);
+    }
+  }
+
+  private transitionToPlate(
+    textureKey: string,
+    accentColor: number,
+    onReady: () => void,
+    opts: { onMidpoint?: () => void; durationMs?: number; offsetY?: number } = {},
+  ): void {
+    if (this.activePlateKey === textureKey) {
+      opts.onMidpoint?.();
+      onReady();
+      return;
+    }
+    this.activePlateKey = textureKey;
+    this.plateStage.transitionTo(textureKey, {
+      accentColor,
+      offsetY: opts.offsetY ?? 34,
+      durationMs: opts.durationMs ?? 820,
+      onMidpoint: opts.onMidpoint,
+      onComplete: onReady,
+    });
+  }
+
   preload(): void {
     attachLoadingOverlay(this, "Lighting the Holdfast wall…");
-    loadTextureOnce(this, "great-battle-backdrop", greatBattleBackdrop);
+    loadTextureOnce(this, PLATE_SIEGE, greatBattleBackdrop);
+    loadTextureOnce(this, PLATE_DUEL, battlePlateDuel);
+    loadTextureOnce(this, PLATE_DAWN, battlePlateDawn);
+    loadTextureOnce(this, PLATE_STUDY, openingStudyBackdrop);
     loadTextureOnce(this, "battle-prop-again-scar", againScarProp);
     loadTextureOnce(this, "band-portrait-runa", runaPortrait);
     preloadStorybookUi(this);
@@ -700,12 +754,9 @@ export class GreatBattleScene extends Phaser.Scene {
   create(): void {
     this.cameras.main.fadeIn(700, 11, 10, 15);
 
-    const backdrop = mountRealmBackdrop(
-      this,
-      "great-battle-backdrop",
-      REALM_STAGES["great-battle"],
-    );
-    addBackdropDrift(this, backdrop, { durationMs: 21000, driftX: -5, driftY: -3 });
+    this.activePlateKey = this.initialPlateForStart();
+    this.plateStage = new PlateStage(this, this.activePlateKey, { offsetY: 34 });
+    this.events.on(Phaser.Scenes.Events.UPDATE, this.onSceneUpdate, this);
     addAmbientDrift(this, {
       kind: "ash",
       count: 48,
@@ -880,6 +931,16 @@ export class GreatBattleScene extends Phaser.Scene {
       return;
     }
 
+    if (this.devFinalePhase === "epilogue1") {
+      this.runEpilogueBeat1();
+      return;
+    }
+
+    if (this.devFinalePhase === "epilogue2") {
+      this.runEpilogueBeat2();
+      return;
+    }
+
     if (this.devFinalePhase === "credits") {
       this.showCredits();
       return;
@@ -915,6 +976,7 @@ export class GreatBattleScene extends Phaser.Scene {
     this.clearTargetAnchors();
     this.dismissWrenDefender(0);
     this.input.keyboard?.off("keydown", this.onKeyDown, this);
+    this.events.off(Phaser.Scenes.Events.UPDATE, this.onSceneUpdate, this);
     if (this.epilogueKeyHandler) {
       window.removeEventListener("keydown", this.epilogueKeyHandler, true);
       this.epilogueKeyHandler = null;
@@ -3507,7 +3569,9 @@ export class GreatBattleScene extends Phaser.Scene {
     this.dismissWallWard();
     this.enemies = [];
     this.band.setObjective("The wall holds; the Quiet Lord is coming.");
-    this.time.delayedCall(600, () => this.startPhase2());
+    this.transitionToPlate(PLATE_DUEL, 0x8b6ad8, () => {
+      this.time.delayedCall(260, () => this.startPhase2());
+    });
   }
 
   // ─── PHASE 2 — The Duel ─────────────────────────────────────────────────────
@@ -4820,6 +4884,7 @@ export class GreatBattleScene extends Phaser.Scene {
     // and a wounded remnant instead of resolving as text floating over the UI.
     this.quietLordContainer.remove(this.againText);
     this.quietLordContainer.destroy();
+    this.transitionToPlate(PLATE_DAWN, 0xf5c86b, () => {}, { durationMs: 1100 });
     if (this.strikeLineGraphic?.scene) {
       this.strikeLineGraphic.destroy();
     }
@@ -4858,9 +4923,9 @@ export class GreatBattleScene extends Phaser.Scene {
       },
     });
 
-    // Slightly dim the castle background
+    // Softly dim the dawn sky slightly so the final phrase reads crisply.
     const dimOverlay = this.add.graphics().setDepth(2);
-    dimOverlay.fillStyle(0x000000, 0.25);
+    dimOverlay.fillStyle(0x000000, 0.14);
     dimOverlay.fillRect(0, 0, this.scale.width, this.scale.height);
 
     this.time.delayedCall(800, () => this.deliverFinalPhrase());
@@ -5200,15 +5265,16 @@ export class GreatBattleScene extends Phaser.Scene {
   private runEpilogueBeat1(): void {
     this.clearActiveTargets();
     this.input.keyboard?.off("keydown", this.onKeyDown, this);
+    this.events.off(Phaser.Scenes.Events.UPDATE, this.onSceneUpdate, this);
     this.tweens.killAll();
     this.children.removeAll(true);
     this.ambientHandle?.setIntensity?.("dawn");
 
     const { width, height } = this.scale;
-    const bg = this.add.image(0, 0, "great-battle-backdrop").setOrigin(0).setDisplaySize(width, height).setDepth(-20);
-    bg.setTint(0xffdca8);
+    const bg = this.add.image(width / 2, height / 2, PLATE_DAWN).setDepth(-20);
+    bg.setScale(Math.max(width / Math.max(1, bg.width), height / Math.max(1, bg.height)));
     const dawnWash = this.add.graphics().setDepth(-10);
-    dawnWash.fillGradientStyle(0x4b3556, 0x4b3556, 0xf2b56e, 0xf2b56e, 0.35, 0.35, 0.52, 0.52);
+    dawnWash.fillGradientStyle(0x2d1e15, 0x2d1e15, 0x000000, 0x000000, 0.14, 0.14, 0.04, 0.04);
     dawnWash.fillRect(0, 0, width, height);
 
     if (this.textures.exists("band-portrait-runa")) {
@@ -5219,6 +5285,9 @@ export class GreatBattleScene extends Phaser.Scene {
 
     const plateCx = width * 0.35 + 480;
     const plateCy = 425;
+    const shadow = this.add.graphics().setDepth(4);
+    shadow.fillStyle(0x160f08, 0.28);
+    shadow.fillRoundedRect(plateCx - 480 + 8, plateCy - 150 + 12, 960, 300, 14);
     const plate = makeParchmentPlate(this, 960, 300, { alpha: 0.98 })
       .setPosition(plateCx, plateCy)
       .setDepth(5);
@@ -5261,6 +5330,7 @@ export class GreatBattleScene extends Phaser.Scene {
 
   /** Epilogue Beat 2 — Homecoming with sibling + named companions + typewriter. */
   private runEpilogueBeat2(): void {
+    this.events.off(Phaser.Scenes.Events.UPDATE, this.onSceneUpdate, this);
     this.tweens.killAll();
     this.children.removeAll(true);
     const { width, height } = this.scale;
@@ -5269,9 +5339,13 @@ export class GreatBattleScene extends Phaser.Scene {
     const machine = state.typewriterName || "Bjarn";
 
     this.cameras.main.setBackgroundColor(0x1f1916);
-    const warm = this.add.graphics().setDepth(-10);
-    warm.fillGradientStyle(0x281e1c, 0x281e1c, 0x5c3e26, 0x5c3e26, 1, 1, 0.9, 0.9);
-    warm.fillRect(0, 0, width, height);
+    const studyBg = this.add.image(width / 2, height / 2, PLATE_STUDY).setDepth(-20);
+    studyBg.setScale(
+      Math.max(width / Math.max(1, studyBg.width), height / Math.max(1, studyBg.height)),
+    );
+    const veil = this.add.graphics().setDepth(-10);
+    veil.fillStyle(0x16110e, 0.28);
+    veil.fillRect(0, 0, width, height);
 
     // Sibling homecoming sprite (boy Wren → Saga, girl Wren → Magnus).
     const sibKey =
@@ -5279,7 +5353,7 @@ export class GreatBattleScene extends Phaser.Scene {
         ? "finale-ally-magnus"
         : "finale-ally-sibling";
     if (this.textures.exists(sibKey)) {
-      const sib = this.add.image(width * 0.25, height * 0.84, sibKey).setOrigin(0.5, 1).setDepth(2);
+      const sib = this.add.image(width * 0.21, height * 0.86, sibKey).setOrigin(0.5, 1).setDepth(2);
       sib.setScale(310 / sib.height);
     }
 
@@ -5292,41 +5366,67 @@ export class GreatBattleScene extends Phaser.Scene {
       { id: "wisp-cat", key: "finale-companion-wisp-cat", label: "Wisp-Cat" },
     ].filter((c) => this.effectiveSatchel().includes(c.id) && this.textures.exists(c.key));
     compSpecs.forEach((c, i) => {
-      const x = width * 0.48 + i * 165;
-      const img = this.add.image(x, 760, c.key).setOrigin(0.5, 1).setDepth(3);
+      const x = width * 0.45 + i * 188;
+      const img = this.add.image(x, 775, c.key).setOrigin(0.5, 1).setDepth(3);
       img.setScale(116 / img.height);
       const displayName = state.companionNames?.[c.id] || c.label;
-      this.add.text(x, 782, displayName, {
-        fontFamily: SERIF,
-        fontSize: "20px",
-        fontStyle: "italic",
-        color: "#f2dfbc",
-      }).setOrigin(0.5).setDepth(4);
+      const lbl = this.add
+        .text(x, 798, displayName, {
+          fontFamily: SERIF,
+          fontSize: "20px",
+          fontStyle: "italic",
+          color: "#f2dfbc",
+        })
+        .setOrigin(0.5)
+        .setDepth(5);
+      const pillW = Math.max(94, lbl.width + 26);
+      const pill = this.add.graphics().setDepth(4);
+      pill.fillStyle(0x120d0a, 0.72);
+      pill.fillRoundedRect(x - pillW / 2, 798 - 16, pillW, 32, 16);
+      pill.lineStyle(1, UI_HEX.brass, 0.4);
+      pill.strokeRoundedRect(x - pillW / 2, 798 - 16, pillW, 32, 16);
     });
 
     const msg = isBoy
       ? `Saga pins her drawing above the desk — seven doorways, all lit gold. ${machine} clicks softly by the window, and even the snow-fox settles beside the hearth.`
       : `Magnus grins from the study doorway, pretending he wasn't waiting up. ${machine} rests warm beside the Almanac, and Holdfast hums awake beneath the morning bells.`;
 
+    const cardCx = width * 0.62;
+    const cardCy = 340;
+    const cardW = 960;
+    const cardH = 290;
+    const cardShadow = this.add.graphics().setDepth(3);
+    cardShadow.fillStyle(0x090604, 0.42);
+    cardShadow.fillRoundedRect(cardCx - cardW / 2 + 8, cardCy - cardH / 2 + 12, cardW, cardH, 14);
+    makeParchmentPlate(this, cardW, cardH, { alpha: 0.97 })
+      .setPosition(cardCx, cardCy)
+      .setDepth(4);
+    if (this.textures.exists(UI_TEXTURES.waxSeal)) {
+      this.add
+        .image(cardCx, 198, UI_TEXTURES.waxSeal)
+        .setDisplaySize(56, 56)
+        .setDepth(6);
+    }
+
     this.add
-      .text(width * 0.62, 260, "Homecoming", {
+      .text(cardCx, 268, "Homecoming", {
         fontFamily: SERIF,
-        fontSize: "50px",
-        color: PALETTE.cream,
+        fontSize: "46px",
+        color: UI_CSS.ink,
       })
       .setOrigin(0.5)
-      .setDepth(5);
+      .setDepth(6);
     this.add
-      .text(width * 0.62, 410, msg, {
+      .text(cardCx, 378, msg, {
         fontFamily: SERIF,
-        fontSize: "28px",
+        fontSize: "25px",
         fontStyle: "italic",
-        color: "#e6d8c0",
+        color: UI_CSS.inkSoft,
         align: "center",
-        wordWrap: { width: 880 },
+        wordWrap: { width: 840 },
       })
       .setOrigin(0.5)
-      .setDepth(5);
+      .setDepth(6);
 
     this.cameras.main.fadeIn(650, 28, 22, 18);
     this.bindEpilogueAdvance(() => this.showCredits(), "Press Space or Enter for Credits");
@@ -5337,6 +5437,7 @@ export class GreatBattleScene extends Phaser.Scene {
   private showCredits(): void {
     this.clearActiveTargets();
     this.input.keyboard?.off("keydown", this.onKeyDown, this);
+    this.events.off(Phaser.Scenes.Events.UPDATE, this.onSceneUpdate, this);
     this.tweens.killAll();
     this.children.removeAll(true);
 

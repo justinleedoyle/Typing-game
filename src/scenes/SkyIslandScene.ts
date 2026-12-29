@@ -99,6 +99,9 @@ import lanternMothSprite from "../../art/companions/lantern-moth.webp";
 import skyBridgeProp from "../../art/sky/props/moss-bridge-stones.webp";
 import skyFlagstonesProp from "../../art/sky/props/moss-flagstones.webp";
 import skyLanternProp from "../../art/sky/props/sky-lantern.webp";
+import skyBeaconProp from "../../art/relics/beacon-spark.webp";
+import skyLedgerProp from "../../art/relics/ettas-ledger.webp";
+import skyTetherProp from "../../art/relics/tether-cord.webp";
 
 const PLATE_BRIDGE = "sky-plate-bridge";
 const PLATE_TERRACE = "sky-island-backdrop";
@@ -375,10 +378,17 @@ export class SkyIslandScene extends Phaser.Scene {
   }
 
   private initialPlateForStart(): string {
-    if (this.revisit || this.devRealmBeat === "act3" || this.devRealmBeat === "stamp") {
+    if (
+      this.revisit ||
+      this.devRealmBeat === "act3" ||
+      this.devRealmBeat === "fork2" ||
+      this.devRealmBeat === "stamp"
+    ) {
       return PLATE_SANCTUARY;
     }
-    if (this.devRealmBeat === "act2") return PLATE_TERRACE;
+    if (this.devRealmBeat === "act2" || this.devRealmBeat === "fork1") {
+      return PLATE_TERRACE;
+    }
     return PLATE_BRIDGE;
   }
 
@@ -423,6 +433,9 @@ export class SkyIslandScene extends Phaser.Scene {
     loadTextureOnce(this, "sky-prop-bridge", skyBridgeProp);
     loadTextureOnce(this, "sky-prop-flagstones", skyFlagstonesProp);
     loadTextureOnce(this, "sky-prop-lantern", skyLanternProp);
+    loadTextureOnce(this, "sky-prop-beacon", skyBeaconProp);
+    loadTextureOnce(this, "sky-prop-ledger", skyLedgerProp);
+    loadTextureOnce(this, "sky-prop-tether", skyTetherProp);
     preloadSatchelIcons(this, this.store.get().satchel ?? []);
     preloadStorybookUi(this);
     preloadPortraitBusts(this);
@@ -654,6 +667,15 @@ export class SkyIslandScene extends Phaser.Scene {
     }
     if (this.devRealmBeat === "act3") {
       this.startAct3();
+      return;
+    }
+    if (this.devRealmBeat === "fork1") {
+      this.showEtta();
+      this.startFork1();
+      return;
+    }
+    if (this.devRealmBeat === "fork2") {
+      this.startFork2();
       return;
     }
     this.startAct1();
@@ -2419,9 +2441,10 @@ export class SkyIslandScene extends Phaser.Scene {
     this.band.setObjective("Choose whether to help Etta or take the flame.");
     this.showFork1Cues();
 
-    const helpPos = this.skyOwnedWordPosition(this.ettaSprite, -120, "help scholar etta", {
-      side: "left",
-    });
+    const helpPos = {
+      x: ETTA_SPRITE_X,
+      y: ETTA_SPRITE_Y - ETTA_SPRITE_HEIGHT - 86,
+    };
     const stealPos = this.skyOwnedWordPosition(this.beaconFlameCue, -76, "steal the flame", {
       side: "right",
     });
@@ -4161,20 +4184,37 @@ export class SkyIslandScene extends Phaser.Scene {
 
   private createBeaconFlameCue(): Phaser.GameObjects.Container {
     const c = this.add.container(1320, 792).setDepth(42).setAlpha(0);
-    c.add(addLocalGroundShadow(this, 126, 18, { y: 14, alpha: 0.18 }));
-    const g = this.add.graphics();
-    g.fillStyle(0x3b3025, 0.82);
-    g.fillRoundedRect(-44, -38, 88, 46, 12);
-    g.lineStyle(2, PALETTE_HEX.brass, 0.42);
-    g.strokeRoundedRect(-44, -38, 88, 46, 12);
-    g.fillStyle(PALETTE_HEX.brass, 0.78);
-    g.fillTriangle(0, -126, -24, -62, 22, -62);
-    g.fillStyle(0xfff0a8, 0.58);
-    g.fillTriangle(4, -110, -12, -68, 18, -68);
-    g.lineStyle(2, 0xffd989, 0.38);
-    g.strokeEllipse(0, -78, 86, 54);
-    g.strokeEllipse(0, -78, 118, 76);
-    c.add(g);
+    c.add(addLocalGroundShadow(this, 126, 18, { y: 14, alpha: 0.22 }));
+    if (this.textures.exists("sky-prop-beacon")) {
+      const plinth = this.add.graphics();
+      plinth.fillStyle(0x281f16, 0.72);
+      plinth.fillEllipse(0, 4, 114, 22);
+      plinth.lineStyle(1.5, PALETTE_HEX.brass, 0.56);
+      plinth.strokeEllipse(0, 4, 114, 22);
+      const halo = this.add.graphics();
+      halo.fillStyle(0xffd989, 0.16);
+      halo.fillEllipse(0, -54, 108, 104);
+      halo.lineStyle(1.5, 0xffe6a6, 0.3);
+      halo.strokeEllipse(0, -54, 118, 112);
+      c.add([plinth, halo]);
+      const img = this.add.image(0, 0, "sky-prop-beacon").setOrigin(0.5, 1);
+      img.setScale(106 / img.height);
+      c.add(img);
+    } else {
+      const g = this.add.graphics();
+      g.fillStyle(0x3b3025, 0.82);
+      g.fillRoundedRect(-44, -38, 88, 46, 12);
+      g.lineStyle(2, PALETTE_HEX.brass, 0.42);
+      g.strokeRoundedRect(-44, -38, 88, 46, 12);
+      g.fillStyle(PALETTE_HEX.brass, 0.78);
+      g.fillTriangle(0, -126, -24, -62, 22, -62);
+      g.fillStyle(0xfff0a8, 0.58);
+      g.fillTriangle(4, -110, -12, -68, 18, -68);
+      g.lineStyle(2, 0xffd989, 0.38);
+      g.strokeEllipse(0, -78, 86, 54);
+      g.strokeEllipse(0, -78, 118, 76);
+      c.add(g);
+    }
     addContainerWake(this, c, {
       kind: "mote",
       intervalMs: 430,
@@ -4190,7 +4230,7 @@ export class SkyIslandScene extends Phaser.Scene {
     this.tweens.add({
       targets: c,
       y: 770,
-      alpha: 0.92,
+      alpha: 0.94,
       duration: 680,
       ease: "Sine.easeOut",
       onComplete: () => {
@@ -4202,21 +4242,38 @@ export class SkyIslandScene extends Phaser.Scene {
   }
 
   private createKindAnswerCue(): Phaser.GameObjects.Container {
-    const c = this.add.container(700, 798).setDepth(42).setAlpha(0);
-    c.add(addLocalGroundShadow(this, 134, 18, { y: 14, alpha: 0.18 }));
-    const g = this.add.graphics();
-    g.fillStyle(0x2c241b, 0.76);
-    g.fillRoundedRect(-54, -46, 108, 54, 14);
-    g.lineStyle(2, PALETTE_HEX.brass, 0.38);
-    g.strokeRoundedRect(-54, -46, 108, 54, 14);
-    g.lineStyle(2, 0xffe2a0, 0.42);
-    g.lineBetween(-30, -21, 30, -21);
-    g.lineBetween(-24, -6, 24, -6);
-    g.fillStyle(0xffd989, 0.58);
-    g.fillCircle(0, -80, 16);
-    g.lineStyle(2, 0xffd989, 0.28);
-    g.strokeCircle(0, -80, 32);
-    c.add(g);
+    const c = this.add.container(650, 845).setDepth(42).setAlpha(0);
+    c.add(addLocalGroundShadow(this, 134, 18, { y: 14, alpha: 0.22 }));
+    if (this.textures.exists("sky-prop-ledger")) {
+      const plinth = this.add.graphics();
+      plinth.fillStyle(0x281f16, 0.7);
+      plinth.fillEllipse(0, 4, 120, 22);
+      plinth.lineStyle(1.5, PALETTE_HEX.brass, 0.54);
+      plinth.strokeEllipse(0, 4, 120, 22);
+      const halo = this.add.graphics();
+      halo.fillStyle(0xffe2a0, 0.14);
+      halo.fillEllipse(0, -54, 112, 104);
+      halo.lineStyle(1.5, 0xffd989, 0.28);
+      halo.strokeEllipse(0, -54, 122, 112);
+      c.add([plinth, halo]);
+      const img = this.add.image(0, 0, "sky-prop-ledger").setOrigin(0.5, 1);
+      img.setScale(106 / img.height);
+      c.add(img);
+    } else {
+      const g = this.add.graphics();
+      g.fillStyle(0x2c241b, 0.76);
+      g.fillRoundedRect(-54, -46, 108, 54, 14);
+      g.lineStyle(2, PALETTE_HEX.brass, 0.38);
+      g.strokeRoundedRect(-54, -46, 108, 54, 14);
+      g.lineStyle(2, 0xffe2a0, 0.42);
+      g.lineBetween(-30, -21, 30, -21);
+      g.lineBetween(-24, -6, 24, -6);
+      g.fillStyle(0xffd989, 0.58);
+      g.fillCircle(0, -80, 16);
+      g.lineStyle(2, 0xffd989, 0.28);
+      g.strokeCircle(0, -80, 32);
+      c.add(g);
+    }
     addContainerWake(this, c, {
       kind: "mote",
       intervalMs: 480,
@@ -4231,8 +4288,8 @@ export class SkyIslandScene extends Phaser.Scene {
     });
     this.tweens.add({
       targets: c,
-      y: 778,
-      alpha: 0.88,
+      y: 825,
+      alpha: 0.94,
       duration: 640,
       ease: "Sine.easeOut",
       onComplete: () => {
@@ -4244,25 +4301,42 @@ export class SkyIslandScene extends Phaser.Scene {
   }
 
   private createTetherThreadCue(): Phaser.GameObjects.Container {
-    const c = this.add.container(1220, 798).setDepth(42).setAlpha(0);
-    c.add(addLocalGroundShadow(this, 132, 18, { y: 14, alpha: 0.18 }));
-    const g = this.add.graphics();
-    g.lineStyle(3, PALETTE_HEX.brass, 0.42);
-    g.beginPath();
-    g.moveTo(-52, -28);
-    g.lineTo(-16, -72);
-    g.lineTo(18, -38);
-    g.lineTo(54, -92);
-    g.strokePath();
-    g.fillStyle(0x3f3120, 0.86);
-    g.fillCircle(-52, -28, 9);
-    g.fillCircle(54, -92, 10);
-    g.fillStyle(0xffe4a8, 0.62);
-    g.fillCircle(-16, -72, 6);
-    g.fillCircle(18, -38, 6);
-    g.lineStyle(1, 0xffe4a8, 0.24);
-    g.strokeEllipse(0, -58, 130, 78);
-    c.add(g);
+    const c = this.add.container(1270, 845).setDepth(42).setAlpha(0);
+    c.add(addLocalGroundShadow(this, 132, 18, { y: 14, alpha: 0.22 }));
+    if (this.textures.exists("sky-prop-tether")) {
+      const plinth = this.add.graphics();
+      plinth.fillStyle(0x281f16, 0.72);
+      plinth.fillEllipse(0, 4, 118, 22);
+      plinth.lineStyle(1.5, PALETTE_HEX.brass, 0.54);
+      plinth.strokeEllipse(0, 4, 118, 22);
+      const halo = this.add.graphics();
+      halo.fillStyle(0xffd989, 0.14);
+      halo.fillEllipse(0, -54, 110, 102);
+      halo.lineStyle(1.5, 0xffe4a8, 0.28);
+      halo.strokeEllipse(0, -54, 122, 112);
+      c.add([plinth, halo]);
+      const img = this.add.image(0, 0, "sky-prop-tether").setOrigin(0.5, 1);
+      img.setScale(106 / img.height);
+      c.add(img);
+    } else {
+      const g = this.add.graphics();
+      g.lineStyle(3, PALETTE_HEX.brass, 0.42);
+      g.beginPath();
+      g.moveTo(-52, -28);
+      g.lineTo(-16, -72);
+      g.lineTo(18, -38);
+      g.lineTo(54, -92);
+      g.strokePath();
+      g.fillStyle(0x3f3120, 0.86);
+      g.fillCircle(-52, -28, 9);
+      g.fillCircle(54, -92, 10);
+      g.fillStyle(0xffe4a8, 0.62);
+      g.fillCircle(-16, -72, 6);
+      g.fillCircle(18, -38, 6);
+      g.lineStyle(1, 0xffe4a8, 0.24);
+      g.strokeEllipse(0, -58, 130, 78);
+      c.add(g);
+    }
     addContainerWake(this, c, {
       kind: "mote",
       intervalMs: 500,
@@ -4277,8 +4351,8 @@ export class SkyIslandScene extends Phaser.Scene {
     });
     this.tweens.add({
       targets: c,
-      y: 778,
-      alpha: 0.9,
+      y: 825,
+      alpha: 0.94,
       duration: 640,
       ease: "Sine.easeOut",
       onComplete: () => {

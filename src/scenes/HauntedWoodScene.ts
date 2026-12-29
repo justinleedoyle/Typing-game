@@ -103,6 +103,8 @@ import woodBoughProp from "../../art/wood/props/moonlit-bough.webp";
 import woodPostProp from "../../art/wood/props/forest-lantern-post.webp";
 import woodShrineProp from "../../art/wood/props/moss-shrine.webp";
 import woodIngaLanternProp from "../../art/relics/firefly-lantern.webp";
+import woodShrineTokenProp from "../../art/relics/shrine-token.webp";
+import woodBoneFluteProp from "../../art/relics/bone-flute.webp";
 
 const PLATE_PATH = "wood-plate-path";
 const PLATE_CROSSROADS = "haunted-wood-backdrop";
@@ -291,7 +293,7 @@ export class HauntedWoodScene extends Phaser.Scene {
     if (this.revisit || this.devRealmBeat === "act3" || this.devRealmBeat === "stamp") {
       return PLATE_HALL;
     }
-    if (this.devRealmBeat === "act2") return PLATE_CROSSROADS;
+    if (this.devRealmBeat === "act2" || this.devRealmBeat === "fork1") return PLATE_CROSSROADS;
     return PLATE_PATH;
   }
 
@@ -338,6 +340,8 @@ export class HauntedWoodScene extends Phaser.Scene {
     loadTextureOnce(this, "wood-prop-post", woodPostProp);
     loadTextureOnce(this, "wood-prop-shrine", woodShrineProp);
     loadTextureOnce(this, "wood-prop-inga-lantern", woodIngaLanternProp);
+    loadTextureOnce(this, "wood-prop-shrine-token", woodShrineTokenProp);
+    loadTextureOnce(this, "wood-prop-bone-flute", woodBoneFluteProp);
     preloadSatchelIcons(this, this.store.get().satchel ?? []);
     preloadStorybookUi(this);
     preloadPortraitBusts(this);
@@ -575,6 +579,10 @@ export class HauntedWoodScene extends Phaser.Scene {
     }
     if (this.devRealmBeat === "act3") {
       this.startAct3();
+      return;
+    }
+    if (this.devRealmBeat === "fork1") {
+      this.startFork1();
       return;
     }
     this.startArrival();
@@ -2925,23 +2933,40 @@ export class HauntedWoodScene extends Phaser.Scene {
   }
 
   private createOfferingCue(): Phaser.GameObjects.Container {
-    const c = this.add.container(690, 812).setDepth(42).setAlpha(0);
-    c.add(addLocalGroundShadow(this, 122, 18, { y: 12, alpha: 0.2 }));
+    const c = this.add.container(660, 812).setDepth(42).setAlpha(0);
+    c.add(addLocalGroundShadow(this, 122, 18, { y: 12, alpha: 0.24 }));
 
-    const g = this.add.graphics();
-    g.fillStyle(0x181510, 0.88);
-    g.fillEllipse(0, -24, 72, 24);
-    g.fillStyle(0x4c3e2c, 0.88);
-    g.fillEllipse(0, -30, 60, 18);
-    g.fillStyle(0xd7ded8, 0.34);
-    g.fillEllipse(0, -34, 38, 10);
-    g.fillStyle(PALETTE_HEX.moss, 0.6);
-    g.fillCircle(-20, -52, 6);
-    g.fillCircle(0, -60, 5);
-    g.fillCircle(22, -50, 6);
-    g.lineStyle(2, 0xd7ded8, 0.28);
-    g.strokeEllipse(0, -42, 104, 56);
-    c.add(g);
+    if (this.textures.exists("wood-prop-shrine-token")) {
+      const plinth = this.add.graphics();
+      plinth.fillStyle(0x161c15, 0.78);
+      plinth.fillEllipse(0, 4, 114, 22);
+      plinth.lineStyle(1.5, PALETTE_HEX.moss, 0.48);
+      plinth.strokeEllipse(0, 4, 114, 22);
+      const halo = this.add.graphics();
+      halo.fillStyle(0xa7d8a2, 0.12);
+      halo.fillEllipse(0, -52, 108, 100);
+      halo.lineStyle(1.5, 0xd7ded8, 0.26);
+      halo.strokeEllipse(0, -52, 118, 110);
+      c.add([plinth, halo]);
+      const img = this.add.image(0, 0, "wood-prop-shrine-token").setOrigin(0.5, 1);
+      img.setScale(104 / img.height);
+      c.add(img);
+    } else {
+      const g = this.add.graphics();
+      g.fillStyle(0x181510, 0.88);
+      g.fillEllipse(0, -24, 72, 24);
+      g.fillStyle(0x4c3e2c, 0.88);
+      g.fillEllipse(0, -30, 60, 18);
+      g.fillStyle(0xd7ded8, 0.34);
+      g.fillEllipse(0, -34, 38, 10);
+      g.fillStyle(PALETTE_HEX.moss, 0.6);
+      g.fillCircle(-20, -52, 6);
+      g.fillCircle(0, -60, 5);
+      g.fillCircle(22, -50, 6);
+      g.lineStyle(2, 0xd7ded8, 0.28);
+      g.strokeEllipse(0, -42, 104, 56);
+      c.add(g);
+    }
 
     addContainerWake(this, c, {
       kind: "mist",
@@ -2960,7 +2985,7 @@ export class HauntedWoodScene extends Phaser.Scene {
     this.tweens.add({
       targets: c,
       y: 792,
-      alpha: 0.9,
+      alpha: 0.94,
       duration: 640,
       ease: "Sine.easeOut",
       onComplete: () => {
@@ -2972,25 +2997,42 @@ export class HauntedWoodScene extends Phaser.Scene {
   }
 
   private createBoneFluteCue(): Phaser.GameObjects.Container {
-    const c = this.add.container(1230, 812).setDepth(42).setAlpha(0);
-    c.add(addLocalGroundShadow(this, 128, 18, { y: 12, alpha: 0.2 }));
+    const c = this.add.container(1260, 812).setDepth(42).setAlpha(0);
+    c.add(addLocalGroundShadow(this, 128, 18, { y: 12, alpha: 0.24 }));
 
-    const g = this.add.graphics();
-    g.fillStyle(0x1c2019, 0.88);
-    g.fillRoundedRect(-58, -38, 116, 34, 12);
-    g.lineStyle(2, 0xd7ded8, 0.22);
-    g.strokeRoundedRect(-58, -38, 116, 34, 12);
-    g.lineStyle(7, 0xd7ded8, 0.8);
-    g.lineBetween(-46, -60, 48, -88);
-    g.lineStyle(3, 0x6f725c, 0.58);
-    g.lineBetween(-46, -60, 48, -88);
-    g.fillStyle(0x1f241d, 0.9);
-    for (const p of [-24, 4, 30]) {
-      g.fillCircle(p, -67 - (p + 24) * 0.3, 4);
+    if (this.textures.exists("wood-prop-bone-flute")) {
+      const plinth = this.add.graphics();
+      plinth.fillStyle(0x161c15, 0.78);
+      plinth.fillEllipse(0, 4, 118, 22);
+      plinth.lineStyle(1.5, 0xd7ded8, 0.42);
+      plinth.strokeEllipse(0, 4, 118, 22);
+      const halo = this.add.graphics();
+      halo.fillStyle(0xd7ded8, 0.11);
+      halo.fillEllipse(0, -52, 112, 100);
+      halo.lineStyle(1.5, PALETTE_HEX.moss, 0.26);
+      halo.strokeEllipse(0, -52, 122, 110);
+      c.add([plinth, halo]);
+      const img = this.add.image(0, 0, "wood-prop-bone-flute").setOrigin(0.5, 1);
+      img.setScale(104 / img.height);
+      c.add(img);
+    } else {
+      const g = this.add.graphics();
+      g.fillStyle(0x1c2019, 0.88);
+      g.fillRoundedRect(-58, -38, 116, 34, 12);
+      g.lineStyle(2, 0xd7ded8, 0.22);
+      g.strokeRoundedRect(-58, -38, 116, 34, 12);
+      g.lineStyle(7, 0xd7ded8, 0.8);
+      g.lineBetween(-46, -60, 48, -88);
+      g.lineStyle(3, 0x6f725c, 0.58);
+      g.lineBetween(-46, -60, 48, -88);
+      g.fillStyle(0x1f241d, 0.9);
+      for (const p of [-24, 4, 30]) {
+        g.fillCircle(p, -67 - (p + 24) * 0.3, 4);
+      }
+      g.lineStyle(2, PALETTE_HEX.moss, 0.28);
+      g.strokeEllipse(0, -74, 132, 58);
+      c.add(g);
     }
-    g.lineStyle(2, PALETTE_HEX.moss, 0.28);
-    g.strokeEllipse(0, -74, 132, 58);
-    c.add(g);
 
     addContainerWake(this, c, {
       kind: "mist",
@@ -3009,7 +3051,7 @@ export class HauntedWoodScene extends Phaser.Scene {
     this.tweens.add({
       targets: c,
       y: 790,
-      alpha: 0.9,
+      alpha: 0.94,
       duration: 660,
       ease: "Sine.easeOut",
       onComplete: () => {

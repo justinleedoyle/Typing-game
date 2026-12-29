@@ -2,6 +2,15 @@
 // narration and the active typing target above the bottom keyboard dock.
 // Safely no-ops in Node tests or whenever the DOM elements are absent.
 
+function syncPortraitHudVisibility(): void {
+  if (typeof document === "undefined" || typeof document.getElementById !== "function") return;
+  const hudEl = document.getElementById("mobile-portrait-hud");
+  if (!hudEl) return;
+  const lineText = (document.getElementById("mobile-portrait-line")?.textContent ?? "").trim();
+  const wordText = (document.getElementById("mobile-portrait-word")?.textContent ?? "").trim();
+  hudEl.classList.toggle("has-content", lineText.length > 0 || wordText.length > 0);
+}
+
 export function setMobileNarration(speaker: string | null, text: string): void {
   if (typeof document === "undefined" || typeof document.getElementById !== "function") return;
   const speakerEl = document.getElementById("mobile-portrait-speaker");
@@ -12,12 +21,14 @@ export function setMobileNarration(speaker: string | null, text: string): void {
     speakerEl.textContent = "";
     speakerEl.style.display = "none";
     lineEl.textContent = "";
+    syncPortraitHudVisibility();
     return;
   }
   const speakerName = speaker?.trim() ?? "";
   speakerEl.textContent = speakerName;
   speakerEl.style.display = speakerName ? "inline-block" : "none";
   lineEl.textContent = trimmed;
+  syncPortraitHudVisibility();
 }
 
 export function setMobileActiveWord(
@@ -42,6 +53,7 @@ export function setMobileActiveWord(
       rSpan.textContent = remaining;
       wordEl.appendChild(rSpan);
     }
+    syncPortraitHudVisibility();
     return;
   }
   if (hintWords.length > 0) {
@@ -62,6 +74,7 @@ export function setMobileActiveWord(
       wordEl.appendChild(hSpan);
     });
   }
+  syncPortraitHudVisibility();
 }
 
 export function clearMobilePrompt(): void {

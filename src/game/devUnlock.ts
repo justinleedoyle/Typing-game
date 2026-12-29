@@ -52,9 +52,9 @@ export const DEV_SCENE_KEYS: Record<string, string> = {
   "great-battle": "GreatBattleScene",
 };
 
-export type DevFinalePhase = "phase2" | "phase3" | "credits";
+export type DevFinalePhase = "phase2" | "phase3" | "epilogue1" | "epilogue2" | "credits";
 export type DevWinterBeat = "fox" | "fork1" | "wave3";
-export type DevRealmBeat = "act2" | "act3" | "stamp";
+export type DevRealmBeat = "act2" | "act3" | "fork1" | "fork2" | "stamp";
 
 export interface DevTarget {
   /** True when `?dev` is present — unlock everything. */
@@ -81,14 +81,24 @@ function parseWinterBeat(value: string): DevWinterBeat | null {
 }
 
 function parseRealmBeat(value: string): DevRealmBeat | null {
-  if (value === "act2" || value === "act3" || value === "stamp") return value;
+  if (
+    value === "act2" ||
+    value === "act3" ||
+    value === "fork1" ||
+    value === "fork2" ||
+    value === "stamp"
+  ) {
+    return value;
+  }
   return null;
 }
 
 function parseFinalePhase(value: string): DevFinalePhase | null {
   if (value === "2" || value === "phase2" || value === "duel") return "phase2";
   if (value === "3" || value === "phase3" || value === "final") return "phase3";
-  if (value === "credits" || value === "epilogue") return "credits";
+  if (value === "epilogue" || value === "epilogue1" || value === "dawn") return "epilogue1";
+  if (value === "homecoming" || value === "epilogue2") return "epilogue2";
+  if (value === "credits") return "credits";
   return null;
 }
 

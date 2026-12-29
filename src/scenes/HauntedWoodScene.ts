@@ -86,6 +86,7 @@ import { preloadStorybookUi } from "../game/ui/uiTextures";
 import { showAlmanacStampCard } from "../game/ui/almanacStamp";
 import { loadTextureOnce, preloadPortraitBusts } from "../game/assets";
 import { attachLoadingOverlay } from "../game/ui/loadingOverlay";
+import { mountRealmBackdrop, REALM_STAGES } from "../game/stageLayout";
 import hauntedWoodBackdrop from "../../art/references/haunted-wood-clean.webp";
 import woodGhostSprite from "../../art/wood/ghost.webp";
 import ingaSprite from "../../art/wood/inga.webp";
@@ -113,14 +114,14 @@ interface HauntedWoodSceneData {
 // ─── Constants ────────────────────────────────────────────────────────────────
 
 const WREN_X = 960;
-const WREN_Y = 826;
-const WOOD_PATH_STAGE_Y = 826;
-const WOOD_ROOT_CUE_Y = 792;
+const WREN_Y = 845;
+const WOOD_PATH_STAGE_Y = 845;
+const WOOD_ROOT_CUE_Y = 845;
 const WOOD_CANOPY_CUE_Y = 674;
-const WOOD_LANTERN_CUE_Y = 782;
+const WOOD_LANTERN_CUE_Y = 842;
 const WOOD_NORTH_GHOST_REST_Y = 340;
-const WOOD_SOUTH_GHOST_REST_Y = 792;
-const WOOD_SIDE_GHOST_REST_Y = 704;
+const WOOD_SOUTH_GHOST_REST_Y = 812;
+const WOOD_SIDE_GHOST_REST_Y = 724;
 const WOOD_SIDE_GHOST_STEP_Y = 46;
 const GHOST_KNOCKBACK_PAUSE_MS = 1800;
 
@@ -140,15 +141,11 @@ const DANGER_RAMP_START = 0.5;
 // not the default brass. Matches the ghost body tint.
 const GHOST_BURST_COLOR = 0xdde8dd;
 
-// Painted-sprite display heights (px). Combat ghosts started at the old
-// procedural blob height, but the living-scene pass needs the painted body and
-// mist source to carry the threat, not only the punctuated word. The king figure
-// (crown down through the body ellipse, throne excluded) spanned ~232px.
-// Tune on live.
+// Painted-sprite display heights (px).
 const WOOD_GHOST_SPRITE_HEIGHT = 124;
 const GHOST_KING_SPRITE_HEIGHT = 232;
-const INGA_GHOST_SPRITE_HEIGHT = 92;
-const INGA_FOREGROUND = { x: 560, y: 760 } as const;
+const INGA_GHOST_SPRITE_HEIGHT = 156;
+const INGA_FOREGROUND = { x: 560, y: 815 } as const;
 const INGA_TREE_LINE = { x: 390, y: 642, alpha: 0.44, scale: 0.74 } as const;
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -298,11 +295,11 @@ export class HauntedWoodScene extends Phaser.Scene {
 
   create(): void {
     this.cameras.main.fadeIn(600, 14, 18, 14);
-    const backdrop = this.add
-      .image(0, 0, "haunted-wood-backdrop")
-      .setOrigin(0)
-      .setDisplaySize(this.scale.width, this.scale.height)
-      .setDepth(-100);
+    const backdrop = mountRealmBackdrop(
+      this,
+      "haunted-wood-backdrop",
+      REALM_STAGES["haunted-wood"],
+    );
     addBackdropDrift(this, backdrop, { durationMs: 20000, driftX: -4, driftY: -3 });
     this.ambientMistFields.push(
       addAmbientDrift(this, {
@@ -737,8 +734,8 @@ export class HauntedWoodScene extends Phaser.Scene {
     });
     this.setAmbientMistFieldAlpha(0.2, 520);
     this.showPathCue(0);
-    this.time.delayedCall(760, () => this.stageWrenAtPathEntrance());
-    this.time.delayedCall(1700, () => this.startPathExploration());
+    this.time.delayedCall(460, () => this.stageWrenAtPathEntrance());
+    this.time.delayedCall(1000, () => this.startPathExploration());
   }
 
   private startPathExploration(): void {
@@ -898,8 +895,11 @@ export class HauntedWoodScene extends Phaser.Scene {
       .setDepth(-1)
       .setAlpha(0);
     if (this.textures.exists("wood-prop-roots")) {
-      c.add(addLocalGroundShadow(this, 300, 22, { y: 24, alpha: 0.24 }));
-      const rootsImg = this.add.image(0, 28, "wood-prop-roots").setOrigin(0.5, 0.92);
+      c.add(addLocalGroundShadow(this, 300, 22, { y: 12, alpha: 0.28 }));
+      const rootsImg = this.add
+        .image(0, 14, "wood-prop-roots")
+        .setOrigin(0.5, 0.92)
+        .setTint(REALM_STAGES["haunted-wood"].propTint);
       rootsImg.setScale(330 / rootsImg.width);
       c.add(rootsImg);
       return c;
@@ -969,7 +969,10 @@ export class HauntedWoodScene extends Phaser.Scene {
     mist.fillEllipse(50, -4, 132, 32);
     c.add(mist);
     if (this.textures.exists("wood-prop-bough")) {
-      const bough = this.add.image(0, -16, "wood-prop-bough").setOrigin(0.5, 0.5);
+      const bough = this.add
+        .image(0, -16, "wood-prop-bough")
+        .setOrigin(0.5, 0.5)
+        .setTint(REALM_STAGES["haunted-wood"].propTint);
       bough.setScale(300 / bough.width);
       c.add(bough);
     } else {
@@ -998,13 +1001,16 @@ export class HauntedWoodScene extends Phaser.Scene {
 
   private drawLanternPostCue(): Phaser.GameObjects.Container {
     const c = this.add.container(this.scale.width / 2 + 142, WOOD_LANTERN_CUE_Y).setDepth(-1).setAlpha(0);
-    c.add(addLocalGroundShadow(this, 90, 18, { y: 18, alpha: 0.18 }));
+    c.add(addLocalGroundShadow(this, 90, 18, { y: 12, alpha: 0.28 }));
     if (this.textures.exists("wood-prop-post")) {
       const glow = this.add.graphics().setPosition(26, -74);
       glow.fillStyle(0xd4a040, 0.18);
       glow.fillEllipse(0, 0, 86, 74);
       c.add(glow);
-      const post = this.add.image(4, 16, "wood-prop-post").setOrigin(0.5, 0.86);
+      const post = this.add
+        .image(4, 12, "wood-prop-post")
+        .setOrigin(0.5, 0.86)
+        .setTint(REALM_STAGES["haunted-wood"].propTint);
       post.setScale(154 / post.height);
       c.add(post);
       this.tweens.add({
@@ -3482,11 +3488,11 @@ export class HauntedWoodScene extends Phaser.Scene {
 
   private drawShrine(): void {
     const sx = 960;
-    const sy = 810;
-    const c = this.add.container(sx, sy + 12).setDepth(-1).setAlpha(0);
+    const sy = 845;
+    const c = this.add.container(sx, sy).setDepth(-1).setAlpha(0);
     this.shrineFigure = c;
 
-    c.add(addLocalGroundShadow(this, 150, 18, { y: 14, alpha: 0.18 }));
+    c.add(addLocalGroundShadow(this, 150, 18, { y: 10, alpha: 0.28 }));
 
     const glow = this.add.graphics().setPosition(0, -78);
     glow.fillStyle(0xe8e5c6, 0.14);
@@ -3496,7 +3502,10 @@ export class HauntedWoodScene extends Phaser.Scene {
     c.add(glow);
 
     if (this.textures.exists("wood-prop-shrine")) {
-      const shrineImg = this.add.image(0, 14, "wood-prop-shrine").setOrigin(0.5, 0.92);
+      const shrineImg = this.add
+        .image(0, 10, "wood-prop-shrine")
+        .setOrigin(0.5, 0.92)
+        .setTint(REALM_STAGES["haunted-wood"].propTint);
       shrineImg.setScale(156 / shrineImg.height);
       c.add(shrineImg);
     } else {

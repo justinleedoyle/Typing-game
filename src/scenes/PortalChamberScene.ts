@@ -108,54 +108,67 @@ const ARCHES: readonly ArchSpec[] = [
 
 const REALM_SEQUENCE = ARCHES.map((a) => a.id);
 
-// Wren's X position when standing in each zone — aligned to the painted
-// desk (left), portal floor (centre), and utility stations. Shelf uses the
-// cabinet's approach lane so the expanded keepsakes stay on the shelves.
-const ZONE_X: Record<Zone, number> = {
-  desk:    300,
-  portals: 990,
-  shelf:   1510,
-  account: 1660,
+const PORTAL_REALM_TINTS: Readonly<Record<string, number>> = {
+  "winter-mountain": 0xa8dcff,
+  "sunken-bell": 0x68e2d8,
+  "clockwork-forge": 0xffb466,
+  "sky-island": 0xffe28a,
+  "haunted-wood": 0xc4a4ff,
 };
-const WREN_Y = 900;
+
+// Wren's X position when standing in each zone — clear of Runa (x=336), the
+// desk, the arches, and the Curio Cabinet ledger.
+const ZONE_X: Record<Zone, number> = {
+  desk:    520,
+  portals: 960,
+  shelf:   1490,
+  account: 1620,
+};
+const WREN_Y = 910;
+const CURIO_LEDGER = {
+  x: 1620,
+  y: 455,
+  width: 440,
+  height: 420,
+} as const;
 const SHELF_GRID = {
-  cols: 5,
-  startX: 1648,
-  startY: 448,
-  colGap: 46,
-  rowGap: 56,
-  tileSize: 40,
+  cols: 6,
+  startX: CURIO_LEDGER.x - 145,
+  startY: CURIO_LEDGER.y - 84,
+  colGap: 58,
+  rowGap: 54,
+  tileSize: 44,
   iconSize: 30,
 } as const;
 const SHELF_STATION = {
-  x: 1740,
-  y: 558,
+  x: 1775,
+  y: 818,
   width: 220,
   height: 100,
-  summaryY: 536,
-  targetY: 592,
+  summaryY: CURIO_LEDGER.y + 10,
+  targetY: 818,
 } as const;
 const RUNA_DESK_STATION = {
-  x: 274,
-  y: 788,
+  x: 170,
+  y: 648,
   width: 152,
   height: 48,
-  targetX: 274,
-  targetY: 791,
+  targetX: 170,
+  targetY: 648,
 } as const;
 const DESK_REFLECTION_CARD = {
-  x: 258,
-  y: 704,
-  width: 218,
-  height: 82,
+  x: 290,
+  y: 410,
+  width: 390,
+  height: 260,
 } as const;
 const ACCOUNT_PANEL = {
-  x: 1788,
+  x: 1775,
   y: 234,
   width: 216,
   height: 148,
   statusY: 184,
-  authY: 232,
+  authY: 198,
   settingsY: 280,
 } as const;
 const ACCOUNT_STATION = {
@@ -171,7 +184,7 @@ const HUB_STATIONS = {
     width: RUNA_DESK_STATION.width,
     height: RUNA_DESK_STATION.height,
   },
-  almanac: { x: 190, y: 734, width: 210, height: 50 },
+  almanac: { x: DESK_REFLECTION_CARD.x, y: 445, width: 220, height: 50 },
   portalFloor: { x: 960, y: 962, width: 330, height: 46 },
   shelf: {
     x: SHELF_STATION.x,
@@ -186,7 +199,7 @@ const HUB_STATIONS = {
     height: ACCOUNT_STATION.height,
   },
 } as const;
-const PORTAL_CALL_WORD_Y = HUB_STATIONS.portalFloor.y - 360;
+const PORTAL_CALL_WORD_Y = 610;
 const PORTAL_CALL_SOURCE_Y = HUB_STATIONS.portalFloor.y - 100;
 const HUB_FIRST_ARRIVAL_CAPTION_MS = 6_400;
 const HUB_SHORT_CAPTION_MS = 2_600;
@@ -480,10 +493,11 @@ export class PortalChamberScene extends Phaser.Scene {
           word: "defend holdfast",
           x: this.scale.width / 2,
           y: PORTAL_CALL_WORD_Y,
-          fontSize: 36,
+          fontSize: 28,
           outline: true,
+          frame: "banner",
           clickable: true,
-          idleAlpha: 0.92,
+          idleAlpha: 0.96,
           onClaim: () => this.focusStation(HUB_STATIONS.portalFloor),
           onAdvance: () => this.pulseStationTyping(HUB_STATIONS.portalFloor),
           onComplete: () => {
@@ -507,10 +521,11 @@ export class PortalChamberScene extends Phaser.Scene {
           word: "begin again",
           x: this.scale.width / 2,
           y: PORTAL_CALL_WORD_Y,
-          fontSize: 34,
+          fontSize: 28,
           outline: true,
+          frame: "banner",
           clickable: true,
-          idleAlpha: 0.9,
+          idleAlpha: 0.94,
           onClaim: () => this.focusStation(HUB_STATIONS.portalFloor),
           onAdvance: () => this.pulseStationTyping(HUB_STATIONS.portalFloor),
           onComplete: () => {
@@ -538,7 +553,7 @@ export class PortalChamberScene extends Phaser.Scene {
     if (!allRealmsCleared || this.showPortalRevisits) {
       clearedIndices.forEach(({ idx }, order) => {
         this.registerRealmPortalTarget(ARCHES[idx], idx, true, {
-          fontSize: 22,
+          fontSize: 18,
           priority: -1,
           entryDelayMs: 80 + order * 28,
         });
@@ -546,8 +561,8 @@ export class PortalChamberScene extends Phaser.Scene {
     } else {
       this.registerNavTarget(
         "old paths",
-        HUB_STATIONS.portalFloor.x - 245,
-        HUB_STATIONS.portalFloor.y - 148,
+        711,
+        778,
         () => {
           this.showPortalRevisits = true;
           this.enterZone("portals", false);
@@ -558,7 +573,7 @@ export class PortalChamberScene extends Phaser.Scene {
           stationPulse: HUB_STATIONS.portalFloor,
           frame: "banner",
           entryDelayMs: 130,
-          idleAlpha: 0.84,
+          idleAlpha: 0.9,
         },
       );
     }
@@ -574,7 +589,7 @@ export class PortalChamberScene extends Phaser.Scene {
         stationPulse: HUB_STATIONS.desk,
         frame: "banner",
         entryDelayMs: 110,
-        idleAlpha: 0.84,
+        idleAlpha: 0.9,
       },
     );
     this.registerNavTarget(
@@ -587,7 +602,7 @@ export class PortalChamberScene extends Phaser.Scene {
         stationPulse: HUB_STATIONS.shelf,
         frame: "banner",
         entryDelayMs: 150,
-        idleAlpha: 0.84,
+        idleAlpha: 0.9,
       },
     );
     // Keep the first portal view quiet: one profile station target reveals
@@ -602,7 +617,7 @@ export class PortalChamberScene extends Phaser.Scene {
         stationPulse: HUB_STATIONS.account,
         frame: "banner",
         entryDelayMs: 190,
-        idleAlpha: 0.84,
+        idleAlpha: 0.9,
       },
     );
   }
@@ -619,7 +634,7 @@ export class PortalChamberScene extends Phaser.Scene {
       word: arch.label,
       x: arch.x,
       y: archTargetY(arch, archIndex),
-      fontSize: opts.fontSize,
+      fontSize: Math.min(18, opts.fontSize),
       priority: opts.priority,
       outline: true,
       clickable: true,
@@ -877,8 +892,8 @@ export class PortalChamberScene extends Phaser.Scene {
       const vowLabel = state.walkAloneVow ? "carry satchel" : "walk alone";
       this.registerNavTarget(
         vowLabel,
-        RUNA_DESK_STATION.targetX,
-        RUNA_DESK_STATION.targetY - 122,
+        DESK_REFLECTION_CARD.x,
+        486,
         () => {
           const nextVow = !this.store.get().walkAloneVow;
           this.store.update((s) => { s.walkAloneVow = nextVow; });
@@ -892,10 +907,11 @@ export class PortalChamberScene extends Phaser.Scene {
         },
         {
           fontSize: 18,
+          depth: 65,
           stationPulse: HUB_STATIONS.desk,
           frame: "banner",
           entryDelayMs: 95,
-          idleAlpha: 0.9,
+          idleAlpha: 0.96,
         },
       );
     }
@@ -907,55 +923,71 @@ export class PortalChamberScene extends Phaser.Scene {
 
     const clearedCount = REALM_SEQUENCE.filter((id) => this.store.get().realms[id]?.cleared).length;
     const { x, y, width, height } = DESK_REFLECTION_CARD;
-    const card = this.add.container(x, y).setDepth(-0.18).setAlpha(0.9).setRotation(-0.035);
+    const card = this.add.container(x, y).setDepth(60).setAlpha(0.99);
     this.deskDisplayObjects.push(card);
-    this.stageDeskObject(card, 45, () => {
-      if (card.scene) {
-        addIdleBreath(this, card, {
-          dy: -1.5,
-          durationMs: 2400,
-          delayMs: 60,
-        });
-      }
-    });
+    this.stageDeskObject(card, 45);
 
-    const paper = makeParchmentPlate(this, width, height, { alpha: 0.94 });
+    const shadow = this.add.graphics();
+    shadow.fillStyle(0x050408, 0.45);
+    shadow.fillRoundedRect(-width / 2 + 6, -height / 2 + 8, width, height, 12);
+    card.add(shadow);
+
+    const paper = makeParchmentPlate(this, width, height, { alpha: 0.99 });
     card.add(paper);
 
-    const lines = this.add.graphics();
-    lines.lineStyle(1, UI_HEX.ink, 0.2);
-    lines.lineBetween(-width / 2 + 26, -16, width / 2 - 30, -18);
-    lines.lineBetween(-width / 2 + 30, 2, width / 2 - 46, -1);
-    lines.lineBetween(-width / 2 + 36, 19, width / 2 - 60, 17);
-    card.add(lines);
+    if (this.textures.exists(UI_TEXTURES.waxSeal)) {
+      card.add(
+        this.add
+          .image(width / 2 - 36, -height / 2 + 34, UI_TEXTURES.waxSeal)
+          .setDisplaySize(38, 38)
+          .setAlpha(0.94),
+      );
+    }
 
-    const quill = this.add.graphics();
-    quill.lineStyle(2, UI_HEX.ink, 0.34);
-    quill.lineBetween(width / 2 - 48, -26, width / 2 - 14, 24);
-    quill.lineStyle(1, UI_HEX.brass, 0.42);
-    quill.strokeEllipse(width / 2 - 54, -29, 28, 11);
-    quill.strokeEllipse(width / 2 - 44, -19, 22, 9);
-    card.add(quill);
+    const heading = this.add
+      .text(0, -height / 2 + 36, "Cartographer's Desk", {
+        fontFamily: SERIF,
+        fontSize: "21px",
+        fontStyle: "bold",
+        color: UI_CSS.ink,
+      })
+      .setOrigin(0.5);
+    card.add(heading);
+
+    const rule = this.add.graphics();
+    rule.lineStyle(1.2, UI_HEX.frame, 0.35);
+    rule.lineBetween(-width / 2 + 32, -height / 2 + 58, width / 2 - 32, -height / 2 + 58);
+    card.add(rule);
+
+    const progress = this.add
+      .text(-width / 2 + 38, -height / 2 + 80, `${clearedCount} of ${REALM_SEQUENCE.length} realms sealed`, {
+        fontFamily: SERIF,
+        fontSize: "15px",
+        fontStyle: "italic",
+        color: UI_CSS.inkSoft,
+      })
+      .setOrigin(0, 0.5);
+    card.add(progress);
 
     const stamps = this.add.graphics();
-    const startX = -width / 2 + 34;
-    const stampY = height / 2 - 18;
+    const startX = width / 2 - 130;
+    const stampY = -height / 2 + 80;
     for (let i = 0; i < REALM_SEQUENCE.length; i += 1) {
-      const sx = startX + i * 22;
+      const sx = startX + i * 24;
       const filled = i < clearedCount;
       if (filled && this.textures.exists(UI_TEXTURES.waxSeal)) {
         card.add(
           this.add
             .image(sx, stampY, UI_TEXTURES.waxSeal)
-            .setDisplaySize(14, 14)
-            .setAlpha(lastCleared === REALM_SEQUENCE[i] ? 1 : 0.86),
+            .setDisplaySize(18, 18)
+            .setAlpha(lastCleared === REALM_SEQUENCE[i] ? 1 : 0.88),
         );
       } else {
-        stamps.lineStyle(1, filled ? UI_HEX.brass : UI_HEX.frame, filled ? 0.42 : 0.28);
-        stamps.strokeCircle(sx, stampY, 6);
+        stamps.lineStyle(1.2, filled ? UI_HEX.brass : UI_HEX.frame, filled ? 0.55 : 0.38);
+        stamps.strokeCircle(sx, stampY, 7);
         if (filled) {
-          stamps.fillStyle(UI_HEX.brass, lastCleared === REALM_SEQUENCE[i] ? 0.38 : 0.24);
-          stamps.fillCircle(sx, stampY, 3.2);
+          stamps.fillStyle(UI_HEX.brass, lastCleared === REALM_SEQUENCE[i] ? 0.45 : 0.3);
+          stamps.fillCircle(sx, stampY, 3.6);
         }
       }
     }
@@ -1005,8 +1037,7 @@ export class PortalChamberScene extends Phaser.Scene {
     const frame = this.add
       .container(x, y)
       .setDepth(8)
-      .setAlpha(0.46)
-      .setRotation(-0.035);
+      .setAlpha(0.46);
     const g = this.add.graphics();
     g.fillStyle(UI_HEX.brass, 0.035);
     g.fillRoundedRect(-width / 2, -height / 2, width, height, 9);
@@ -1187,6 +1218,7 @@ export class PortalChamberScene extends Phaser.Scene {
       fontSize?: number;
       priority?: number;
       frame?: "banner";
+      depth?: number;
       stationPulse?: StationSpec;
       entryDelayMs?: number;
       idleAlpha?: number;
@@ -1198,6 +1230,7 @@ export class PortalChamberScene extends Phaser.Scene {
       word,
       x,
       y,
+      depth: opts.depth,
       fontSize: opts.fontSize ?? 26,
       priority: opts.priority ?? -2,
       outline: true,
@@ -1316,9 +1349,9 @@ export class PortalChamberScene extends Phaser.Scene {
     }
     this.typingInput.reset();
     const { width, height } = this.scale;
-    const modal = this.add.container(width / 2, height / 2).setDepth(1800);
+    const modal = this.add.container(width / 2, height / 2).setDepth(2500);
     const dim = this.add
-      .rectangle(0, 0, width * 2, height * 2, 0x05050a, 0.76)
+      .rectangle(0, 0, width * 2, height * 2, 0x05050a, 0.84)
       .setInteractive();
     dim.on("pointerdown", () => suppressNextMobileKeyboardFocus());
     const panelW = 560;
@@ -1370,7 +1403,7 @@ export class PortalChamberScene extends Phaser.Scene {
       outline: true,
       frame: "banner",
       clickable: true,
-      depth: 1810,
+      depth: 2510,
       onComplete: () => {
         closeModal(false);
         this.launchPortalTransition(sceneKey, true);
@@ -1385,7 +1418,7 @@ export class PortalChamberScene extends Phaser.Scene {
       outline: true,
       frame: "banner",
       clickable: true,
-      depth: 1810,
+      depth: 2510,
       onComplete: () => {
         closeModal(false);
         this.launchPortalTransition(sceneKey, false);
@@ -1395,11 +1428,13 @@ export class PortalChamberScene extends Phaser.Scene {
       scene: this,
       word: "back",
       x: width / 2,
-      y: height / 2 + 104,
-      fontSize: 20,
-      outline: true,
+      y: height / 2 + 108,
+      fontSize: 22,
+      theme: "parchment",
+      outline: false,
+      noPlate: true,
       clickable: true,
-      depth: 1810,
+      depth: 2510,
       onComplete: () => closeModal(true),
     });
     targets.push(memTarget, trialTarget, backTarget);
@@ -1653,13 +1688,14 @@ export class PortalChamberScene extends Phaser.Scene {
     const target = new TextWordTarget({
       scene: this,
       word: "almanac",
-      x: HUB_STATIONS.almanac.x,
-      y: HUB_STATIONS.almanac.y + 3,
+      x: DESK_REFLECTION_CARD.x,
+      y: 426,
+      depth: 65,
       fontSize: 20,
       priority: -1,
       outline: true,
       frame: "banner",
-      idleAlpha: 0.76,
+      idleAlpha: 0.96,
       onClaim: () => this.focusStation(HUB_STATIONS.almanac),
       onAdvance: () => this.pulseStationTyping(HUB_STATIONS.almanac),
       onComplete: () => {
@@ -2045,6 +2081,19 @@ export class PortalChamberScene extends Phaser.Scene {
       .setDepth(-5);
     sprite.setScale(spec.width / 168, spec.height / 338);
     this.archSprites.set(spec.id, sprite);
+
+    // Subtle stone threshold gradient over the bottom of the arch opening so
+    // active portal swirls melt into the painted floor instead of chopping flat.
+    const threshold = this.add.graphics().setDepth(-4.4);
+    const leftX = spec.x - spec.width / 2 - 4;
+    const width = spec.width + 8;
+    const steps = 8;
+    for (let s = 0; s < steps; s += 1) {
+      const frac = (s + 1) / steps;
+      const stripY = spec.baseY - 48 + s * 6;
+      threshold.fillStyle(0x101116, frac * frac * 0.92);
+      threshold.fillRect(leftX, stripY, width, 7);
+    }
   }
 
   private renderArch(
@@ -2109,15 +2158,16 @@ export class PortalChamberScene extends Phaser.Scene {
       return;
     }
 
-    // state === "next": full-strength painted swirl, animated.
+    // state === "next": realm-tinted painted swirl, animated & feathered into floor.
+    const realmTint = PORTAL_REALM_TINTS[spec.id] ?? 0x84d681;
     if (glow) {
-      this.drawPortalGlow(glow, spec, 0x84d681, 0.48);
+      this.drawPortalGlow(glow, spec, realmTint, 0.42);
       glow.setVisible(true);
     }
     sprite.setVisible(true);
     sprite.setScale(spec.width / 168, spec.height / 338);
-    sprite.clearTint();
-    sprite.setAlpha(1);
+    sprite.setTint(realmTint);
+    sprite.setAlpha(0.95);
     if (!sprite.anims.isPlaying) sprite.play("portal-spin");
   }
 
@@ -2162,19 +2212,20 @@ export class PortalChamberScene extends Phaser.Scene {
     tone: "cleared" | "locked",
   ): void {
     const x = arch.x;
-    const y = arch.baseY + 34;
+    // Anchor wax seals cleanly onto the painted stone arch keystone (not floating on floor).
+    const y = 376;
     const cleared = tone === "cleared";
     const color = cleared ? UI_HEX.brass : 0x4a4352;
-    const alpha = cleared ? 0.42 : 0.24;
+    const alpha = cleared ? 0.56 : 0.28;
 
     if (cleared && this.textures.exists(UI_TEXTURES.waxSeal)) {
       const halo = this.add.graphics().setDepth(-1.1);
-      halo.fillStyle(UI_HEX.brass, 0.16);
+      halo.fillStyle(UI_HEX.brass, 0.22);
       halo.fillCircle(x, y, 22);
       this.add
         .image(x, y, UI_TEXTURES.waxSeal)
-        .setDisplaySize(36, 36)
-        .setAlpha(0.92)
+        .setDisplaySize(38, 38)
+        .setAlpha(0.96)
         .setDepth(-1);
       return;
     }
@@ -2210,42 +2261,37 @@ export class PortalChamberScene extends Phaser.Scene {
     subtitle: string,
     tone: "next" | "cleared" | "locked",
   ): void {
-    const width = tone === "locked" ? 212 : 164;
-    const height = subtitle ? 58 : 42;
-    const y = arch.baseY + (subtitle ? 48 : 34);
-    const isLocked = tone === "locked";
-    const alpha = isLocked ? 0.24 : tone === "next" ? 0.42 : 0.34;
-    const textColor = isLocked
-      ? "#4a4352"
-      : tone === "next"
-        ? "#d9c579"
-        : "#c9a14a";
+    const width = tone === "locked" ? 212 : 182;
+    const height = subtitle ? 56 : 42;
+    const y = arch.baseY + (subtitle ? 36 : 30);
 
-    const g = this.add.graphics().setDepth(-1);
-    g.fillStyle(UI_HEX.panel, alpha);
-    g.fillRoundedRect(arch.x - width / 2, y - height / 2, width, height, 8);
-    g.lineStyle(1, isLocked ? 0x4a4352 : UI_HEX.brass, alpha + 0.2);
-    g.strokeRoundedRect(arch.x - width / 2, y - height / 2, width, height, 8);
+    const container = this.add.container(arch.x, y).setDepth(-0.8);
+    const plate = makeParchmentPlate(this, width, height, {
+      alpha: tone === "locked" ? 0.65 : 0.96,
+    });
+    container.add(plate);
 
-    this.add
-      .text(arch.x, y - (subtitle ? 9 : 1), title, {
-        fontFamily: SERIF,
-        fontSize: isLocked ? "17px" : "16px",
-        fontStyle: "italic",
-        color: textColor,
-      })
-      .setOrigin(0.5)
-      .setDepth(0);
+    container.add(
+      this.add
+        .text(0, subtitle ? -9 : -1, title, {
+          fontFamily: SERIF,
+          fontSize: tone === "locked" ? "16px" : "16px",
+          fontStyle: "italic",
+          color: UI_CSS.ink,
+        })
+        .setOrigin(0.5),
+    );
 
     if (!subtitle) return;
-    this.add
-      .text(arch.x, y + 13, subtitle, {
-        fontFamily: SERIF,
-        fontSize: "14px",
-        color: "#4a4352",
-      })
-      .setOrigin(0.5)
-      .setDepth(0);
+    container.add(
+      this.add
+        .text(0, 11, subtitle, {
+          fontFamily: SERIF,
+          fontSize: "13px",
+          color: UI_CSS.inkSoft,
+        })
+        .setOrigin(0.5),
+    );
   }
 
   private flashPortalForScene(sceneKey: string): void {
@@ -2459,74 +2505,9 @@ export class PortalChamberScene extends Phaser.Scene {
   }
 
   private drawHubStations(): void {
-    this.drawStationPlaque(
-      HUB_STATIONS.desk.x,
-      HUB_STATIONS.desk.y,
-      HUB_STATIONS.desk.width,
-      HUB_STATIONS.desk.height,
-      "runa's desk",
-      { alpha: 0.035, labelAlpha: 0 },
-    );
-    this.drawStationPlaque(
-      HUB_STATIONS.almanac.x,
-      HUB_STATIONS.almanac.y,
-      HUB_STATIONS.almanac.width,
-      HUB_STATIONS.almanac.height,
-      "almanac",
-      { alpha: 0.04, labelAlpha: 0 },
-    );
-    this.drawStationPlaque(
-      HUB_STATIONS.shelf.x,
-      HUB_STATIONS.shelf.y,
-      HUB_STATIONS.shelf.width,
-      HUB_STATIONS.shelf.height,
-      "your shelf",
-      { alpha: 0.055, labelAlpha: 0 },
-    );
-    this.drawStationPlaque(
-      HUB_STATIONS.account.x,
-      HUB_STATIONS.account.y,
-      HUB_STATIONS.account.width,
-      HUB_STATIONS.account.height,
-      "profile",
-      {
-        alpha: 0.07,
-        labelAlpha: 0,
-      },
-    );
-  }
-
-  private drawStationPlaque(
-    x: number,
-    y: number,
-    width: number,
-    height: number,
-    label: string,
-    opts: { alpha?: number; labelAlpha?: number } = {},
-  ): void {
-    const alpha = opts.alpha ?? 0.34;
-    const g = this.add.graphics().setDepth(-2);
-    g.fillStyle(UI_HEX.panel, alpha);
-    g.fillRoundedRect(x - width / 2, y - height / 2, width, height, 8);
-    g.lineStyle(1, UI_HEX.brass, Math.min(0.32, alpha + 0.06));
-    g.strokeRoundedRect(x - width / 2, y - height / 2, width, height, 8);
-
-    cornerTicks(this, width, height, { inset: 5, size: 8, width: 1 })
-      .setPosition(x, y)
-      .setAlpha(Math.min(0.48, alpha + 0.05))
-      .setDepth(-1.9);
-
-    if ((opts.labelAlpha ?? 0.72) <= 0) return;
-    this.add
-      .text(x, y - height / 2 + 9, label, {
-        fontFamily: SERIF,
-        fontSize: "15px",
-        fontStyle: "italic",
-        color: "#8f8161",
-      })
-      .setOrigin(0.5)
-      .setAlpha(opts.labelAlpha ?? 0.72)
-      .setDepth(-1.8);
+    // Nav targets ("runa", "almanac", "shelf", "profile") now mount painted
+    // word ribbons directly over the illustrated chamber furniture, so we skip
+    // faint geometric rectangle plaques behind them.
   }
 
   private pulseStation(station: StationSpec): void {
@@ -3035,15 +3016,15 @@ export class PortalChamberScene extends Phaser.Scene {
     });
   }
 
-  /** Painted Runa stands at her desk on the far left of the hub. */
+  /** Painted Runa stands at her desk on the far left of the hub, clear of Arch 1. */
   private drawRuna(): void {
-    addGroundShadow(this, 420, 982, 170, 26, { depth: -1, alpha: 0.34 });
+    addGroundShadow(this, 336, 928, 166, 26, { depth: -1, alpha: 0.34 });
     const img = this.add
-      .image(420, 975, "runa-sprite")
+      .image(336, 922, "runa-sprite")
       .setOrigin(0.5, 1)
       .setTint(0xf6ead8);
     this.runaSprite = img;
-    img.setScale(360 / img.height);
+    img.setScale(346 / img.height);
     addIdleBreath(this, img, { dy: -4, durationMs: 2200, delayMs: 300 });
     addContainerWake(this, img, {
       kind: "mote",
@@ -3061,17 +3042,17 @@ export class PortalChamberScene extends Phaser.Scene {
     });
   }
 
-  /** Relic icons displayed on the painted cabinet shelves (far right). */
+  /** Relic icons displayed inside an illustrated Curio Cabinet parchment ledger. */
   private drawDisplayShelf(): void {
     const items = this.store.get().satchel;
     this.clearShelfDisplay();
+
+    this.drawShelfGridBacker(items.length);
 
     if (items.length === 0) {
       this.drawShelfEmptyPlate();
       return;
     }
-
-    this.drawShelfGridBacker(items.length);
 
     items.forEach((id, i) => {
       const relic = RELICS[id];
@@ -3079,22 +3060,22 @@ export class PortalChamberScene extends Phaser.Scene {
 
       const ix = SHELF_GRID.startX + (i % SHELF_GRID.cols) * SHELF_GRID.colGap;
       const iy = SHELF_GRID.startY + Math.floor(i / SHELF_GRID.cols) * SHELF_GRID.rowGap;
-      const tile = this.add.container(ix, iy).setDepth(1).setAlpha(0.9);
+      const tile = this.add.container(ix, iy).setDepth(65).setAlpha(0.98);
       this.shelfDisplayObjects.push(tile);
-      this.stageShelfObject(tile, 80 + i * 28);
+      this.stageShelfObject(tile, 80 + i * 24);
       const tileBg = this.add.graphics();
       const half = SHELF_GRID.tileSize / 2;
-      tileBg.fillStyle(UI_HEX.panel, 0.42);
-      tileBg.fillRoundedRect(-half, -half, SHELF_GRID.tileSize, SHELF_GRID.tileSize, 7);
-      tileBg.lineStyle(1, UI_HEX.brass, 0.34);
-      tileBg.strokeRoundedRect(-half, -half, SHELF_GRID.tileSize, SHELF_GRID.tileSize, 7);
+      tileBg.fillStyle(0x231a12, 0.94);
+      tileBg.fillRoundedRect(-half, -half, SHELF_GRID.tileSize, SHELF_GRID.tileSize, 8);
+      tileBg.lineStyle(1.6, UI_HEX.brass, 0.78);
+      tileBg.strokeRoundedRect(-half, -half, SHELF_GRID.tileSize, SHELF_GRID.tileSize, 8);
       tile.add(tileBg);
 
       const icon = satchelIconFor(id);
       if (icon && this.textures.exists(icon.key)) {
         const img = this.add.image(0, 0, icon.key);
         img.setScale(Math.min(SHELF_GRID.iconSize / img.width, SHELF_GRID.iconSize / img.height));
-        img.setAlpha(0.9);
+        img.setAlpha(0.98);
         tile.add(img);
       } else {
         tile.add(
@@ -3102,7 +3083,7 @@ export class PortalChamberScene extends Phaser.Scene {
             .text(0, 0, relic.name.slice(0, 1), {
               fontFamily: SERIF,
               fontSize: "22px",
-              color: "#d6c087",
+              color: "#f3ead2",
             })
             .setOrigin(0.5),
         );
@@ -3116,11 +3097,6 @@ export class PortalChamberScene extends Phaser.Scene {
         align: "top",
         depth: 2300,
       });
-      addIdleBreath(this, tile, {
-        dy: -2,
-        durationMs: 1800 + (i % SHELF_GRID.cols) * 150,
-        delayMs: i * 45,
-      });
     });
   }
 
@@ -3133,50 +3109,67 @@ export class PortalChamberScene extends Phaser.Scene {
   }
 
   private drawShelfEmptyPlate(): void {
-    const width = 180;
-    const height = 42;
-    const x = SHELF_STATION.x;
-    const y = SHELF_STATION.summaryY;
-    const plate = this.add.graphics().setDepth(0);
-    this.shelfDisplayObjects.push(plate);
-    this.stageShelfObject(plate, 35);
-    plate.fillStyle(UI_HEX.panel, 0.34);
-    plate.fillRoundedRect(x - width / 2, y - height / 2, width, height, 8);
-    plate.lineStyle(1, UI_HEX.brass, 0.34);
-    plate.strokeRoundedRect(x - width / 2, y - height / 2, width, height, 8);
-
     const label = this.add
-      .text(x, y, "nothing yet", {
+      .text(CURIO_LEDGER.x, CURIO_LEDGER.y + 16, "no keepsakes carried yet", {
         fontFamily: SERIF,
-        fontSize: "17px",
+        fontSize: "19px",
         fontStyle: "italic",
-        color: "#8f8161",
+        color: UI_CSS.inkSoft,
       })
       .setOrigin(0.5)
-      .setDepth(1);
+      .setDepth(65);
     this.shelfDisplayObjects.push(label);
     this.stageShelfObject(label, 70);
   }
 
-  private drawShelfGridBacker(itemCount: number): void {
-    const rows = Math.ceil(itemCount / SHELF_GRID.cols);
-    const width = SHELF_GRID.colGap * (SHELF_GRID.cols - 1) + SHELF_GRID.tileSize + 24;
-    const height = SHELF_GRID.rowGap * Math.max(0, rows - 1) + SHELF_GRID.tileSize + 26;
-    const x = SHELF_GRID.startX + ((SHELF_GRID.cols - 1) * SHELF_GRID.colGap) / 2;
-    const y = SHELF_GRID.startY + ((rows - 1) * SHELF_GRID.rowGap) / 2;
-    const backer = this.add.graphics().setDepth(-1);
-    this.shelfDisplayObjects.push(backer);
-    this.stageShelfObject(backer, 35);
-    backer.fillStyle(UI_HEX.panel, 0.18);
-    backer.fillRoundedRect(x - width / 2, y - height / 2, width, height, 10);
-    backer.lineStyle(1, UI_HEX.brass, 0.22);
-    backer.strokeRoundedRect(x - width / 2, y - height / 2, width, height, 10);
+  private drawShelfGridBacker(_itemCount: number): void {
+    const { x, y, width, height } = CURIO_LEDGER;
+    const card = this.add.container(x, y).setDepth(60).setAlpha(0.99);
+    this.shelfDisplayObjects.push(card);
+    this.stageShelfObject(card, 35);
 
-    for (let row = 0; row < rows; row++) {
-      const railY = SHELF_GRID.startY + row * SHELF_GRID.rowGap + SHELF_GRID.tileSize / 2 + 9;
-      backer.lineStyle(1, UI_HEX.brass, 0.13);
-      backer.lineBetween(x - width / 2 + 16, railY, x + width / 2 - 16, railY);
+    const shadow = this.add.graphics();
+    shadow.fillStyle(0x050408, 0.48);
+    shadow.fillRoundedRect(-width / 2 + 6, -height / 2 + 8, width, height, 12);
+    card.add(shadow);
+
+    const plate = makeParchmentPlate(this, width, height, { alpha: 0.99 });
+    card.add(plate);
+
+    if (this.textures.exists(UI_TEXTURES.waxSeal)) {
+      card.add(
+        this.add
+          .image(width / 2 - 42, -height / 2 + 40, UI_TEXTURES.waxSeal)
+          .setDisplaySize(42, 42)
+          .setAlpha(0.94),
+      );
     }
+
+    card.add(
+      this.add
+        .text(0, -height / 2 + 44, "Curio Cabinet", {
+          fontFamily: SERIF,
+          fontSize: "26px",
+          fontStyle: "bold",
+          color: UI_CSS.ink,
+        })
+        .setOrigin(0.5),
+    );
+
+    const rule = this.add.graphics();
+    rule.lineStyle(1.4, UI_HEX.frame, 0.36);
+    rule.lineBetween(-width / 2 + 34, -height / 2 + 72, width / 2 - 34, -height / 2 + 72);
+    card.add(rule);
+
+    const footer = this.add
+      .text(0, height / 2 - 36, "hover a keepsake to read its tale", {
+        fontFamily: SERIF,
+        fontSize: "14px",
+        fontStyle: "italic",
+        color: UI_CSS.inkSoft,
+      })
+      .setOrigin(0.5);
+    card.add(footer);
   }
 
   private stageShelfObject(
@@ -3396,9 +3389,8 @@ export class PortalChamberScene extends Phaser.Scene {
   }
 }
 
-// Stagger portal typing targets inside their painted arch surfaces so the words
-// belong to the portal instead of hovering above the room.
-function archTargetY(arch: ArchSpec, archIndex: number): number {
-  const surfaceCenter = arch.baseY - arch.height * 0.5;
-  return surfaceCenter + (archIndex % 2 === 0 ? 30 : -26);
+// Align all five portal labels evenly inside their stone arches, well above
+// Wren's hood and completely clear of Runa beside the desk.
+function archTargetY(_arch: ArchSpec, _archIndex: number): number {
+  return 530;
 }

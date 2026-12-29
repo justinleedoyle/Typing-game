@@ -114,8 +114,8 @@ export class OneShotInvoker<E> {
     this.compact = config.compact === true;
     this.wordScale = Math.min(1.25, getWordSizeScale());
     this.barW = this.compact ? Math.round(126 * this.wordScale) : BAR_W;
-    this.barY = this.compact ? 22 : 18;
-    this.wordSize = this.compact ? 22 : 30;
+    this.barY = this.compact ? 20 : 18;
+    this.wordSize = this.compact ? 20 : 30;
     if (config.available.length === 0) return; // inert — no relics
 
     const { scene } = config;
@@ -166,14 +166,14 @@ export class OneShotInvoker<E> {
       .setDepth(1500)
       .setAlpha(0); // hidden until a wave is live
 
-    const titleY = this.compact ? -24 : -34;
-    const wordOffsetY = this.compact ? 1 : -8;
+    const titleY = this.compact ? -20 : -34;
+    const wordOffsetY = this.compact ? 0 : -8;
 
     // Compact (console band): a card plate behind the title/word/bar so each
     // one-shot reads as a distinct, pickable card sitting in the band.
     if (this.compact) {
-      const cw = this.barW + 34;
-      const ch = 74;
+      const cw = this.barW + 30;
+      const ch = 64;
       const card = framedPlate(scene, cw, ch, {
         fill: UI_HEX.panel,
         fillAlpha: 0.92,
@@ -181,10 +181,10 @@ export class OneShotInvoker<E> {
         borderWidth: 1,
         radius: 7,
       });
-      const ticks = cornerTicks(scene, cw, ch, { inset: 5, size: 7, width: 1 });
+      const ticks = cornerTicks(scene, cw, ch, { inset: 4, size: 6, width: 1 });
       const readyRail = scene.add.graphics().setAlpha(0);
       readyRail.fillStyle(UI_HEX.ember, 0.74);
-      readyRail.fillRoundedRect(-cw / 2 + 12, -ch / 2 + 7, cw - 24, 3, 2);
+      readyRail.fillRoundedRect(-cw / 2 + 10, -ch / 2 + 5, cw - 20, 3, 2);
       container.add(card);
       container.add(ticks);
       container.add(readyRail);
@@ -205,8 +205,8 @@ export class OneShotInvoker<E> {
   ): Widget {
     const inv = INVOCATIONS[effect];
     const { scene } = this.cfg;
-    const cardW = this.compact ? this.barW + 34 : this.barW + 90;
-    const cardH = this.compact ? 74 : 92;
+    const cardW = this.compact ? this.barW + 30 : this.barW + 90;
+    const cardH = this.compact ? 64 : 92;
     const titleText = scene.add
       .text(0, titleY, inv.title, {
         fontFamily: SERIF,

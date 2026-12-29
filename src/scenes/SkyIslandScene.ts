@@ -85,6 +85,7 @@ import {
 import { makeParchmentPlate, UI_TEXTURES } from "../game/ui/uiTheme";
 import { loadTextureOnce, preloadPortraitBusts } from "../game/assets";
 import { attachLoadingOverlay } from "../game/ui/loadingOverlay";
+import { mountRealmBackdrop, REALM_STAGES, SAFE_ZONES } from "../game/stageLayout";
 import skyIslandBackdrop from "../../art/references/sky-island-clean.webp";
 import lanternSpiritSprite from "../../art/sky/lantern-spirit.webp";
 import lanternLighterSprite from "../../art/sky/lantern-lighter.webp";
@@ -113,17 +114,15 @@ const FIRST_SPIRIT_LANTERN_SOURCES = [
   { x: 1200, y: 400 },
 ] as const;
 // Painted Scholar Etta — a small amber book-spirit child shown during her side
-// encounter. Smallish (~280px) and translucent (resting alpha 0.9). Positioning
-// is tune-later: left of centre (x≈520) so she's clear of the centred typed
-// targets, depth above the backdrop (-100) and below the narration band (y≈150).
-const ETTA_SPRITE_HEIGHT = 280;
+// encounter. Positioned on the exposed grassy plaza left of centre.
+const ETTA_SPRITE_HEIGHT = 240;
 const ETTA_SPRITE_X = 520;
-const ETTA_SPRITE_Y = 760;
+const ETTA_SPRITE_Y = 655;
 const ETTA_SPRITE_DEPTH = 50;
 const ETTA_RESTING_ALPHA = 0.9;
-const LIGHTER_SPRITE_HEIGHT = 188;
+const LIGHTER_SPRITE_HEIGHT = 224;
 const LIGHTER_SPRITE_X = 1288;
-const LIGHTER_SPRITE_Y = 750;
+const LIGHTER_SPRITE_Y = 645;
 const LIGHTER_SPRITE_DEPTH = 42;
 const LIGHTER_RESTING_ALPHA = 0.94;
 
@@ -154,10 +153,10 @@ interface LanternSpirit {
 /** Path exploration words: traversal moments */
 const PATH_BEATS = ["balance", "lantern", "stepping"] as const;
 const SKY_WREN_STAGE_X = 960;
-const SKY_WREN_STAGE_Y = 826;
-const SKY_BALANCE_CUE_Y = 776;
-const SKY_LANTERN_CUE_Y = 640;
-const SKY_STEPPING_CUE_Y = 788;
+const SKY_WREN_STAGE_Y = 665;
+const SKY_BALANCE_CUE_Y = 625;
+const SKY_LANTERN_CUE_Y = 530;
+const SKY_STEPPING_CUE_Y = 635;
 
 /** Lantern-Lighter typed conversation */
 const LIGHTER_LINE_1 =
@@ -381,11 +380,11 @@ export class SkyIslandScene extends Phaser.Scene {
 
   create(): void {
     this.cameras.main.fadeIn(600, 26, 16, 8);
-    const backdrop = this.add
-      .image(0, 0, "sky-island-backdrop")
-      .setOrigin(0)
-      .setDisplaySize(this.scale.width, this.scale.height)
-      .setDepth(-100);
+    const backdrop = mountRealmBackdrop(
+      this,
+      "sky-island-backdrop",
+      REALM_STAGES["sky-island"],
+    );
     addBackdropDrift(this, backdrop, { durationMs: 17500, driftX: -2, driftY: -6 });
     addAmbientDrift(this, {
       kind: "mote",
@@ -803,8 +802,8 @@ export class SkyIslandScene extends Phaser.Scene {
     });
     this.setAmbientLanternFieldAlpha(0.12, 520);
     this.showPathCue("balance");
-    this.time.delayedCall(780, () => this.stageWrenAtPathEntrance());
-    this.time.delayedCall(1500, () => this.runPathBeats(0));
+    this.time.delayedCall(480, () => this.stageWrenAtPathEntrance());
+    this.time.delayedCall(1000, () => this.runPathBeats(0));
   }
 
   /** Three exploration beats: balance / lantern / stepping */
@@ -892,18 +891,18 @@ export class SkyIslandScene extends Phaser.Scene {
 
     switch (beat) {
       case "balance":
-        return { x: cue.x - 112, y: cue.y + 56 };
+        return { x: cue.x - 112, y: cue.y + 24 };
       case "lantern":
-        return { x: cue.x - 92, y: cue.y + 92 };
+        return { x: cue.x - 92, y: cue.y + 110 };
       case "stepping":
-        return { x: cue.x + 146, y: cue.y + 38 };
+        return { x: cue.x + 146, y: cue.y + 20 };
     }
   }
 
   private stageWrenAtPathEntrance(): void {
     const cue = this.pathCue;
     if (!cue?.scene) return;
-    this.moveWrenTo(cue.x - 36, cue.y + 60, {
+    this.moveWrenTo(cue.x - 36, cue.y + 24, {
       durationMs: 840,
       quiet: true,
     });
@@ -963,11 +962,14 @@ export class SkyIslandScene extends Phaser.Scene {
   private drawBalanceBridgeCue(): Phaser.GameObjects.Container {
     const c = this.add
       .container(this.scale.width / 2 - 92, SKY_BALANCE_CUE_Y)
-      .setDepth(-1)
+      .setDepth(-2)
       .setAlpha(0);
     if (this.textures.exists("sky-prop-bridge")) {
       c.add(addLocalGroundShadow(this, 310, 30, { x: -135, y: 24, alpha: 0.22 }));
-      const bridge = this.add.image(-142, 6, "sky-prop-bridge").setOrigin(0.5, 0.5);
+      const bridge = this.add
+        .image(-142, 6, "sky-prop-bridge")
+        .setOrigin(0.5, 0.5)
+        .setTint(REALM_STAGES["sky-island"].propTint);
       bridge.setScale(350 / bridge.width);
       c.add(bridge);
       return c;
@@ -1163,10 +1165,13 @@ export class SkyIslandScene extends Phaser.Scene {
   }
 
   private drawSteppingStonesCue(): Phaser.GameObjects.Container {
-    const c = this.add.container(this.scale.width / 2 + 36, SKY_STEPPING_CUE_Y).setDepth(-1).setAlpha(0);
+    const c = this.add.container(this.scale.width / 2 + 36, SKY_STEPPING_CUE_Y).setDepth(-2).setAlpha(0);
     if (this.textures.exists("sky-prop-flagstones")) {
       c.add(addLocalGroundShadow(this, 310, 26, { y: 26, alpha: 0.22 }));
-      const stonesImg = this.add.image(0, 6, "sky-prop-flagstones").setOrigin(0.5, 0.5);
+      const stonesImg = this.add
+        .image(0, 6, "sky-prop-flagstones")
+        .setOrigin(0.5, 0.5)
+        .setTint(REALM_STAGES["sky-island"].propTint);
       stonesImg.setScale(340 / stonesImg.width);
       c.add(stonesImg);
       return c;
@@ -3407,7 +3412,11 @@ export class SkyIslandScene extends Phaser.Scene {
 
     return {
       x: Phaser.Math.Clamp(body.x + side * lateral, xInset, width - xInset),
-      y: Phaser.Math.Clamp(body.y + sourceOffsetY - lift, 280, height - 410),
+      y: Phaser.Math.Clamp(
+        body.y + sourceOffsetY - lift,
+        Math.max(SAFE_ZONES.wordMinY, 210),
+        Math.min(SAFE_ZONES.wordMaxY, height - 340),
+      ),
     };
   }
 

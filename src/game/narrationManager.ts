@@ -12,6 +12,7 @@ import Phaser from "phaser";
 import { duckMusic, getAudioContext, getBusVolumes, getVoiceBus, isAudioMuted } from "../audio/context";
 import { getRunaLine } from "../audio/runaLines";
 import { playVoiceBlips, stopVoiceBlips } from "../audio/voiceBlips";
+import { setMobileNarration } from "./mobilePromptBridge";
 import { PALETTE, SERIF } from "./palette";
 import {
   isNineSlicePlate,
@@ -245,10 +246,10 @@ export class NarrationManager {
     }
 
     if (this.speakerBg && this.speakerText && this.speakerText.visible) {
-      const tabW = Math.max(SPEAKER_TAB_MIN_W, this.speakerText.width + SPEAKER_TAB_PAD_X);
-      const tabH = Math.max(28, this.speakerText.height + 10);
+      const tabW = Math.max(SPEAKER_TAB_MIN_W, this.speakerText.width + 32);
+      const tabH = 30;
       const tabX = -w / 2 + (usesPainted ? 44 : 28);
-      const tabY = -h / 2 - tabH / 2 + 6;
+      const tabY = -h / 2 - tabH + 8;
       this.speakerBg.clear();
       this.speakerBg.fillStyle(0x1e1710, 0.98);
       this.speakerBg.fillRoundedRect(tabX, tabY, tabW, tabH, 6);
@@ -268,18 +269,14 @@ export class NarrationManager {
     }
     const label = this.formatSpeakerName(name);
     this.speakerText
-      .setFontSize(label.includes("\n") ? 14 : 17)
+      .setFontSize(16)
       .setText(label)
       .setVisible(true);
     this.speakerBg.setVisible(true);
   }
 
   private formatSpeakerName(name: string): string {
-    if (name.length <= 12) return name;
-    if (name.includes("-")) return name.replace("-", "-\n");
-    const words = name.split(/\s+/);
-    if (words.length > 1) return `${words[0]}\n${words.slice(1).join(" ")}`;
-    return name;
+    return name.trim();
   }
 
   /** Render a canonical Runa line by ID. Falls back to sayRaw() if the ID is
@@ -317,6 +314,7 @@ export class NarrationManager {
     if (this.framed) this.setSpeaker(speakerName);
     if (this.framed) this.redrawCard();
     if (text) this.onSpeak?.(speakerName, text);
+    setMobileNarration(speakerName, text);
     const root = this.container ?? this.text;
     this.scene.tweens.killTweensOf(root);
     root.setAlpha(0);
@@ -347,6 +345,7 @@ export class NarrationManager {
       this.cardCorners?.clear();
     }
     this.onSpeak?.(null, "");
+    setMobileNarration(null, "");
     root.setAlpha(0);
   }
 

@@ -8,6 +8,7 @@
 // word, the target releases entirely and you're back to free buffer typing.
 // Escape always releases the claim entirely (panic abort).
 
+import { setMobileActiveWord } from "./mobilePromptBridge";
 import { missReleasesClaim, missResetsProgress } from "./purist";
 import type { SaveStore } from "./saveState";
 import { SessionStats } from "./sessionStats";
@@ -82,6 +83,7 @@ const MAX_LATENCY_MS = 3000;
 export class TypingInputController {
   private targets: WordTarget[] = [];
   private claimed: WordTarget | null = null;
+  private claimedTyped = "";
   private typingBuffer = "";
   /** Parallel to typingBuffer but case-preserved. Used to narrow against
    *  case-sensitive targets via rawRemaining(). Always kept in sync with
@@ -124,12 +126,14 @@ export class TypingInputController {
 
   register(target: WordTarget): void {
     this.targets.push(target);
+    this.syncMobileWord();
   }
 
   unregister(target: WordTarget): void {
     const i = this.targets.indexOf(target);
     if (i >= 0) this.targets.splice(i, 1);
     if (this.claimed === target) this.releaseClaim();
+    this.syncMobileWord();
   }
 
   /** Drop every registered target. Call on scene shutdown. */
@@ -141,6 +145,7 @@ export class TypingInputController {
     this.pendingMods = null;
     this.lastKeyAt = null;
     this.stats.reset();
+    this.syncMobileWord();
   }
 
   /** Drop active targets without resetting rolling SessionStats (for wave/temple retries). */
@@ -150,6 +155,7 @@ export class TypingInputController {
     this.typingBuffer = "";
     this.rawTypingBuffer = "";
     this.pendingMods = null;
+    this.syncMobileWord();
   }
 
   /** True when a target is currently claimed (prefix matched, mid-word). */
@@ -170,6 +176,8 @@ export class TypingInputController {
    *  doesn't support resetCursor. */
   resetClaimedProgress(): void {
     this.claimed?.resetCursor?.();
+    this.claimedTyped = "";
+    this.syncMobileWord();
   }
 
   /** Current unconfirmed typed prefix (before a target is claimed). */
@@ -192,6 +200,8 @@ export class TypingInputController {
     if (char === "Backspace") {
       if (this.claimed) {
         if (this.claimed.reverse?.()) {
+          this.claimedTyped = this.claimedTyped.slice(0, -1);
+          this.syncMobileWord();
           return true;
         }
         this.releaseClaim();
@@ -199,6 +209,7 @@ export class TypingInputController {
         this.rawTypingBuffer = "";
         this.pendingMods = null;
         this.refreshCandidateDisplay();
+        this.syncMobileWord();
         return true;
       }
       if (this.typingBuffer.length > 0) {
@@ -206,6 +217,7 @@ export class TypingInputController {
         this.rawTypingBuffer = this.rawTypingBuffer.slice(0, -1);
         if (this.typingBuffer.length === 0) this.pendingMods = null;
         this.refreshCandidateDisplay();
+        this.syncMobileWord();
         return true;
       }
       return false;
@@ -219,6 +231,7 @@ export class TypingInputController {
         this.rawTypingBuffer = "";
         this.pendingMods = null;
         this.refreshCandidateDisplay();
+        this.syncMobileWord();
         return true;
       }
       if (this.typingBuffer.length > 0) {
@@ -226,6 +239,7 @@ export class TypingInputController {
         this.rawTypingBuffer = "";
         this.pendingMods = null;
         this.refreshCandidateDisplay();
+        this.syncMobileWord();
         return true;
       }
       return false;
@@ -259,12 +273,15 @@ export class TypingInputController {
 
       if (inputChar === expectedRaw) {
         this.claimed.advance();
+        this.claimedTyped += inputChar;
         this.lastKeyAt = now;
         this.store?.recordKeystroke(expected.toLowerCase(), true, latencyMs);
         this.stats.record(true);
         this.onCorrectChar?.(ch);
         if (this.claimed.isComplete()) {
           this.completeClaimed();
+        } else {
+          this.syncMobileWord();
         }
         return true;
       }
@@ -285,9 +302,13 @@ export class TypingInputController {
         } else if (this.claimed.resetWordCursor) {
           // Standard mode on multi-word phrases resets only the current word.
           this.claimed.resetWordCursor();
+          const lastSpace = this.claimedTyped.lastIndexOf(" ");
+          this.claimedTyped = lastSpace >= 0 ? this.claimedTyped.slice(0, lastSpace + 1) : "";
         } else {
           this.claimed.resetCursor?.();
+          this.claimedTyped = "";
         }
+        this.syncMobileWord();
       }
       return true;
     }
@@ -374,6 +395,7 @@ export class TypingInputController {
     claimMods: ClaimMods,
   ): void {
     this.claimed = target;
+    this.claimedTyped = buffer;
     this.pendingMods = null;
     this.typingBuffer = "";
     this.rawTypingBuffer = "";
@@ -386,6 +408,8 @@ export class TypingInputController {
     this.dimOthers(true);
     if (target.isComplete()) {
       this.completeClaimed();
+    } else {
+      this.syncMobileWord();
     }
   }
 
@@ -429,25 +453,51 @@ export class TypingInputController {
       t.setCandidate?.(isCandidate);
       t.setDimmed(this.typingBuffer.length > 0 && !isCandidate);
     }
+    this.syncMobileWord();
   }
 
   private completeClaimed(): void {
     if (!this.claimed) return;
     const completed = this.claimed;
     this.claimed = null;
+    this.claimedTyped = "";
     this.lastKeyAt = null;
     this.dimOthers(false);
     this.unregister(completed);
     completed.onComplete();
+    this.syncMobileWord();
   }
 
   private releaseClaim(): void {
     if (!this.claimed) return;
     const released = this.claimed;
     this.claimed = null;
+    this.claimedTyped = "";
     this.lastKeyAt = null;
     released.onRelease();
     this.dimOthers(false);
+    this.syncMobileWord();
+  }
+
+  private syncMobileWord(): void {
+    if (this.claimed) {
+      const rem =
+        this.claimed.caseSensitive?.() === true && this.claimed.rawRemaining
+          ? this.claimed.rawRemaining()
+          : this.claimed.remaining();
+      setMobileActiveWord(this.claimedTyped, rem);
+      return;
+    }
+    const pool =
+      this.typingBuffer.length > 0
+        ? this.findCandidates(this.typingBuffer, this.rawTypingBuffer)
+        : this.targets.filter((t) => !t.isComplete());
+    const hints = pool
+      .slice()
+      .sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0))
+      .slice(0, 3)
+      .map((t) => (t.caseSensitive?.() === true && t.rawRemaining ? t.rawRemaining() : t.remaining()));
+    setMobileActiveWord(this.typingBuffer, "", hints);
   }
 
   private dimOthers(dim: boolean): void {

@@ -102,6 +102,9 @@ export interface TextWordTargetOptions {
   /** Optional low-emphasis resting alpha. The word brightens while claimed or
    *  candidate-matched, then settles back to this value. */
   idleAlpha?: number;
+  /** Suppress the painted dark ribbon plate behind outlined in-world words
+   *  (e.g. parchment modals or bespoke boss title treatments). */
+  noPlate?: boolean;
   /** Allow clicking/tapping the word directly as an accessibility fallback for
    *  menu/navigation options and choice banners. Auto-enabled for frame:"banner". */
   clickable?: boolean;
@@ -236,13 +239,18 @@ export class TextWordTarget implements WordTarget {
       this.typedText.setStroke("#0b0a0f", 5);
       this.remainingText.setStroke("#0b0a0f", 5);
     }
-    // Painted dark word ribbon behind standalone combat/high-contrast words.
-    // Generous horizontal padding clears the hammered-brass rivet end-caps.
-    if ((opts.highContrastPlate || useCompactHighContrastPlates()) && opts.frame !== "banner" && !this.isParchment) {
-      const pw = Math.max(150, this.remainingText.width + 104);
-      const ph = Math.max(50, this.remainingText.height + 24);
+    // Painted dark word ribbon behind outlined / combat / high-contrast words so
+    // in-world prompts read as storybook nameplates instead of stray floating text.
+    if (
+      (opts.outline || opts.highContrastPlate || useCompactHighContrastPlates()) &&
+      opts.frame !== "banner" &&
+      !this.isParchment &&
+      !opts.noPlate
+    ) {
+      const pw = Math.max(136, this.remainingText.width + 88);
+      const ph = Math.max(44, this.remainingText.height + 20);
       const plate = makeWordRibbon(opts.scene, pw, ph, {
-        alpha: prefs.highContrastPlates ? 0.98 : 0.92,
+        alpha: prefs.highContrastPlates ? 0.98 : 0.88,
       });
       this.plateObject = plate;
       this.container.addAt(plate, 0);

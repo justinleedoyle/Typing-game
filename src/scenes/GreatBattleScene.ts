@@ -79,6 +79,7 @@ import type { DevFinalePhase } from "../game/devUnlock";
 import { loadTextureOnce, preloadPortraitBusts } from "../game/assets";
 import { attachLoadingOverlay } from "../game/ui/loadingOverlay";
 import { playCameraPunch, playHitStop } from "../game/vfx";
+import { mountRealmBackdrop, REALM_STAGES } from "../game/stageLayout";
 import greatBattleBackdrop from "../../art/references/great-battle-clean.webp";
 import againScarProp from "../../art/battle/props/again-scar.webp";
 import runaPortrait from "../../art/runa/runa-front.webp";
@@ -114,13 +115,13 @@ interface BattleSceneData {
 const WAVE_CANDLES = 3;
 const WALL_WARD = {
   x: 960,
-  y: 824,
+  y: 865,
   width: 960,
   height: 88,
 } as const;
-const QUIET_LORD_FOOT_Y = 660;
-const QUIET_LORD_AURA_Y = QUIET_LORD_FOOT_Y - 250;
-const QUIET_LORD_NAME_Y = QUIET_LORD_FOOT_Y - 280;
+const QUIET_LORD_FOOT_Y = 825;
+const QUIET_LORD_AURA_Y = QUIET_LORD_FOOT_Y - 220;
+const QUIET_LORD_NAME_Y = QUIET_LORD_FOOT_Y - 240;
 const QUIET_LORD_CLAIM_Y = QUIET_LORD_FOOT_Y - 70;
 const QUIET_LORD_HIT_Y = QUIET_LORD_FOOT_Y - 52;
 const FINAL_AGAIN_FONT_SIZE = 64;
@@ -697,11 +698,11 @@ export class GreatBattleScene extends Phaser.Scene {
   create(): void {
     this.cameras.main.fadeIn(700, 11, 10, 15);
 
-    const backdrop = this.add
-      .image(0, 0, "great-battle-backdrop")
-      .setOrigin(0)
-      .setDisplaySize(this.scale.width, this.scale.height)
-      .setDepth(-100);
+    const backdrop = mountRealmBackdrop(
+      this,
+      "great-battle-backdrop",
+      REALM_STAGES["great-battle"],
+    );
     addBackdropDrift(this, backdrop, { durationMs: 21000, driftX: -5, driftY: -3 });
     addAmbientDrift(this, {
       kind: "ash",
@@ -791,8 +792,8 @@ export class GreatBattleScene extends Phaser.Scene {
 
     // Candle HUD, docked centered inside the left carved shelf beside Runa.
     const satchel = this.effectiveSatchel();
-    const meterY = band.bandTopY + 114;
-    const candleX = 310;
+    const meterY = band.bandTopY + 90;
+    const candleX = 278;
     this.candleGroup = this.add.container(candleX, meterY).setDepth(1500).setScrollFactor(0);
     const finaleHudLabel: Phaser.Types.GameObjects.Text.TextStyle = {
       fontFamily: SERIF,
@@ -801,7 +802,7 @@ export class GreatBattleScene extends Phaser.Scene {
       color: "#a59b89",
     };
     const candleLabel = this.add
-      .text(candleX, band.bandTopY + 58, "candles", finaleHudLabel)
+      .text(candleX, band.bandTopY + 48, "candles", finaleHudLabel)
       .setOrigin(0.5)
       .setDepth(1500)
       .setScrollFactor(0);
@@ -1938,10 +1939,6 @@ export class GreatBattleScene extends Phaser.Scene {
     const base = this.add.graphics();
     base.fillStyle(0x15100d, 0.28);
     base.fillEllipse(0, 23, WALL_WARD.width * 0.9, 28);
-    base.fillStyle(UI_HEX.panel, 0.22);
-    base.fillRoundedRect(-WALL_WARD.width / 2 + 74, 5, WALL_WARD.width - 148, 18, 8);
-    base.lineStyle(2, UI_HEX.brass, 0.3);
-    base.strokeRoundedRect(-WALL_WARD.width / 2 + 74, 5, WALL_WARD.width - 148, 18, 8);
     base.lineStyle(1, 0x8b6ad8, 0.18);
     base.lineBetween(-WALL_WARD.width / 2 + 116, 14, WALL_WARD.width / 2 - 116, 14);
     base.lineStyle(2, UI_HEX.brass, 0.22);
@@ -2031,12 +2028,24 @@ export class GreatBattleScene extends Phaser.Scene {
       ease: "Sine.easeIn",
       onComplete: () => ward.destroy(),
     });
-    this.dismissWrenDefender(durationMs);
+    // Keep Wren visible facing the Quiet Lord through Phases 2–3 instead of
+    // vanishing when the Phase 1 wall drops.
+    if (this.wrenDefender?.scene) {
+      this.tweens.add({
+        targets: this.wrenDefender,
+        x: 620,
+        y: WALL_WARD.y,
+        duration: Math.max(260, durationMs),
+        ease: "Sine.easeInOut",
+      });
+    } else {
+      this.drawWrenDefender(620, WALL_WARD.y, 6);
+    }
   }
 
   private drawWrenDefender(
     x: number = WALL_WARD.x,
-    y: number = WALL_WARD.y + 10,
+    y: number = WALL_WARD.y,
     depth: number = 1.8,
   ): void {
     this.dismissWrenDefender(0);
@@ -2134,16 +2143,16 @@ export class GreatBattleScene extends Phaser.Scene {
     const hasArt = this.textures.exists(UI_TEXTURES.hudCandle);
     for (let i = 0; i < WAVE_CANDLES; i++) {
       const lit = i < this.candles;
-      const x = (i - (WAVE_CANDLES - 1) / 2) * (hasArt ? 54 : 26);
+      const x = (i - (WAVE_CANDLES - 1) / 2) * (hasArt ? 46 : 26);
       if (hasArt) {
         if (lit) {
           const glow = this.add.graphics();
           glow.fillStyle(0xf6c25b, 0.28);
-          glow.fillCircle(x, -18, 28);
+          glow.fillCircle(x, -14, 22);
           this.candleGroup.add(glow);
         }
-        const img = this.add.image(x, 30, UI_TEXTURES.hudCandle).setOrigin(0.5, 1);
-        img.setScale(68 / Math.max(1, img.height));
+        const img = this.add.image(x, 18, UI_TEXTURES.hudCandle).setOrigin(0.5, 1);
+        img.setScale(48 / Math.max(1, img.height));
         if (!lit) {
           img.setTint(0x524942).setAlpha(0.4);
         }
@@ -2210,24 +2219,42 @@ export class GreatBattleScene extends Phaser.Scene {
         ? "finale-ally-magnus"
         : "finale-ally-sibling";
     const specs: Array<{ id: string; key: string; required: boolean; x: number; y: number; h: number }> = [
-      { id: "huntress", key: "finale-ally-huntress", required: satchel.includes("hunters-horn"), x: 240, y: 806, h: 162 },
-      { id: "olin", key: "finale-ally-olin", required: satchel.includes("quiet-chant"), x: 356, y: 814, h: 154 },
-      { id: "aurland", key: "finale-ally-aurland", required: satchel.includes("king-aurland") || satchel.includes("trident-token"), x: 474, y: 804, h: 168 },
-      { id: "forn", key: "finale-ally-forn", required: satchel.includes("bellows-hammer"), x: 1446, y: 812, h: 164 },
-      { id: "etta", key: "finale-ally-etta", required: satchel.includes("ettas-ledger"), x: 1564, y: 814, h: 148 },
-      { id: "ghost-king", key: "finale-ally-ghost-king", required: satchel.includes("ghost-kings-promise"), x: 1692, y: 800, h: 184 },
-      { id: "sibling", key: siblingKey, required: true, x: 140, y: 822, h: 148 },
+      { id: "sibling", key: siblingKey, required: true, x: 140, y: 862, h: 148 },
+      { id: "huntress", key: "finale-ally-huntress", required: satchel.includes("hunters-horn"), x: 245, y: 838, h: 162 },
+      { id: "olin", key: "finale-ally-olin", required: satchel.includes("quiet-chant"), x: 358, y: 856, h: 154 },
+      { id: "aurland", key: "finale-ally-aurland", required: satchel.includes("king-aurland") || satchel.includes("trident-token"), x: 472, y: 830, h: 168 },
+      { id: "forn", key: "finale-ally-forn", required: satchel.includes("bellows-hammer"), x: 1446, y: 836, h: 164 },
+      { id: "etta", key: "finale-ally-etta", required: satchel.includes("ettas-ledger"), x: 1568, y: 858, h: 148 },
+      { id: "ghost-king", key: "finale-ally-ghost-king", required: satchel.includes("ghost-kings-promise"), x: 1696, y: 826, h: 184 },
     ];
     for (const s of specs) {
       if (!s.required || !this.textures.exists(s.key)) continue;
+      const shadow = addLocalGroundShadow(this, s.id === "ghost-king" ? 116 : 92, 18, {
+        x: s.x,
+        y: s.y + 4,
+        alpha: s.id === "ghost-king" ? 0.24 : 0.34,
+      }).setDepth(1.3);
+      shadow.setAlpha(0);
+      this.tweens.add({
+        targets: shadow,
+        alpha: s.id === "ghost-king" ? 0.24 : 0.34,
+        duration: 750,
+        ease: "Sine.easeOut",
+      });
       const img = this.add.image(s.x, s.y, s.key).setOrigin(0.5, 1).setDepth(1.5).setAlpha(0);
       img.setScale(s.h / img.height);
-      if (s.id !== "ghost-king" && s.id !== "etta") {
-        img.setTint(0xe0d6e4);
+      const targetAlpha =
+        s.id === "etta" ? 0.85 : s.id === "ghost-king" ? 0.82 : 0.92;
+      if (s.id === "etta") {
+        img.setTint(0xd8c89c);
+      } else if (s.id === "ghost-king") {
+        img.setTint(0x9ebec8);
+      } else {
+        img.setTint(0xbeb4cc);
       }
       if (s.x > this.scale.width / 2) img.setFlipX(true);
       this.allySprites.set(s.id, img);
-      this.tweens.add({ targets: img, alpha: 0.9, duration: 750, ease: "Sine.easeOut" });
+      this.tweens.add({ targets: img, alpha: targetAlpha, duration: 750, ease: "Sine.easeOut" });
       addIdleBreath(this, img, { dy: -2.5, durationMs: 2200 + Math.random() * 600 });
     }
   }
@@ -3502,10 +3529,8 @@ export class GreatBattleScene extends Phaser.Scene {
     this.quietLordContainer = this.add.container(this.scale.width / 2, 0).setDepth(4);
 
     const aura = this.add.graphics();
-    aura.fillStyle(forceDuel ? 0x26324d : 0x2a2038, forceDuel ? 0.22 : 0.14);
+    aura.fillStyle(forceDuel ? 0x26324d : 0x2a2038, forceDuel ? 0.16 : 0.1);
     aura.fillEllipse(0, QUIET_LORD_AURA_Y, 280, 520);
-    aura.lineStyle(2, forceDuel ? 0x7fd4ff : 0x4b3d7a, 0.36);
-    aura.strokeEllipse(0, QUIET_LORD_AURA_Y, 230, 480);
 
     const groundSeal = this.drawQuietLordGroundSeal(forceDuel);
 
@@ -3522,6 +3547,7 @@ export class GreatBattleScene extends Phaser.Scene {
     // §5.5.11 — ≥3 kindness relics: Lord is slightly smaller (he shrinks rather than cracks)
     if (kindnessDuel) {
       this.quietLordContainer.setScale(0.82);
+      this.quietLordContainer.setY(QUIET_LORD_FOOT_Y * (1 - 0.82));
     }
 
     this.quietLordContainer.add([aura, groundSeal, shadow, lordFigure]);
@@ -4763,9 +4789,9 @@ export class GreatBattleScene extends Phaser.Scene {
     if (this.strikeLineGraphic?.scene) {
       this.strikeLineGraphic.destroy();
     }
-    const remnantX = this.scale.width / 2 + 120;
-    const remnantY = 430;
-    this.drawWrenDefender(this.scale.width / 2 - 320, 806, 6);
+    const remnantX = this.scale.width / 2 + 180;
+    const remnantY = QUIET_LORD_FOOT_Y - 240;
+    this.drawWrenDefender(620, WALL_WARD.y, 6);
     this.againText.setPosition(remnantX, remnantY);
     this.againText.setColor("#d4b8ff");
     this.againText.setDepth(10);
@@ -4775,7 +4801,7 @@ export class GreatBattleScene extends Phaser.Scene {
       kind: "mote",
       color: 0xd4b8ff,
       x: this.againText.x,
-      y: this.againText.y + 62,
+      y: QUIET_LORD_FOOT_Y,
       depth: 6,
       ringWidth: 280,
       ringHeight: 68,
@@ -4808,7 +4834,7 @@ export class GreatBattleScene extends Phaser.Scene {
 
   private drawAgainRemnant(): void {
     const remnant = this.add
-      .container(this.againText.x, this.againText.y + 68)
+      .container(this.againText.x, QUIET_LORD_FOOT_Y)
       .setDepth(7)
       .setAlpha(0)
       .setScale(0.92);

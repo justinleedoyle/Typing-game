@@ -80,6 +80,7 @@ import { preloadSatchelIcons } from "../game/ui/satchelIcons";
 import { preloadStorybookUi } from "../game/ui/uiTextures";
 import { loadTextureOnce, preloadPortraitBusts } from "../game/assets";
 import { attachLoadingOverlay } from "../game/ui/loadingOverlay";
+import { mountRealmBackdrop, REALM_STAGES } from "../game/stageLayout";
 import runaPortrait from "../../art/runa/runa-front.webp";
 import sunkenBellBackdrop from "../../art/references/sunken-bell-clean.webp";
 import bellGhostSprite from "../../art/bell/ghost.webp";
@@ -124,7 +125,7 @@ interface DescentLantern {
 
 const GHOST_KNOCKBACK_PAUSE_MS = 2000;
 const WREN_X = 960;
-const WREN_Y = 820;
+const WREN_Y = 845;
 
 // Painted-sprite display heights (px). The choir ghosts started at the old
 // procedural blob height, but the living-scene pass needs the painted body to
@@ -134,26 +135,20 @@ const WREN_Y = 820;
 const GHOST_SPRITE_HEIGHT = 136;
 const WARDEN_SPRITE_HEIGHT = 320;
 
-// Painted NPC display heights (px). Olin is a small hunched figure — the old
-// procedural body (head ~742px down to staff foot ~870px) spanned ~130px; the
-// living-scene pass stages him higher so the teaching beat belongs to the world,
-// not the bottom console band. King Aurland is a tall, freed-king beat — drawn
-// larger and standing. Tune on live.
+// Painted NPC display heights (px). Olin is staged beside his pew; Aurland stands tall.
 const OLIN_SPRITE_HEIGHT = 205;
 const AURLAND_SPRITE_HEIGHT = 360;
 const OLIN_X = 430;
-const OLIN_PEW_Y = 780;
+const OLIN_PEW_Y = 805;
 
-// The Warden's painted sprite sits at the same anchor the procedural bell used
-// (trapezoid centred at bx, vertical mid-point ~by+110). Keep these in sync with
-// the values the procedural drawWarden baked in.
-const WARDEN_X = 1400;
-const WARDEN_Y = 610;
+// The Warden's painted sprite sits cleanly grounded above the exposed sanctuary floor.
+const WARDEN_X = 1390;
+const WARDEN_Y = 670;
 const DESCENT_LANTERN_WORDS = ["swim", "glow", "breathe"] as const;
 const DESCENT_LANTERN_POSITIONS = [
-  { x: 400, y: 600 },
-  { x: 1120, y: 650 },
-  { x: 1520, y: 600 },
+  { x: 420, y: 600 },
+  { x: 815, y: 605 },
+  { x: 1615, y: 600 },
 ] as const;
 
 export class SunkenBellScene extends Phaser.Scene {
@@ -304,11 +299,11 @@ export class SunkenBellScene extends Phaser.Scene {
 
   create(): void {
     this.cameras.main.fadeIn(600, 8, 24, 32);
-    const backdrop = this.add
-      .image(0, 0, "sunken-bell-backdrop")
-      .setOrigin(0)
-      .setDisplaySize(this.scale.width, this.scale.height)
-      .setDepth(-100);
+    const backdrop = mountRealmBackdrop(
+      this,
+      "sunken-bell-backdrop",
+      REALM_STAGES["sunken-bell"],
+    );
     addBackdropDrift(this, backdrop, { durationMs: 19000, driftX: -3, driftY: -5 });
     addAmbientDrift(this, {
       kind: "bubble",
@@ -1275,7 +1270,7 @@ export class SunkenBellScene extends Phaser.Scene {
       color: BELL_BURST_COLOR,
     });
     this.showDescentLanterns();
-    this.time.delayedCall(2500, () => this.startDescent());
+    this.time.delayedCall(1000, () => this.startDescent());
   }
 
   // ─── Act 1: The Descent (lanterns) ────────────────────────────────────────
@@ -1420,7 +1415,7 @@ export class SunkenBellScene extends Phaser.Scene {
       .setAlpha(0);
 
     const tether = this.add.graphics();
-    const tetherDrop = centerLantern ? 176 : 148;
+    const tetherDrop = Math.max(148, y);
     tether.lineStyle(3, 0x071a20, centerLantern ? 0.42 : 0.3);
     tether.lineBetween(0, -tetherDrop, 0, -38);
     tether.lineStyle(1.5, 0x3f6973, centerLantern ? 0.42 : 0.28);

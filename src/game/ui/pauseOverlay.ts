@@ -148,21 +148,21 @@ export class PauseOverlay {
     this.overlay?.destroy();
     const { width, height } = this.scene.scale;
     const panelW = 900;
-    const panelH = 650;
-    const root = this.scene.add.container(width / 2, height / 2).setDepth(2500).setScrollFactor(0);
+    const panelH = 620;
+    const root = this.scene.add.container(width / 2, height / 2 + 22).setDepth(2500).setScrollFactor(0);
 
     const dimmer = this.scene.add
-      .rectangle(0, 0, width * 2, height * 2, 0x05050a, 0.68)
+      .rectangle(0, -22, width * 2, height * 2, 0x05050a, 0.84)
       .setInteractive();
     dimmer.on("pointerdown", () => suppressNextMobileKeyboardFocus());
     const shadow = this.scene.add.graphics();
-    shadow.fillStyle(0x050408, 0.45);
+    shadow.fillStyle(0x050408, 0.52);
     shadow.fillRoundedRect(-panelW / 2 + 8, -panelH / 2 + 12, panelW, panelH, 16);
     const bg = makeParchmentPlate(this.scene, panelW, panelH, { alpha: 0.99 });
     const usesPainted = isNineSlicePlate(bg);
 
     const title = this.scene.add
-      .text(0, -panelH / 2 + 64, "Paused", {
+      .text(0, -panelH / 2 + 62, "Paused", {
         fontFamily: SERIF,
         fontSize: "48px",
         color: UI_CSS.ink,
@@ -171,7 +171,7 @@ export class PauseOverlay {
 
     const headerRule = this.scene.add.graphics();
     headerRule.lineStyle(1.4, UI_HEX.frame, 0.42);
-    headerRule.lineBetween(-panelW / 2 + 78, -panelH / 2 + 102, panelW / 2 - 78, -panelH / 2 + 102);
+    headerRule.lineBetween(-panelW / 2 + 78, -panelH / 2 + 100, panelW / 2 - 78, -panelH / 2 + 100);
     // Subtle vertical divider between Audio and Comfort columns.
     headerRule.lineStyle(1, UI_HEX.frame, 0.28);
     headerRule.lineBetween(0, -185, 0, 145);
@@ -183,15 +183,15 @@ export class PauseOverlay {
     if (this.scene.textures.exists(UI_TEXTURES.waxSeal)) {
       children.push(
         this.scene.add
-          .image(panelW / 2 - 72, -panelH / 2 + 68, UI_TEXTURES.waxSeal)
-          .setDisplaySize(58, 58)
+          .image(panelW / 2 - 72, -panelH / 2 + 64, UI_TEXTURES.waxSeal)
+          .setDisplaySize(56, 56)
           .setAlpha(0.92),
       );
     }
     children.push(headerRule, title);
     root.add(children);
 
-    // Build tactile walnut-and-brass buttons whose text updates IN PLACE (no flash/destroy).
+    // Build tactile walnut-and-brass buttons with double bevel & corner rivets.
     const addBtn = (
       x: number,
       y: number,
@@ -204,10 +204,15 @@ export class PauseOverlay {
       const g = this.scene.add.graphics();
       const paint = (hover: boolean): void => {
         g.clear();
-        g.fillStyle(hover ? 0x3b2d21 : accent ? 0x241a13 : 0x2d231a, 0.96);
+        g.fillStyle(hover ? 0x3f2f22 : accent ? 0x2a1c12 : 0x261d15, 0.98);
         g.fillRoundedRect(-w / 2, -20, w, 40, 7);
-        g.lineStyle(hover ? 2 : 1.5, hover ? 0xf2cf76 : UI_HEX.brass, hover ? 1 : 0.78);
+        g.lineStyle(hover ? 2.2 : 1.8, hover ? 0xf2cf76 : UI_HEX.brass, hover ? 1 : 0.88);
         g.strokeRoundedRect(-w / 2, -20, w, 40, 7);
+        g.lineStyle(1, 0x8a6d38, hover ? 0.65 : 0.38);
+        g.strokeRoundedRect(-w / 2 + 4, -16, w - 8, 32, 5);
+        g.fillStyle(hover ? 0xf2cf76 : UI_HEX.brass, 0.85);
+        g.fillCircle(-w / 2 + 11, 0, 2);
+        g.fillCircle(w / 2 - 11, 0, 2);
       };
       paint(false);
       const t = this.scene.add

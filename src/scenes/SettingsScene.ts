@@ -510,25 +510,35 @@ export class SettingsScene extends Phaser.Scene {
     items.forEach((item, idx) => {
       const iy = 386 + idx * 64;
       const isLink = idx === items.length - 1;
+      const isActiveToggle = !isLink && (item.label.endsWith(": On") || item.label.endsWith(": Large") || item.label.endsWith(": High") || item.label.endsWith(": Reduced") || item.label.endsWith(": Atkinson"));
       const g = this.add.graphics();
       const paint = (hover: boolean): void => {
         g.clear();
-        g.fillStyle(hover ? 0x35281d : isLink ? 0x261d15 : 0x1b1510, 0.92);
+        const fill = isActiveToggle
+          ? (hover ? 0xf2e8cf : UI_HEX.parchment)
+          : (hover ? 0x3b2d21 : isLink ? 0x2c2116 : 0x211912);
+        g.fillStyle(fill, isActiveToggle ? 0.96 : 0.95);
         g.fillRoundedRect(ax - 124, iy - 22, 248, 44, 7);
-        g.lineStyle(hover ? 2 : 1.5, hover ? 0xf2cf76 : UI_HEX.brass, isLink ? 0.94 : 0.65);
+        g.lineStyle(hover ? 2.2 : isActiveToggle ? 2 : 1.6, hover ? 0xf2cf76 : UI_HEX.brass, isLink || isActiveToggle ? 0.96 : 0.78);
         g.strokeRoundedRect(ax - 124, iy - 22, 248, 44, 7);
+        g.lineStyle(1, isActiveToggle ? UI_HEX.frame : 0x8a6d38, hover ? 0.65 : 0.36);
+        g.strokeRoundedRect(ax - 120, iy - 18, 240, 36, 5);
+        g.fillStyle(isActiveToggle ? UI_HEX.ember : (hover ? 0xf2cf76 : UI_HEX.brass), 0.85);
+        g.fillCircle(ax - 113, iy, 2);
+        g.fillCircle(ax + 113, iy, 2);
       };
       paint(false);
+      const baseColor = isActiveToggle ? UI_CSS.ink : isLink ? "#f5d484" : UI_CSS.cream;
       const t = this.add
         .text(ax, iy, item.label, {
           fontFamily: SERIF,
           fontSize: "19px",
-          color: isLink ? "#f5d484" : UI_CSS.cream,
+          color: baseColor,
         })
         .setOrigin(0.5);
       const hit = this.add.rectangle(ax, iy, 248, 44, 0, 0).setInteractive({ useHandCursor: true });
-      hit.on("pointerover", () => { paint(true); t.setColor("#ffeab2"); });
-      hit.on("pointerout", () => { paint(false); t.setColor(isLink ? "#f5d484" : UI_CSS.cream); });
+      hit.on("pointerover", () => { paint(true); t.setColor(isActiveToggle ? UI_CSS.ink : "#ffeab2"); });
+      hit.on("pointerout", () => { paint(false); t.setColor(baseColor); });
       hit.on("pointerdown", () => {
         suppressNextMobileKeyboardFocus();
         playChime();
@@ -612,7 +622,7 @@ export class SettingsScene extends Phaser.Scene {
 
     const rail = this.add.graphics();
     rail.setPosition(trackX, y);
-    rail.fillStyle(UI_HEX.panel, 0.48);
+    rail.fillStyle(0x130e09, 0.86);
     rail.fillRoundedRect(
       -totalW / 2 - 12,
       -opts.tokenH / 2 - 8,
@@ -620,13 +630,21 @@ export class SettingsScene extends Phaser.Scene {
       opts.tokenH + 16,
       9,
     );
-    rail.lineStyle(1, UI_HEX.brass, 0.34);
+    rail.lineStyle(1.6, UI_HEX.brass, 0.58);
     rail.strokeRoundedRect(
       -totalW / 2 - 12,
       -opts.tokenH / 2 - 8,
       totalW + 24,
       opts.tokenH + 16,
       9,
+    );
+    rail.lineStyle(1, 0x6e5a36, 0.34);
+    rail.strokeRoundedRect(
+      -totalW / 2 - 8,
+      -opts.tokenH / 2 - 4,
+      totalW + 16,
+      opts.tokenH + 8,
+      6,
     );
     this.rowTexts.push(rail);
     if (animateEntry) this.stageLedgerObject(rail, 52 + index * 34, { offsetY: 5 });
@@ -636,16 +654,18 @@ export class SettingsScene extends Phaser.Scene {
       const selected = option === active;
       const token = this.add.graphics();
       token.setPosition(x, y);
-      token.fillStyle(selected ? UI_HEX.parchment : UI_HEX.panel, selected ? 0.96 : 0.46);
+      token.fillStyle(selected ? UI_HEX.parchment : 0x241b13, selected ? 0.98 : 0.92);
       token.fillRoundedRect(-opts.tokenW / 2, -opts.tokenH / 2, opts.tokenW, opts.tokenH, 7);
       token.lineStyle(
-        selected ? 2 : 1,
-        selected ? UI_HEX.brass : UI_HEX.frame,
-        selected ? 0.9 : 0.45,
+        selected ? 2.2 : 1.4,
+        selected ? UI_HEX.brass : 0x6e5a36,
+        selected ? 0.98 : 0.72,
       );
       token.strokeRoundedRect(-opts.tokenW / 2, -opts.tokenH / 2, opts.tokenW, opts.tokenH, 7);
       if (selected) {
-        token.fillStyle(UI_HEX.ember, 0.88);
+        token.lineStyle(1, UI_HEX.frame, 0.45);
+        token.strokeRoundedRect(-opts.tokenW / 2 + 3, -opts.tokenH / 2 + 3, opts.tokenW - 6, opts.tokenH - 6, 5);
+        token.fillStyle(UI_HEX.ember, 0.92);
         token.fillCircle(-opts.tokenW / 2 + 12, 0, 4);
       }
       this.rowTexts.push(token);

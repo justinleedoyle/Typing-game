@@ -15,56 +15,66 @@ import { RELICS } from "../relics";
 import { satchelIconFor } from "./satchelIcons";
 import { portraitKeyForSpeaker } from "../assets";
 import { attachRelicTooltip } from "./relicTooltips";
+import { CONSOLE_BAND_H } from "../stageLayout";
 import { UI_HEX, UI_TEXTURES } from "./uiTheme";
 
-/** Band height in design px (game is 1080 tall) — the bottom ~20%. */
-export const BAND_H = 220;
+/** Band height in design px (game is 1080 tall) — sleek compact bottom console. */
+export const BAND_H = CONSOLE_BAND_H;
 const DEPTH = 1400;
 
 // ── layout (band-local: x = 0..width, y = 0..BAND_H) ──────────────────────────
 const MID_Y = BAND_H / 2;
-const PAD = 26;
-// Portrait nook
-const PORTRAIT_W = 72;
-const PORTRAIT_H = 104;
-const PORTRAIT_CX = PAD + PORTRAIT_W / 2;
-const PORTRAIT_LABEL_Y = MID_Y + PORTRAIT_H / 2 + 13;
+const SHELF_TOP = 36;
+const SHELF_H = 94;
+const PAD = 22;
+// Portrait nook (single-line label below, never clips outside BAND_H)
+const PORTRAIT_W = 64;
+const PORTRAIT_H = 72;
+const PORTRAIT_CX = 58;
+const PORTRAIT_CY = 76;
+const PORTRAIT_LABEL_Y = 130;
 const PORTRAIT_LABEL_WRAP = 104;
 // Meters slot (HeartSoulHud mounts right-aligned to METERS_RIGHT)
-const METERS_RIGHT = 470;
-const METERS_CY = MID_Y - 10;
-// Satchel zone (kept cleanly below the 38px riveted brass top rail)
-const DIVIDER_X = 506;
-const SATCHEL_X = 532;
-const SATCHEL_LABEL_Y = 58;
-const TILE = 36;
-const TILE_GAP = 8;
-const TILE_Y = MID_Y + 12;
+const METERS_RIGHT = 428;
+const METERS_CY = 70;
+// Satchel / realm-meter zone (cleanly below the ~32px brass top rail)
+const DIVIDER_X = 460;
+const SATCHEL_X = 484;
+const SATCHEL_LABEL_Y = 48;
+const TILE = 34;
+const TILE_GAP = 7;
+const TILE_Y = 90;
 const MAX_VISIBLE_SATCHEL_TILES = 8;
-const SATCHEL_SHELF_FULL_W = 414;
+const SATCHEL_SHELF_FULL_W = 392;
 const SATCHEL_SHELF_MIN_W = 138;
-const SATCHEL_SHELF_CONTENT_PAD_W = 26;
+const SATCHEL_SHELF_CONTENT_PAD_W = 28;
 const SATCHEL_WAKE_DELAY_MS = 180;
 const BAND_ENTRY_WAKE_DELAY_MS = 90;
 // A single, temporary keepsake answer lives beside (rather than inside) the
 // satchel row, so a scene can retain its own meter in the same shelf.
-const ANSWERING_KEEP_ICON_X = SATCHEL_X + 212;
-const ANSWERING_KEEP_TEXT_X = ANSWERING_KEEP_ICON_X + TILE / 2 + 12;
-const ANSWERING_KEEP_TEXT_W = 132;
-const ANSWERING_KEEP_LABEL_Y = 82;
-// One-shot card slots
-const ONESHOT_X0 = 1010;
-const ONESHOT_DX = 250;
-const ONESHOT_Y = MID_Y;
-// Objective readout: low in the band, below satchel icons / one-shot cards.
-const OBJECTIVE_X = SATCHEL_X;
-const OBJECTIVE_Y = BAND_H - 38;
-const OBJECTIVE_H = 38;
-const OBJECTIVE_LABEL_X = 16;
-const OBJECTIVE_TEXT_X = 124;
-const OBJECTIVE_FONT_SIZE = 17;
+const ANSWERING_KEEP_ICON_X = SATCHEL_X + 68;
+const ANSWERING_KEEP_TEXT_X = ANSWERING_KEEP_ICON_X + TILE / 2 + 14;
+const ANSWERING_KEEP_TEXT_W = 240;
+const ANSWERING_KEEP_LABEL_Y = 58;
+// One-shot card slots (compact 64px cards above objective strip)
+const ONESHOT_X0 = 1005;
+const ONESHOT_DX = 218;
+const ONESHOT_Y = 68;
+// Right-hand objective readout ledger: full-height carved plaque when no
+// one-shots occupy the right side, or sleek bottom strip underneath cards.
+const OBJECTIVE_X = 910;
+const OBJECTIVE_RIGHT_PAD = 24;
+const OBJECTIVE_COMPACT_Y = 122;
+const OBJECTIVE_COMPACT_H = 30;
+const OBJECTIVE_FULL_Y = SHELF_TOP + SHELF_H / 2;
+const OBJECTIVE_FULL_H = SHELF_H;
+const OBJECTIVE_LABEL_X = 18;
+const OBJECTIVE_TEXT_X = 116;
+const OBJECTIVE_FONT_SIZE = 19;
+const OBJECTIVE_COMPACT_FONT_SIZE = 15;
 const OBJECTIVE_MIN_FONT_SIZE = 13;
-const OBJECTIVE_MAX_TEXT_H = 24;
+const OBJECTIVE_MAX_TEXT_H = 54;
+const OBJECTIVE_COMPACT_MAX_TEXT_H = 22;
 
 export interface ConsoleBandNoticeOptions {
   /** Small label at the left of the strip, e.g. "satchel" or "relic". */
@@ -180,6 +190,9 @@ export class ConsoleBand {
   private objectiveText!: Phaser.GameObjects.Text;
   private bandWidth = 0;
   private objectiveWidth = 0;
+  private objectiveHeight = OBJECTIVE_FULL_H;
+  private objectiveY = OBJECTIVE_FULL_Y;
+  private objectiveCompact = false;
   private objectiveTextMaxWidth = 0;
   private objectiveValue = "";
   private renderedReadoutKey = "";
@@ -210,6 +223,9 @@ export class ConsoleBand {
       .setDepth(DEPTH);
 
     const maxOneShots = Math.max(0, opts.maxOneShots ?? 3);
+    this.objectiveCompact = maxOneShots > 0;
+    this.objectiveY = this.objectiveCompact ? OBJECTIVE_COMPACT_Y : OBJECTIVE_FULL_Y;
+    this.objectiveHeight = this.objectiveCompact ? OBJECTIVE_COMPACT_H : OBJECTIVE_FULL_H;
     const passiveIconIds = opts.passiveIconIds ?? [];
     const satchelLabel = opts.satchelLabel ?? "satchel";
     this.satchelShelfWidth = satchelShelfWidthFor(
@@ -317,10 +333,11 @@ export class ConsoleBand {
   }
 
   private fitObjectiveText(text: string): void {
-    this.objectiveText.setFontSize(OBJECTIVE_FONT_SIZE);
+    const startFont = this.objectiveCompact ? OBJECTIVE_COMPACT_FONT_SIZE : OBJECTIVE_FONT_SIZE;
+    this.objectiveText.setFontSize(startFont);
     this.objectiveText.setText(text);
     for (
-      let fontSize = OBJECTIVE_FONT_SIZE;
+      let fontSize = startFont;
       fontSize > OBJECTIVE_MIN_FONT_SIZE && !this.objectiveTextFits();
       fontSize -= 1
     ) {
@@ -340,8 +357,9 @@ export class ConsoleBand {
   }
 
   private objectiveTextFits(): boolean {
+    const maxH = this.objectiveCompact ? OBJECTIVE_COMPACT_MAX_TEXT_H : OBJECTIVE_MAX_TEXT_H;
     return (
-      this.objectiveText.height <= OBJECTIVE_MAX_TEXT_H &&
+      this.objectiveText.height <= maxH &&
       this.objectiveText.width <= this.objectiveTextMaxWidth
     );
   }
@@ -373,27 +391,46 @@ export class ConsoleBand {
     this.portraitFallback = undefined;
 
     if (resolvedTextureKey) {
-      const img = this.scene.add.image(PORTRAIT_CX, MID_Y, resolvedTextureKey);
-      const fit = Math.min(
-        (PORTRAIT_W - 8) / img.width,
-        (PORTRAIT_H - 8) / img.height,
-      );
-      img.setScale(fit * 0.96);
-      this.container.add(img);
-      this.portraitImage = img;
-      img.setAlpha(0.84);
-      this.scene.tweens.add({
-        targets: img,
-        alpha: 1,
-        scaleX: fit,
-        scaleY: fit,
-        duration: 160,
-        ease: "Sine.easeOut",
-      });
+      const img = this.scene.add.image(PORTRAIT_CX, PORTRAIT_CY, resolvedTextureKey);
+      // Tall full-body fallback sprites (e.g. Lantern-Lighter) frame face/shoulders cleanly.
+      if (img.height > img.width * 1.45) {
+        const cropH = Math.round(img.height * 0.56);
+        img.setCrop(0, 0, img.width, cropH);
+        const fit = Math.min((PORTRAIT_W - 8) / img.width, (PORTRAIT_H - 8) / cropH);
+        img.setScale(fit * 0.96).setY(PORTRAIT_CY + Math.round((img.height - cropH) * fit * 0.5));
+        this.container.add(img);
+        this.portraitImage = img;
+        img.setAlpha(0.84);
+        this.scene.tweens.add({
+          targets: img,
+          alpha: 1,
+          scaleX: fit,
+          scaleY: fit,
+          duration: 160,
+          ease: "Sine.easeOut",
+        });
+      } else {
+        const fit = Math.min(
+          (PORTRAIT_W - 8) / img.width,
+          (PORTRAIT_H - 8) / img.height,
+        );
+        img.setScale(fit * 0.96);
+        this.container.add(img);
+        this.portraitImage = img;
+        img.setAlpha(0.84);
+        this.scene.tweens.add({
+          targets: img,
+          alpha: 1,
+          scaleX: fit,
+          scaleY: fit,
+          duration: 160,
+          ease: "Sine.easeOut",
+        });
+      }
     } else if (trimmedName.length > 0) {
       const fallbackText = this.fallbackPortraitText(trimmedName);
       const fallback = this.scene.add
-        .text(PORTRAIT_CX, MID_Y - 2, fallbackText, {
+        .text(PORTRAIT_CX, PORTRAIT_CY - 2, fallbackText, {
           fontFamily: SERIF,
           fontSize: this.fallbackPortraitFontSize(trimmedName),
           fontStyle: "italic",
@@ -422,7 +459,7 @@ export class ConsoleBand {
           fontFamily: SERIF,
           fontStyle: "italic",
           fontSize: "13px",
-          color: "#a59b89",
+          color: "#b4a792",
           align: "center",
           wordWrap: { width: PORTRAIT_LABEL_WRAP },
         })
@@ -438,11 +475,8 @@ export class ConsoleBand {
   }
 
   private formatPortraitName(name: string): string {
-    if (name.length <= 12) return name;
-    if (name.includes("-")) return name.replace("-", "-\n");
-    const words = name.split(/\s+/);
-    if (words.length > 1) return `${words[0]}\n${words.slice(1).join(" ")}`;
-    return name;
+    if (name.length <= 14) return name;
+    return `${name.slice(0, 12).trimEnd()}…`;
   }
 
   private initialsForName(name: string): string {
@@ -506,29 +540,29 @@ export class ConsoleBand {
       g.fillRect(0, 3, W, 2);
     }
     // Quiet carved furniture recesses behind meters and satchel icons.
-    g.fillStyle(0x0f0c08, 0.34);
+    g.fillStyle(0x0f0c08, 0.36);
     if (showMeterShelf) {
-      g.fillRoundedRect(142, 46, 336, 108, 10);
+      g.fillRoundedRect(114, SHELF_TOP, 330, SHELF_H, 10);
     }
     if (showSatchelShelf) {
-      g.fillRoundedRect(SATCHEL_X - 22, 46, satchelShelfW, 108, 10);
+      g.fillRoundedRect(SATCHEL_X - 18, SHELF_TOP, satchelShelfW, SHELF_H, 10);
     }
-    g.lineStyle(1.2, UI_HEX.frame, 0.42);
+    g.lineStyle(1.2, UI_HEX.frame, 0.48);
     if (showMeterShelf) {
-      g.strokeRoundedRect(142, 46, 336, 108, 10);
+      g.strokeRoundedRect(114, SHELF_TOP, 330, SHELF_H, 10);
     }
     if (showSatchelShelf) {
-      g.strokeRoundedRect(SATCHEL_X - 22, 46, satchelShelfW, 108, 10);
+      g.strokeRoundedRect(SATCHEL_X - 18, SHELF_TOP, satchelShelfW, SHELF_H, 10);
     }
-    g.lineStyle(1, UI_HEX.brass, 0.22);
+    g.lineStyle(1, UI_HEX.brass, 0.24);
     g.beginPath();
     if (showMeterShelf) {
-      g.moveTo(164, 71);
-      g.lineTo(454, 71);
+      g.moveTo(134, SHELF_TOP + 22);
+      g.lineTo(426, SHELF_TOP + 22);
     }
     if (showSatchelShelf) {
-      g.moveTo(SATCHEL_X, 71);
-      g.lineTo(SATCHEL_X + Math.max(0, satchelShelfW - 44), 71);
+      g.moveTo(SATCHEL_X, SHELF_TOP + 22);
+      g.lineTo(SATCHEL_X + Math.max(0, satchelShelfW - 36), SHELF_TOP + 22);
     }
     g.strokePath();
     this.container.add(g);
@@ -547,17 +581,17 @@ export class ConsoleBand {
     rail.fillStyle(UI_HEX.brass, 0.3);
     rail.fillRect(0, 0, this.bandWidth, 3);
     rail.fillStyle(UI_HEX.brass, 0.08);
-    rail.fillRect(0, 3, this.bandWidth, 18);
+    rail.fillRect(0, 3, this.bandWidth, 16);
     rail.lineStyle(1, UI_HEX.parchment, 0.2);
     rail.beginPath();
-    rail.moveTo(PAD, MID_Y + 14);
-    rail.lineTo(this.bandWidth - PAD, MID_Y + 14);
+    rail.moveTo(PAD, MID_Y + 12);
+    rail.lineTo(this.bandWidth - PAD, MID_Y + 12);
     rail.strokePath();
     this.container.add(rail);
 
     const brackets = this.scene.add.graphics().setAlpha(0);
     brackets.lineStyle(2, UI_HEX.brass, 0.56);
-    const size = 18;
+    const size = 16;
     const inset = 10;
     brackets.beginPath();
     brackets.moveTo(inset, inset + size);
@@ -585,7 +619,7 @@ export class ConsoleBand {
   }
 
   private drawPortraitFrame(scene: Phaser.Scene): void {
-    const x = PORTRAIT_CX, y = MID_Y;
+    const x = PORTRAIT_CX, y = PORTRAIT_CY;
     const frame = scene.add.graphics();
     frame.fillStyle(0x0f0c08, 1);
     frame.fillRoundedRect(x - PORTRAIT_W / 2, y - PORTRAIT_H / 2, PORTRAIT_W, PORTRAIT_H, 7);
@@ -596,7 +630,7 @@ export class ConsoleBand {
 
   private playPortraitWake(): void {
     const x = PORTRAIT_CX;
-    const y = MID_Y;
+    const y = PORTRAIT_CY;
     const frame = this.scene.add.graphics().setPosition(x, y).setAlpha(0.68);
     frame.lineStyle(2, UI_HEX.brass, 0.64);
     frame.strokeRoundedRect(
@@ -864,7 +898,7 @@ export class ConsoleBand {
       this.answeringKeepsakeIcon?.destroy();
       const iconContainer = this.scene.add
         .container(ANSWERING_KEEP_ICON_X, TILE_Y)
-        .setAlpha(0);
+        .setAlpha(0.88);
       const tile = this.scene.add.graphics();
       tile.fillStyle(0x0f0c08, 1);
       tile.fillRoundedRect(-TILE / 2, -TILE / 2, TILE, TILE, 5);
@@ -961,22 +995,32 @@ export class ConsoleBand {
   }
 
   private drawObjectiveReadout(scene: Phaser.Scene, W: number): void {
-    const width = Math.max(620, W - OBJECTIVE_X - 34);
+    const width = Math.max(620, W - OBJECTIVE_X - OBJECTIVE_RIGHT_PAD);
     this.objectiveWidth = width;
-    this.objectiveTextMaxWidth = width - OBJECTIVE_TEXT_X - 18;
+    this.objectiveTextMaxWidth = width - OBJECTIVE_TEXT_X - 24;
     this.objectiveContainer = scene.add
-      .container(OBJECTIVE_X, OBJECTIVE_Y)
+      .container(OBJECTIVE_X, this.objectiveY)
       .setVisible(false);
 
     const bg = scene.add.graphics();
-    bg.fillStyle(0x0f0c08, 0.52);
-    bg.fillRoundedRect(0, -OBJECTIVE_H / 2, width, OBJECTIVE_H, 7);
-    bg.lineStyle(1, UI_HEX.frame, 0.72);
-    bg.strokeRoundedRect(0, -OBJECTIVE_H / 2, width, OBJECTIVE_H, 7);
+    bg.fillStyle(0x0f0c08, this.objectiveCompact ? 0.56 : 0.42);
+    bg.fillRoundedRect(0, -this.objectiveHeight / 2, width, this.objectiveHeight, this.objectiveCompact ? 7 : 10);
+    bg.lineStyle(1.2, UI_HEX.frame, this.objectiveCompact ? 0.72 : 0.58);
+    bg.strokeRoundedRect(0, -this.objectiveHeight / 2, width, this.objectiveHeight, this.objectiveCompact ? 7 : 10);
+    if (!this.objectiveCompact) {
+      bg.lineStyle(1, UI_HEX.brass, 0.22);
+      bg.lineBetween(18, -this.objectiveHeight / 2 + 22, width - 18, -this.objectiveHeight / 2 + 22);
+      const t = 10, m = 7;
+      bg.lineStyle(1.5, UI_HEX.brass, 0.52);
+      bg.beginPath(); bg.moveTo(m, -this.objectiveHeight / 2 + m + t); bg.lineTo(m, -this.objectiveHeight / 2 + m); bg.lineTo(m + t, -this.objectiveHeight / 2 + m); bg.strokePath();
+      bg.beginPath(); bg.moveTo(width - m - t, -this.objectiveHeight / 2 + m); bg.lineTo(width - m, -this.objectiveHeight / 2 + m); bg.lineTo(width - m, -this.objectiveHeight / 2 + m + t); bg.strokePath();
+      bg.beginPath(); bg.moveTo(m, this.objectiveHeight / 2 - m - t); bg.lineTo(m, this.objectiveHeight / 2 - m); bg.lineTo(m + t, this.objectiveHeight / 2 - m); bg.strokePath();
+      bg.beginPath(); bg.moveTo(width - m - t, this.objectiveHeight / 2 - m); bg.lineTo(width - m, this.objectiveHeight / 2 - m); bg.lineTo(width - m, this.objectiveHeight / 2 - m - t); bg.strokePath();
+    }
     this.objectiveContainer.add(bg);
 
     this.objectiveLabel = scene.add
-      .text(OBJECTIVE_LABEL_X, 0, "task", {
+      .text(OBJECTIVE_LABEL_X, this.objectiveCompact ? 0 : -this.objectiveHeight / 2 + 12, "task", {
         fontFamily: SERIF,
         fontSize: "13px",
         fontStyle: "italic",
@@ -986,13 +1030,21 @@ export class ConsoleBand {
     this.objectiveContainer.add(this.objectiveLabel);
 
     this.objectiveText = scene.add
-      .text(OBJECTIVE_TEXT_X, 0, "", {
-        fontFamily: SERIF,
-        fontSize: `${OBJECTIVE_FONT_SIZE}px`,
-        color: "#f3ead2",
-        wordWrap: { width: this.objectiveTextMaxWidth },
-      })
+      .text(
+        this.objectiveCompact ? OBJECTIVE_TEXT_X : OBJECTIVE_LABEL_X + 6,
+        this.objectiveCompact ? 0 : 12,
+        "",
+        {
+          fontFamily: SERIF,
+          fontSize: `${this.objectiveCompact ? OBJECTIVE_COMPACT_FONT_SIZE : OBJECTIVE_FONT_SIZE}px`,
+          color: "#f3ead2",
+          wordWrap: { width: this.objectiveCompact ? this.objectiveTextMaxWidth : width - 48 },
+        },
+      )
       .setOrigin(0, 0.5);
+    if (!this.objectiveCompact) {
+      this.objectiveTextMaxWidth = width - 48;
+    }
     this.objectiveContainer.add(this.objectiveText);
     this.container.add(this.objectiveContainer);
   }
@@ -1015,11 +1067,11 @@ export class ConsoleBand {
       onComplete: () => rail.destroy(),
     });
 
-    const w = this.objectiveWidth + 20;
-    const h = OBJECTIVE_H + 6;
+    const w = this.objectiveWidth + 16;
+    const h = this.objectiveHeight + 6;
     const strip = this.scene.add
       .graphics()
-      .setPosition(OBJECTIVE_X + this.objectiveWidth / 2, OBJECTIVE_Y)
+      .setPosition(OBJECTIVE_X + this.objectiveWidth / 2, this.objectiveY)
       .setAlpha(0.62);
     strip.fillStyle(color, notice ? 0.12 : 0.08);
     strip.fillRoundedRect(-w / 2, -h / 2, w, h, 8);

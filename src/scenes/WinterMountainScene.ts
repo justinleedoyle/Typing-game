@@ -78,6 +78,7 @@ import {
 } from "../game/livingScene";
 import { decodeKeyboardEvent } from "../game/keyboardRouter";
 import { pickPrefixFreeWords, WINTER_WORD_BANK } from "../game/wordBank";
+import { mountRealmBackdrop, REALM_STAGES } from "../game/stageLayout";
 import { TextWordTarget, type TextWordTargetOptions } from "../game/wordTarget";
 import {
   makeHeldurSprite,
@@ -165,11 +166,11 @@ const WAVE_CANDLES = 3;
 // each). This is just how many pips the "thunder" row draws: SOUL_MAX/SPELL_COST.
 const WAVE_CHARGES = 2;
 const WOLF_KNOCKBACK_PAUSE_MS = 1500;
-// Keep Wren and the first trail obstacles planted in the painted snowfield,
-// not half-swallowed by the console band.
-const WINTER_WREN_STAGE_Y = 842;
-const WINTER_TRAIL_LIFT_Y = 808;
-const WINTER_TRAIL_STEP_Y = 806;
+// Keep Wren and the first trail obstacles planted in the painted snowfield
+// exposed above the compact 148px console band.
+const WINTER_WREN_STAGE_Y = 852;
+const WINTER_TRAIL_LIFT_Y = 842;
+const WINTER_TRAIL_STEP_Y = 836;
 
 // The Old One's true name is SPOKEN with its capitals — caseSensitive, so the
 // caps demand Shift (required typing, free). Starts lowercase so the claim
@@ -178,12 +179,12 @@ const WINTER_TRAIL_STEP_Y = 806;
 const BOSS_PHRASE = "the Old One, STIRRING.";
 const BOSS_ADVANCE_MS = 17_000;
 const BOSS_SPAWN_X = 1100;
-const BOSS_SPAWN_Y = 800;
+const BOSS_SPAWN_Y = 835;
 
 const SPAWN_SLOTS = [
   { x: 320, y: 820 },
-  { x: 620, y: 850 },
-  { x: 1320, y: 850 },
+  { x: 620, y: 858 },
+  { x: 1320, y: 858 },
   { x: 1620, y: 820 },
 ] as const;
 
@@ -390,11 +391,11 @@ export class WinterMountainScene extends Phaser.Scene {
   create(): void {
     ensureParticleTextures(this);
     this.cameras.main.fadeIn(500, 11, 10, 15);
-    const backdrop = this.add
-      .image(0, 0, "winter-backdrop")
-      .setOrigin(0)
-      .setDisplaySize(this.scale.width, this.scale.height)
-      .setDepth(-100);
+    const backdrop = mountRealmBackdrop(
+      this,
+      "winter-backdrop",
+      REALM_STAGES["winter-mountain"],
+    );
     addBackdropDrift(this, backdrop, { durationMs: 17000, driftX: -6, driftY: -4 });
     addAmbientDrift(this, {
       kind: "snow",
@@ -509,13 +510,6 @@ export class WinterMountainScene extends Phaser.Scene {
       satchelLabel: "",
     });
     const band = this.band;
-    if (this.textures.exists("winter-fg-snowbanks")) {
-      this.add
-        .image(this.scale.width / 2, band.bandTopY + 18, "winter-fg-snowbanks")
-        .setOrigin(0.5, 1)
-        .setDisplaySize(this.scale.width, 230)
-        .setDepth(-3);
-    }
 
     this.narration = new NarrationManager(this, {
       y: 160,
@@ -548,12 +542,12 @@ export class WinterMountainScene extends Phaser.Scene {
       color: "#a59b89",
     };
     const candleLabel = this.add
-      .text(band.satchelAnchor.x + 110, band.satchelAnchor.y - 38, "candles", hudLabelStyle)
+      .text(band.satchelAnchor.x + 110, band.satchelAnchor.y - 40, "candles", hudLabelStyle)
       .setOrigin(0.5)
       .setDepth(1500)
       .setVisible(showCombatMeters);
     const thunderLabel = this.add
-      .text(band.satchelAnchor.x + 260, band.satchelAnchor.y - 38, "thunder", hudLabelStyle)
+      .text(band.satchelAnchor.x + 260, band.satchelAnchor.y - 40, "thunder", hudLabelStyle)
       .setOrigin(0.5)
       .setDepth(1500)
       .setVisible(showCombatMeters);
@@ -852,8 +846,8 @@ export class WinterMountainScene extends Phaser.Scene {
       color: PALETTE_HEX.frost,
     });
     this.showRiverCue("lift");
-    this.time.delayedCall(520, () => this.stageWrenAtTrailEntrance());
-    this.time.delayedCall(1500, () => this.runRiverBeats(0));
+    this.time.delayedCall(420, () => this.stageWrenAtTrailEntrance());
+    this.time.delayedCall(1000, () => this.runRiverBeats(0));
   }
 
   /** Three short exploration beats: lift / step / duck */
@@ -1014,15 +1008,15 @@ export class WinterMountainScene extends Phaser.Scene {
       return { x: this.scale.width / 2 - 250, y: WINTER_TRAIL_LIFT_Y };
     }
     if (beat === "step") {
-      return { x: this.scale.width / 2 + 84, y: WINTER_TRAIL_STEP_Y + 26 };
+      return { x: this.scale.width / 2 + 84, y: WINTER_TRAIL_STEP_Y };
     }
-    return { x: this.scale.width + 16, y: 548 };
+    return { x: 1690, y: 690 };
   }
 
   private riverWordPosition(beat: (typeof RIVER_BEATS)[number]): { x: number; y: number } {
     const cue = this.riverCuePosition(beat);
     if (beat === "duck") {
-      return { x: this.scale.width / 2 + 120, y: 628 };
+      return { x: this.scale.width / 2 + 120, y: 650 };
     }
     if (beat === "lift") {
       return { x: cue.x, y: cue.y - 148 };
@@ -1301,7 +1295,7 @@ export class WinterMountainScene extends Phaser.Scene {
     this.heldurSprite.setTint(0xe6effa);
     // Place Heldur on the path to the left of where Wren stands, near the
     // ruined wayshrine arch in the painted backdrop.
-    this.heldurSprite.setPosition(420, 920);
+    this.heldurSprite.setPosition(420, WINTER_WREN_STAGE_Y);
     stageAnchoredSprite(this, this.heldurSprite, {
       shadowWidth: 132,
       shadowHeight: 24,
@@ -2395,7 +2389,7 @@ export class WinterMountainScene extends Phaser.Scene {
     this.huntressSprite = makeHuntressSprite(this);
     this.huntressSprite.setTint(0xe6effa);
     // Half-buried in the drift to Wren's left.
-    this.huntressSprite.setPosition(560, 960);
+    this.huntressSprite.setPosition(560, WINTER_WREN_STAGE_Y);
     stageAnchoredSprite(this, this.huntressSprite, {
       shadowWidth: 118,
       shadowHeight: 20,
@@ -3367,11 +3361,11 @@ export class WinterMountainScene extends Phaser.Scene {
         if (lit) {
           const glow = this.add.graphics();
           glow.fillStyle(0xf6c25b, 0.24);
-          glow.fillCircle(x, -18, 22);
+          glow.fillCircle(x, -14, 19);
           this.candleGroup.add(glow);
         }
-        const img = this.add.image(x, 22, UI_TEXTURES.hudCandle).setOrigin(0.5, 1);
-        img.setScale(58 / Math.max(1, img.height));
+        const img = this.add.image(x, 18, UI_TEXTURES.hudCandle).setOrigin(0.5, 1);
+        img.setScale(48 / Math.max(1, img.height));
         if (!lit) {
           img.setTint(0x524942).setAlpha(0.42);
         }

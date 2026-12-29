@@ -118,6 +118,94 @@
         min-height: 28px;
         cursor: pointer;
       }
+      #mobile-portrait-hud {
+        display: none;
+        flex: 0 0 auto;
+        flex-direction: column;
+        gap: 6px;
+        padding: 10px calc(12px + env(safe-area-inset-right)) 10px calc(12px + env(safe-area-inset-left));
+        background:
+          radial-gradient(circle at 50% 0%, rgba(201, 161, 74, 0.14), transparent 72%),
+          linear-gradient(180deg, #271e17 0%, #19130f 100%);
+        border-top: 2px solid #8c6c39;
+        box-shadow: inset 0 1px 0 rgba(245, 212, 132, 0.25);
+        color: #f3ead2;
+        box-sizing: border-box;
+        z-index: 19;
+      }
+      html.is-touch-device.is-portrait #mobile-portrait-hud {
+        display: flex;
+      }
+      #mobile-portrait-narration {
+        display: flex;
+        align-items: baseline;
+        gap: 8px;
+        min-height: 20px;
+        font-family: "EB Garamond", "Literata", Georgia, serif;
+        font-size: 15px;
+        line-height: 1.3;
+        color: #efe4c8;
+      }
+      #mobile-portrait-speaker {
+        display: none;
+        flex: 0 0 auto;
+        padding: 1px 7px;
+        border-radius: 5px;
+        border: 1px solid rgba(201, 161, 74, 0.55);
+        background: rgba(235, 219, 184, 0.94);
+        color: #2b2116;
+        font-size: 12px;
+        font-weight: 600;
+        font-style: italic;
+        letter-spacing: 0.02em;
+      }
+      #mobile-portrait-line {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        display: -webkit-box;
+        -webkit-line-clamp: 3;
+        -webkit-box-orient: vertical;
+      }
+      #mobile-portrait-word {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 2px;
+        min-height: 36px;
+        padding: 6px 12px;
+        border-radius: 6px;
+        border: 1px solid rgba(140, 108, 57, 0.65);
+        background: rgba(235, 219, 184, 0.96);
+        color: #241b13;
+        font-family: "Atkinson Hyperlegible", system-ui, sans-serif;
+        font-size: 17px;
+        font-weight: 700;
+        line-height: 1.15;
+        letter-spacing: 0.03em;
+        text-align: center;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        box-shadow: inset 0 1px 3px rgba(36, 27, 19, 0.2);
+      }
+      #mobile-portrait-word:empty {
+        display: none;
+      }
+      .mob-word-typed {
+        color: #7c6848;
+      }
+      .mob-word-rem {
+        color: #1f160d;
+      }
+      .mob-word-hint {
+        color: #3a2a18;
+        font-weight: 600;
+      }
+      .mob-word-sep {
+        color: #8c6c39;
+        font-weight: 400;
+      }
       #mobile-dock {
         display: none;
         flex: 0 0 auto;
@@ -192,6 +280,13 @@
         <button id="mob-rotate-dismiss" type="button" aria-label="Dismiss rotation tip">✕</button>
       </div>
       <div id="app"></div>
+      <div id="mobile-portrait-hud" aria-live="polite">
+        <div id="mobile-portrait-narration">
+          <span id="mobile-portrait-speaker"></span>
+          <span id="mobile-portrait-line"></span>
+        </div>
+        <div id="mobile-portrait-word" aria-label="Active typing prompt"></div>
+      </div>
       <div id="mobile-dock" role="toolbar" aria-label="Mobile typing controls">
         <button id="mob-kbd-btn" class="mob-pill" type="button" aria-label="Open keyboard">⌨ Keys</button>
         <button id="mob-shift-btn" class="mob-pill" type="button" aria-pressed="false">⚡ Shift</button>

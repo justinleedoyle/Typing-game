@@ -587,6 +587,26 @@ export class TitleScene extends Phaser.Scene {
         Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE,
         () => {
           if (dev.realmSceneKey) {
+            if (
+              dev.realmSceneKey === "AlmanacScene" &&
+              this.store &&
+              useTransientDev &&
+              Object.keys(this.store.get().keyStats).length === 0
+            ) {
+              this.store.update((s) => {
+                s.keyStats = {
+                  q: { hits: 7, misses: 3, totalMs: 2800, latencySamples: 7 },
+                  x: { hits: 8, misses: 2, totalMs: 2500, latencySamples: 8 },
+                  z: { hits: 9, misses: 1, totalMs: 3600, latencySamples: 9 },
+                  a: { hits: 28, misses: 1, totalMs: 4200, latencySamples: 28 },
+                  e: { hits: 32, misses: 0, totalMs: 4100, latencySamples: 32 },
+                  s: { hits: 24, misses: 1, totalMs: 3800, latencySamples: 24 },
+                  t: { hits: 26, misses: 0, totalMs: 3700, latencySamples: 26 },
+                  r: { hits: 18, misses: 2, totalMs: 3200, latencySamples: 18 },
+                  j: { hits: 11, misses: 1, totalMs: 4200, latencySamples: 11 },
+                };
+              });
+            }
             this.scene.start(dev.realmSceneKey, {
               store: this.store,
               revisit: false,
@@ -594,6 +614,7 @@ export class TitleScene extends Phaser.Scene {
               devFinalePhase: dev.finalePhase,
               devWinterBeat: dev.winterBeat,
               devRealmBeat: dev.realmBeat,
+              ...(dev.almanacPage ? { startPage: dev.almanacPage } : {}),
             });
             return;
           }

@@ -12,6 +12,7 @@ import {
   flashDamageVignette,
   playCameraShake,
   playCameraFlash,
+  playProjectileArc,
 } from "../game/vfx";
 import {
   isOffensiveOneShot,
@@ -86,6 +87,7 @@ import { loadTextureOnce, preloadPortraitBusts } from "../game/assets";
 import { attachLoadingOverlay } from "../game/ui/loadingOverlay";
 import { REALM_STAGES, SAFE_ZONES } from "../game/stageLayout";
 import { PlateStage } from "../game/plateStage";
+import { makeAnimatedEnemySprite, preloadEnemySheet } from "../game/enemySprites";
 import type { DevRealmBeat } from "../game/devUnlock";
 import skyPlateBridge from "../../art/sky/plates/sky-bridge.webp";
 import skyIslandBackdrop from "../../art/references/sky-island-clean.webp";
@@ -145,7 +147,7 @@ interface SkyIslandSceneData {
 interface LanternSpirit {
   container: Phaser.GameObjects.Container;
   /** Painted lantern-spirit body (replaces the old amber body ellipse). */
-  lanternSprite: Phaser.GameObjects.Image;
+  lanternSprite: Phaser.GameObjects.Sprite;
   glowGfx: Phaser.GameObjects.Graphics;
   pulseTween: Phaser.Tweens.Tween | null;
   target: TextWordTarget | null;
@@ -425,6 +427,7 @@ export class SkyIslandScene extends Phaser.Scene {
     loadTextureOnce(this, PLATE_TERRACE, skyIslandBackdrop);
     loadTextureOnce(this, PLATE_SANCTUARY, skyPlateSanctuary);
     loadTextureOnce(this, "sky-lantern-spirit", lanternSpiritSprite);
+    preloadEnemySheet(this, "sky-lantern");
     loadTextureOnce(this, "sky-lantern-lighter", lanternLighterSprite);
     loadTextureOnce(this, "scholar-spirit", scholarSpiritSprite);
     loadTextureOnce(this, "etta", ettaSprite);
@@ -3173,9 +3176,11 @@ export class SkyIslandScene extends Phaser.Scene {
     glowGfx.fillEllipse(0, -18, 82, 106);
     container.add(glowGfx);
 
-    // Lantern body — painted sprite with enough scale to carry the encounter.
-    const lanternSprite = this.add.image(0, 0, "sky-lantern-spirit");
-    lanternSprite.setScale(LANTERN_SPIRIT_HEIGHT / lanternSprite.height);
+    // Lantern body — animated 4-frame painted sprite with enough scale to carry the encounter.
+    const lanternSprite = makeAnimatedEnemySprite(this, "sky-lantern", {
+      displayHeight: LANTERN_SPIRIT_HEIGHT,
+      fallbackTextureKey: "sky-lantern-spirit",
+    });
     container.add(lanternSprite);
     addContainerWake(this, container, {
       kind: "mote",
@@ -3402,6 +3407,14 @@ export class SkyIslandScene extends Phaser.Scene {
     spirit.advanceTween?.stop();
     spirit.advanceTween = null;
     this.tweens.killTweensOf(spirit.container);
+    playProjectileArc(
+      this,
+      this.wrenContainer.x,
+      this.wrenContainer.y - 116,
+      spirit.container.x,
+      spirit.container.y - 24,
+      0xf5c842,
+    );
     playBodyImpact(this, spirit.container, {
       kind: "mote",
       color: 0xf5c842,
@@ -3423,12 +3436,15 @@ export class SkyIslandScene extends Phaser.Scene {
     spirit.lanternSprite.setAlpha(1);
     spirit.lanternSprite.setTint(0xfff4b0);
 
+    const pushDir = spirit.container.x >= this.wrenContainer.x ? 1 : -1;
     this.tweens.add({
       targets: spirit.container,
       alpha: 0,
+      x: spirit.container.x + pushDir * 34,
       y: spirit.container.y - 80,
+      angle: pushDir * 10,
       duration: 900,
-      delay: 400,
+      delay: 260,
       ease: "Sine.easeOut",
       onComplete: () => spirit.container.destroy(),
     });

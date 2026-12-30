@@ -37,10 +37,13 @@ export interface RealmScore {
   padCutoffHz: number;
   /** Optional swung 8th-note feel (0 = straight, 0.12 = gentle lilt). */
   swing?: number;
+  /** Optional realm-signature acoustic accent layered subtly into the loop. */
+  accent?: "bell" | "anvil" | "windchime" | "woodblock";
 }
 
 export interface MusicHandle {
   setIntensity(mode: MusicMode): void;
+  setVolume(gain: number, fadeMs?: number): void;
   stop(): void;
 }
 
@@ -134,10 +137,14 @@ export function startRealmMusic(
   const ctx = getAudioContext();
   const bus = getMusicBus();
 
+  const userVolumeGain = ctx.createGain();
+  userVolumeGain.gain.setValueAtTime(1.0, ctx.currentTime);
+  userVolumeGain.connect(bus);
+
   const trackGain = ctx.createGain();
   trackGain.gain.setValueAtTime(0.0001, ctx.currentTime);
   trackGain.gain.linearRampToValueAtTime(0.42, ctx.currentTime + 1.4);
-  trackGain.connect(bus);
+  trackGain.connect(userVolumeGain);
 
   // Shared warm room delay/reverb send so notes bloom together instead of sounding dry.
   const delaySend = ctx.createGain();
@@ -348,9 +355,109 @@ export function startRealmMusic(
     brush.stop(when + 0.09);
   }
 
+  function playRealmAccent(barNum: number, stepInBar: number, when: number): void {
+    const accent = score.accent;
+    if (!accent || mode === "quiet") return;
+    if (accent === "bell" && barNum % 4 === 0 && stepInBar === 0) {
+      // Soft deep harmonic cathedral chime.
+      const baseHz = midiToHz(score.chords[0]![0]! + 12);
+      const partials = [
+        [1.0, 0.045, 2.8],
+        [2.0, 0.018, 1.9],
+        [2.76, 0.008, 1.2],
+      ] as const;
+      for (const [mult, peak, dur] of partials) {
+        const osc = ctx.createOscillator();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(baseHz * mult, when);
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, when);
+        g.gain.linearRampToValueAtTime(peak, when + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0005, when + dur);
+        osc.connect(g).connect(delaySend);
+        g.connect(dryBus);
+        activeNodes.add(osc);
+        osc.start(when);
+        osc.stop(when + dur + 0.05);
+        osc.onended = () => {
+          activeNodes.delete(osc);
+          try { osc.disconnect(); g.disconnect(); } catch { /* ignore */ }
+        };
+      }
+      return;
+    }
+    if (accent === "anvil" && (mode === "combat" || mode === "boss") && (stepInBar === 2 || stepInBar === 6)) {
+      // Crisp subtle brass escapement tick.
+      const tick = ctx.createOscillator();
+      tick.type = "triangle";
+      tick.frequency.setValueAtTime(stepInBar === 2 ? 1480 : 1240, when);
+      tick.frequency.exponentialRampToValueAtTime(880, when + 0.035);
+      const tg = ctx.createGain();
+      tg.gain.setValueAtTime(0.0001, when);
+      tg.gain.linearRampToValueAtTime(0.026, when + 0.003);
+      tg.gain.exponentialRampToValueAtTime(0.0005, when + 0.055);
+      tick.connect(tg).connect(dryBus);
+      activeNodes.add(tick);
+      tick.start(when);
+      tick.stop(when + 0.065);
+      tick.onended = () => {
+        activeNodes.delete(tick);
+        try { tick.disconnect(); tg.disconnect(); } catch { /* ignore */ }
+      };
+      return;
+    }
+    if (accent === "windchime" && barNum % 4 === 2 && stepInBar === 4) {
+      // Airy crystalline 2-note high fifth shimmer.
+      const chord = score.chords[barNum % score.chords.length]!;
+      const root = chord[0]! + 36;
+      const notes = [root, root + 7];
+      notes.forEach((m, i) => {
+        const start = when + i * 0.14;
+        const osc = ctx.createOscillator();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(midiToHz(m), start);
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, start);
+        g.gain.linearRampToValueAtTime(0.028, start + 0.015);
+        g.gain.exponentialRampToValueAtTime(0.0004, start + 1.35);
+        osc.connect(g).connect(delaySend);
+        g.connect(dryBus);
+        activeNodes.add(osc);
+        osc.start(start);
+        osc.stop(start + 1.4);
+        osc.onended = () => {
+          activeNodes.delete(osc);
+          try { osc.disconnect(); g.disconnect(); } catch { /* ignore */ }
+        };
+      });
+      return;
+    }
+    if (accent === "woodblock" && (barNum % 4 === 1 || barNum % 4 === 3) && stepInBar === 6) {
+      // Quiet warm hollow wood knock.
+      const osc = ctx.createOscillator();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(barNum % 4 === 1 ? 510 : 440, when);
+      osc.frequency.exponentialRampToValueAtTime(280, when + 0.045);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, when);
+      g.gain.linearRampToValueAtTime(0.042, when + 0.004);
+      g.gain.exponentialRampToValueAtTime(0.0005, when + 0.085);
+      osc.connect(g).connect(delaySend);
+      g.connect(dryBus);
+      activeNodes.add(osc);
+      osc.start(when);
+      osc.stop(when + 0.095);
+      osc.onended = () => {
+        activeNodes.delete(osc);
+        try { osc.disconnect(); g.disconnect(); } catch { /* ignore */ }
+      };
+    }
+  }
+
   function scheduleStep(idx: number, when: number, eighthSec: number): void {
     const profile = MODE_PROFILES[mode];
-    const barIdx = Math.floor(idx / 8) % score.chords.length;
+    const barNum = Math.floor(idx / 8);
+    const barIdx = barNum % score.chords.length;
     const stepInBar = idx % 8;
     const chord = score.chords[barIdx]!;
     const swingOffset = stepInBar % 2 === 1 ? (score.swing ?? 0) * eighthSec : 0;
@@ -400,6 +507,8 @@ export function startRealmMusic(
         playFrameDrum(t, false, score.weights.drum * profile.drumLevel * 0.7);
       }
     }
+
+    playRealmAccent(barNum, stepInBar, t);
   }
 
   const LOOKAHEAD_SEC = 0.22;
@@ -433,6 +542,15 @@ export function startRealmMusic(
       trackGain.gain.setValueAtTime(trackGain.gain.value, now);
       trackGain.gain.linearRampToValueAtTime(targetGain, now + 0.65);
     },
+    setVolume(gain: number, fadeMs = 600) {
+      if (stopped) return;
+      const now = ctx.currentTime;
+      const target = Math.max(0.0001, Math.min(1.5, gain));
+      const durSec = Math.max(40, fadeMs) / 1000;
+      userVolumeGain.gain.cancelScheduledValues(now);
+      userVolumeGain.gain.setValueAtTime(userVolumeGain.gain.value, now);
+      userVolumeGain.gain.linearRampToValueAtTime(target, now + durSec);
+    },
     stop() {
       if (stopped) return;
       stopped = true;
@@ -454,6 +572,7 @@ export function startRealmMusic(
         }
         activeNodes.clear();
         try {
+          userVolumeGain.disconnect();
           trackGain.disconnect();
           dryBus.disconnect();
           delaySend.disconnect();

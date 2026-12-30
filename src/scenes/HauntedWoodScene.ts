@@ -88,6 +88,7 @@ import { loadTextureOnce, preloadPortraitBusts } from "../game/assets";
 import { attachLoadingOverlay } from "../game/ui/loadingOverlay";
 import { REALM_STAGES } from "../game/stageLayout";
 import { PlateStage } from "../game/plateStage";
+import { makeAnimatedEnemySprite, preloadEnemySheet } from "../game/enemySprites";
 import type { DevRealmBeat } from "../game/devUnlock";
 import woodPlatePath from "../../art/wood/plates/wood-path.webp";
 import hauntedWoodBackdrop from "../../art/references/haunted-wood-clean.webp";
@@ -330,6 +331,7 @@ export class HauntedWoodScene extends Phaser.Scene {
     loadTextureOnce(this, PLATE_CROSSROADS, hauntedWoodBackdrop);
     loadTextureOnce(this, PLATE_HALL, woodPlateHall);
     loadTextureOnce(this, "wood-ghost", woodGhostSprite);
+    preloadEnemySheet(this, "wood-ghost");
     loadTextureOnce(this, "wood-inga", ingaSprite);
     loadTextureOnce(this, "ghost-king", ghostKingSprite);
     loadTextureOnce(this, "wood-companion-wisp-cat", wispCatSprite);
@@ -2443,8 +2445,10 @@ export class HauntedWoodScene extends Phaser.Scene {
     // translucence while the local mist halo keeps the threat physically present.
     c.add(addLocalGroundShadow(this, 148, 24, { y: 28, alpha: 0.2 }));
     c.add(this.makeWoodGhostMistHalo(punctuated));
-    const sprite = this.add.image(0, 0, "wood-ghost");
-    sprite.setScale(WOOD_GHOST_SPRITE_HEIGHT / sprite.height);
+    const sprite = makeAnimatedEnemySprite(this, "wood-ghost", {
+      displayHeight: WOOD_GHOST_SPRITE_HEIGHT,
+      fallbackTextureKey: "wood-ghost",
+    });
     c.add(sprite);
   }
 

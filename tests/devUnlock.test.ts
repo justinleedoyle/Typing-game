@@ -256,3 +256,36 @@ await suite("applyDevUnlock: preserves existing progress + dedupes satchel", () 
     "no duplicate satchel entry",
   );
 });
+
+await suite("parseDevTarget: ?dev=almanac supports page selectors", () => {
+  assertEqual(
+    parseDevTarget("?dev=almanac"),
+    { unlock: true, realmSceneKey: "AlmanacScene" },
+    "almanac base route",
+  );
+  assertEqual(
+    parseDevTarget("?dev=almanac&page=practice"),
+    { unlock: true, realmSceneKey: "AlmanacScene", almanacPage: "practice" },
+    "almanac practice route",
+  );
+  assertEqual(
+    parseDevTarget("?dev=almanac&page=realm"),
+    { unlock: true, realmSceneKey: "AlmanacScene", almanacPage: "realm" },
+    "almanac realm route",
+  );
+  assertEqual(
+    parseDevTarget("?dev=almanac&page=progress"),
+    { unlock: true, realmSceneKey: "AlmanacScene", almanacPage: "progress" },
+    "almanac progress route",
+  );
+  assertEqual(
+    parseDevTarget("?dev=almanac&page=bogus"),
+    { unlock: true, realmSceneKey: "AlmanacScene" },
+    "unknown almanac page ignored",
+  );
+  assertEqual(
+    DEV_SCENE_KEYS["almanac"],
+    "AlmanacScene",
+    "almanac mapped in DEV_SCENE_KEYS",
+  );
+});

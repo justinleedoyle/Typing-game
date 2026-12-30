@@ -122,20 +122,32 @@ export function playKeyMiss(): void {
 }
 
 /** Satisfying brass carriage-return ping + slide on completed phrases/Enter. */
-export function playCarriageReturn(): void {
+export function playCarriageReturn(opts: { soft?: boolean } = {}): void {
   const audio = getAudioContext();
   const now = audio.currentTime;
+  const gainMult = opts.soft ? 0.62 : 1;
 
   const bell = audio.createOscillator();
   bell.type = "sine";
   bell.frequency.value = 1760;
   const bg = audio.createGain();
   bg.gain.setValueAtTime(0.0001, now);
-  bg.gain.linearRampToValueAtTime(0.085, now + 0.006);
+  bg.gain.linearRampToValueAtTime(0.085 * gainMult, now + 0.006);
   bg.gain.exponentialRampToValueAtTime(0.0008, now + 0.28);
   bell.connect(bg).connect(getSfxBus());
   bell.start(now);
   bell.stop(now + 0.3);
+
+  const shimmer = audio.createOscillator();
+  shimmer.type = "sine";
+  shimmer.frequency.value = 3520;
+  const hg = audio.createGain();
+  hg.gain.setValueAtTime(0.0001, now);
+  hg.gain.linearRampToValueAtTime(0.026 * gainMult, now + 0.004);
+  hg.gain.exponentialRampToValueAtTime(0.0005, now + 0.19);
+  shimmer.connect(hg).connect(getSfxBus());
+  shimmer.start(now);
+  shimmer.stop(now + 0.21);
 
   const slide = audio.createBufferSource();
   slide.buffer = getNoiseBuffer(audio);
@@ -146,7 +158,7 @@ export function playCarriageReturn(): void {
   bp.Q.value = 3;
   const sg = audio.createGain();
   sg.gain.setValueAtTime(0.0001, now);
-  sg.gain.linearRampToValueAtTime(0.08, now + 0.015);
+  sg.gain.linearRampToValueAtTime(0.08 * gainMult, now + 0.015);
   sg.gain.exponentialRampToValueAtTime(0.0008, now + 0.13);
   slide.connect(bp).connect(sg).connect(getSfxBus());
   slide.start(now, 0, 0.14);

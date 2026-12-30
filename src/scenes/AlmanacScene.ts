@@ -1,19 +1,30 @@
 import Phaser from "phaser";
 import { playChime } from "../audio/chime";
-import { playClack } from "../audio/clack";
-import { playPageTurn as playPageTurnSfx } from "../audio/sfx";
+import { playCarriageReturn, playClack, playKeyHit, playKeyMiss } from "../audio/clack";
+import {
+  playPageTurn as playPageTurnSfx,
+  playPortalWhoosh,
+  playWaxStamp,
+} from "../audio/sfx";
 import {
   ALMANAC_LORE_PAGES,
   lorePageIdsForRealm,
 } from "../game/almanacLorePages";
+import { REALM_SCENE_KEYS, type DevAlmanacPage } from "../game/devUnlock";
 import { PALETTE, PALETTE_HEX, SERIF } from "../game/palette";
+import {
+  buildPracticeDrill,
+  computeDrillSummary,
+  type PracticeDrillRound,
+} from "../game/practiceDesk";
 import { UI_CSS, UI_HEX, UI_TEXTURES } from "../game/ui/uiTheme";
 import { attachRelicTooltip } from "../game/ui/relicTooltips";
 import { formatWrenText } from "../game/pronouns";
 import { REALM_LORE, REALM_ORDER } from "../game/realmLore";
 import { RELICS } from "../game/relics";
-import type { SaveStore } from "../game/saveState";
+import type { KeyStat, SaveStore } from "../game/saveState";
 import { TypingInputController } from "../game/typingInput";
+import { playWordCompleteBurst } from "../game/vfx";
 import { TextWordTarget } from "../game/wordTarget";
 import {
   addAmbientDrift,
@@ -37,8 +48,8 @@ interface AlmanacSceneData {
   /** When opened at Runa's desk, the chamber stays paused and visible beneath
    *  this book. The fallback remains for isolated scene use. */
   overlay?: boolean;
-  /** Optionally jump straight to the Cartographer's Notes progress spread. */
-  startPage?: "progress";
+  /** Optionally jump straight to a specific Almanac spread or Practice Desk. */
+  startPage?: DevAlmanacPage;
   /** Optional scene to return to when closing (e.g. SettingsScene). */
   returnTo?: string;
 }
@@ -86,12 +97,34 @@ export class AlmanacScene extends Phaser.Scene {
   private nextTarget?: TextWordTarget;
   private prevTarget?: TextWordTarget;
   private closeTarget?: TextWordTarget;
+  private pageActionTargets: TextWordTarget[] = [];
   private navAnchorReleases: Array<() => void> = [];
   private navTypingPulseTimes = new Map<string, number>();
   private pageWakeIndex = 0;
   private closing = false;
   private overlay = false;
   private returnTo?: string;
+  private startPage?: DevAlmanacPage;
+
+  // Practice Desk state
+  private practiceMode = false;
+  private practiceSummaryActive = false;
+  private practiceSingleKey?: string;
+  private practiceRound: PracticeDrillRound | null = null;
+  private practiceWordIndex = 0;
+  private practiceHits = 0;
+  private practiceMisses = 0;
+  private practiceStartMs: number | null = null;
+  private practiceBeforeStats: Record<string, KeyStat> = {};
+  private practiceHistory: string[] = [];
+  private practiceActiveTarget?: TextWordTarget;
+  private practiceKeyHighlights = new Map<string, Phaser.GameObjects.Graphics>();
+  private practicePipNodes: Phaser.GameObjects.Graphics[] = [];
+  private practicePipLabel?: Phaser.GameObjects.Text;
+  private practiceLiveStatsText?: Phaser.GameObjects.Text;
+  private practiceRightObjects: Phaser.GameObjects.GameObject[] = [];
+  private practiceBadgeObjects: Phaser.GameObjects.GameObject[] = [];
+  private practiceExpectedKey: string | null = null;
 
   constructor() {
     super("AlmanacScene");
@@ -101,9 +134,12 @@ export class AlmanacScene extends Phaser.Scene {
     this.store = data.store;
     this.overlay = data.overlay === true;
     this.returnTo = data.returnTo;
-    this.currentPage = data.startPage === "progress" ? 1 : 0;
+    this.startPage = data.startPage;
+    this.currentPage =
+      data.startPage === "progress" || data.startPage === "practice" ? 1 : 0;
     this.pageTexts = [];
     this.pageStack = [];
+    this.pageActionTargets = [];
     this.navAnchorReleases = [];
     this.navTypingPulseTimes.clear();
     this.nextTarget = undefined;
@@ -111,6 +147,25 @@ export class AlmanacScene extends Phaser.Scene {
     this.closeTarget = undefined;
     this.pageWakeIndex = 0;
     this.closing = false;
+
+    this.practiceMode = false;
+    this.practiceSummaryActive = false;
+    this.practiceSingleKey = undefined;
+    this.practiceRound = null;
+    this.practiceWordIndex = 0;
+    this.practiceHits = 0;
+    this.practiceMisses = 0;
+    this.practiceStartMs = null;
+    this.practiceBeforeStats = {};
+    this.practiceHistory = [];
+    this.practiceActiveTarget = undefined;
+    this.practiceKeyHighlights = new Map();
+    this.practicePipNodes = [];
+    this.practicePipLabel = undefined;
+    this.practiceLiveStatsText = undefined;
+    this.practiceRightObjects = [];
+    this.practiceBadgeObjects = [];
+    this.practiceExpectedKey = null;
   }
 
   preload(): void {
@@ -199,12 +254,24 @@ export class AlmanacScene extends Phaser.Scene {
     this.typingInput = new TypingInputController(this.store);
     this.input.keyboard?.on("keydown", this.onKeyDown, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.typingInput.setKeystrokeHooks({});
       this.typingInput.reset();
       this.input.keyboard?.off("keydown", this.onKeyDown, this);
     });
 
-    this.renderCurrentPage();
-    this.placeNavigationTargets();
+    if (this.startPage === "realm") {
+      const idx = this.pageStack.findIndex((p) => p.kind === "realm");
+      this.currentPage = idx >= 0 ? idx : 0;
+    } else if (this.startPage === "progress" || this.startPage === "practice") {
+      this.currentPage = 1;
+    }
+
+    if (this.startPage === "practice") {
+      this.enterPracticeDesk();
+    } else {
+      this.renderCurrentPage();
+      this.placeNavigationTargets();
+    }
     this.playBookEntryWake();
   }
 
@@ -259,6 +326,7 @@ export class AlmanacScene extends Phaser.Scene {
   }
 
   private renderCurrentPage(): void {
+    this.clearPageActionTargets();
     for (const t of this.pageTexts) t.destroy();
     this.pageTexts = [];
     this.pageWakeIndex = 0;
@@ -363,7 +431,7 @@ export class AlmanacScene extends Phaser.Scene {
       nextRightY = compObj.y + compObj.height + 16;
     }
 
-    const relicsY = Math.min(Math.max(nextRightY + 12, TOP_TEXT_Y + 290), PAGE_BOTTOM_Y - 235);
+    const relicsY = Math.min(Math.max(nextRightY + 10, TOP_TEXT_Y + 255), PAGE_BOTTOM_Y - 275);
 
     const realmRelics = state.satchel
       .map((id) => RELICS[id])
@@ -390,6 +458,23 @@ export class AlmanacScene extends Phaser.Scene {
           : relicsY + 34 + i * 36;
         this.addSatchelRow(rx, ry, r.id, label, twoCol ? 288 : PAGE_TEXT_WIDTH);
       });
+    }
+
+    if (REALM_SCENE_KEYS[realmId]) {
+      const replayTarget = new TextWordTarget({
+        scene: this,
+        word: "replay chapter",
+        x: RIGHT_PAGE_X + 185,
+        y: PAGE_BOTTOM_Y - 160,
+        fontSize: 21,
+        outline: true,
+        frame: "banner",
+        clickable: true,
+        onComplete: () => this.launchRealmReplay(realmId),
+      });
+      this.pageActionTargets.push(replayTarget);
+      this.typingInput.register(replayTarget);
+      replayTarget.playEntryWake({ delayMs: 110, durationMs: 220, offsetY: 8 });
     }
 
     // Left page bottom — list any lore pages stamped for this realm. Each
@@ -656,7 +741,24 @@ export class AlmanacScene extends Phaser.Scene {
             { fontFamily: SERIF, fontSize: "10.5px", color: "#ede0c4" },
           )
           .setOrigin(0.5);
-        kbContainer.add([tile, lbl, sub]);
+        const hoverRing = this.add.graphics().setAlpha(0);
+        hoverRing.lineStyle(2.2, 0xfff0b8, 0.92);
+        hoverRing.strokeRoundedRect(kx - 1, ry - 1, keyW + 2, keyH + 2, 13.5);
+        const tileZone = this.add
+          .rectangle(kx + keyW / 2, ry + keyH / 2, keyW, keyH, 0, 0)
+          .setInteractive({ useHandCursor: true });
+        tileZone.on("pointerover", () => {
+          hoverRing.setAlpha(1);
+          lbl.setColor("#fff4cc");
+        });
+        tileZone.on("pointerout", () => {
+          hoverRing.setAlpha(0);
+          lbl.setColor("#f8f0dc");
+        });
+        tileZone.on("pointerdown", () => {
+          this.enterPracticeDesk(lower);
+        });
+        kbContainer.add([tile, hoverRing, lbl, sub, tileZone]);
       }
     });
     this.pageTexts.push(kbContainer);
@@ -695,7 +797,14 @@ export class AlmanacScene extends Phaser.Scene {
     this.pageTexts.push(legend);
     this.stagePageObject(legend, this.nextPageWakeDelay(), { offsetY: 4 });
 
-    // Right page — Focus Keys, Comfort WPM, Total Sealed, Codex
+    this.addPageText(
+      LEFT_PAGE_X + 20,
+      TOP_TEXT_Y + 372,
+      "Click any keycap to drill that letter at the Practice Desk.",
+      { fontSize: "16px", fontStyle: "italic", color: PAGE_INK_DIM },
+    );
+
+    // Right page — Focus Keys, Practice Desk trigger, Comfort WPM, Total Sealed, Codex
     this.addPageText(RIGHT_PAGE_X, TOP_TEXT_Y, "Mastery & Codex", {
       fontSize: "40px",
       color: PAGE_INK,
@@ -713,27 +822,42 @@ export class AlmanacScene extends Phaser.Scene {
                 (f.avgMs > 0 ? `  (${Math.round(f.avgMs)}ms avg)` : ""),
             )
             .join("\n");
-    this.addPageText(RIGHT_PAGE_X, TOP_TEXT_Y + 64, "Top 3 Focus Keys", {
+    this.addPageText(RIGHT_PAGE_X, TOP_TEXT_Y + 60, "Top 3 Focus Keys", {
       fontSize: "24px",
       fontStyle: "italic",
       color: PAGE_INK_DIM,
     });
-    this.addPageText(RIGHT_PAGE_X, TOP_TEXT_Y + 100, focusText, {
-      fontSize: "23px",
+    this.addPageText(RIGHT_PAGE_X, TOP_TEXT_Y + 96, focusText, {
+      fontSize: "22px",
       color: PAGE_INK,
-      lineSpacing: 8,
+      lineSpacing: 7,
       wordWrap: { width: PAGE_TEXT_WIDTH },
     });
+
+    const drillTarget = new TextWordTarget({
+      scene: this,
+      word: "practice desk",
+      x: RIGHT_PAGE_X + 165,
+      y: TOP_TEXT_Y + 236,
+      fontSize: 22,
+      outline: true,
+      frame: "banner",
+      clickable: true,
+      onComplete: () => this.enterPracticeDesk(),
+    });
+    this.pageActionTargets.push(drillTarget);
+    this.typingInput.register(drillTarget);
+    drillTarget.playEntryWake({ delayMs: 110, durationMs: 220, offsetY: 8 });
 
     const comfortWpm = sumSamples > 0 ? Math.round(12000 / (sumMs / sumSamples)) : null;
     this.addPageText(
       RIGHT_PAGE_X,
-      TOP_TEXT_Y + 230,
+      TOP_TEXT_Y + 292,
       `Comfort WPM:  ${comfortWpm ?? "—"}\nTotal Keys Sealed:  ${totalSealed}`,
       {
-        fontSize: "25px",
+        fontSize: "24px",
         color: PAGE_INK,
-        lineSpacing: 10,
+        lineSpacing: 9,
       },
     );
 
@@ -744,14 +868,14 @@ export class AlmanacScene extends Phaser.Scene {
     ]);
     const allLore = new Set([...state.codex.discoveredLore, ...state.almanacLore]);
     const totalRelics = Object.keys(RELICS).filter((id) => !COMPANION_IDS.includes(id)).length;
-    this.addPageText(RIGHT_PAGE_X, TOP_TEXT_Y + 328, "Almanac Codex", {
-      fontSize: "24px",
+    this.addPageText(RIGHT_PAGE_X, TOP_TEXT_Y + 378, "Almanac Codex", {
+      fontSize: "23px",
       fontStyle: "italic",
       color: PAGE_INK_DIM,
     });
     this.addPageText(
       RIGHT_PAGE_X,
-      TOP_TEXT_Y + 364,
+      TOP_TEXT_Y + 412,
       [
         `Relics Discovered:  ${[...allRelics].filter((id) => !COMPANION_IDS.includes(id)).length} / ${totalRelics}`,
         `Companions Befriended:  ${allCompanions.size} / ${COMPANION_IDS.length}`,
@@ -759,9 +883,9 @@ export class AlmanacScene extends Phaser.Scene {
         `Journeys Completed:  ${state.codex.runsCompleted}`,
       ].join("\n"),
       {
-        fontSize: "23px",
+        fontSize: "22px",
         color: PAGE_INK,
-        lineSpacing: 9,
+        lineSpacing: 8,
       },
     );
 
@@ -1578,10 +1702,603 @@ export class AlmanacScene extends Phaser.Scene {
     this.closeTarget = undefined;
   }
 
+  private clearPageActionTargets(): void {
+    for (const t of this.pageActionTargets) {
+      this.typingInput.unregister(t);
+      t.destroy();
+    }
+    this.pageActionTargets = [];
+  }
+
+  private clearPracticeObjects(): void {
+    if (this.practiceActiveTarget) {
+      this.typingInput.unregister(this.practiceActiveTarget);
+      this.practiceActiveTarget.destroy();
+      this.practiceActiveTarget = undefined;
+    }
+    for (const obj of this.practiceRightObjects) obj.destroy();
+    this.practiceRightObjects = [];
+    for (const obj of this.practiceBadgeObjects) obj.destroy();
+    this.practiceBadgeObjects = [];
+    this.practiceKeyHighlights.clear();
+    this.practicePipNodes = [];
+    this.practicePipLabel = undefined;
+    this.practiceLiveStatsText = undefined;
+    this.practiceExpectedKey = null;
+  }
+
+  private launchRealmReplay(realmId: string): void {
+    const sceneKey = REALM_SCENE_KEYS[realmId];
+    if (!sceneKey || this.closing) return;
+    this.closing = true;
+    playChime();
+    playPortalWhoosh();
+    this.typingInput.setKeystrokeHooks({});
+    this.clearPageActionTargets();
+    this.clearPracticeObjects();
+    this.clearNavigationTargets();
+    this.playBookCloseWake();
+    this.time.delayedCall(220, () => {
+      this.cameras.main.fadeOut(430, 11, 10, 15);
+      this.cameras.main.once(
+        Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE,
+        () => {
+          if (this.overlay) {
+            this.scene.stop("PortalChamberScene");
+          }
+          this.scene.start(sceneKey, { store: this.store, revisit: false });
+        },
+      );
+    });
+  }
+
+  private enterPracticeDesk(singleKey?: string): void {
+    this.practiceMode = true;
+    this.practiceSummaryActive = false;
+    this.practiceSingleKey = singleKey;
+    this.clearPageActionTargets();
+    this.clearNavigationTargets();
+    this.clearPracticeObjects();
+    for (const t of this.pageTexts) t.destroy();
+    this.pageTexts = [];
+    this.pageWakeIndex = 0;
+    this.typingInput.clearTargets();
+
+    this.practiceBeforeStats = JSON.parse(
+      JSON.stringify(this.store.get().keyStats),
+    ) as Record<string, KeyStat>;
+    const round = buildPracticeDrill({
+      stats: this.practiceBeforeStats,
+      singleKey,
+      count: 10,
+      exclude: this.practiceHistory,
+    });
+    this.practiceRound = round;
+    this.practiceWordIndex = 0;
+    this.practiceHits = 0;
+    this.practiceMisses = 0;
+    this.practiceStartMs = null;
+
+    this.typingInput.setKeystrokeHooks({
+      onCorrect: (char: string) => {
+        if (this.practiceStartMs === null) this.practiceStartMs = performance.now();
+        this.practiceHits += 1;
+        playKeyHit(this.typingInput.getStats().getCombo());
+        this.flashPracticeKey(char.toLowerCase(), 0x5ab878);
+        this.updatePracticeLiveStats();
+        this.time.delayedCall(0, () => this.updatePracticeKeyHighlight());
+      },
+      onMiss: () => {
+        this.practiceMisses += 1;
+        playKeyMiss();
+        if (this.practiceExpectedKey) {
+          this.flashPracticeKey(this.practiceExpectedKey, 0xc94a3f);
+        }
+        this.updatePracticeLiveStats();
+      },
+    });
+
+    this.drawPracticeLeftPage(round);
+    this.spawnPracticeWord();
+  }
+
+  private exitPracticeDesk(): void {
+    this.typingInput.setKeystrokeHooks({});
+    this.clearPracticeObjects();
+    this.clearPageActionTargets();
+    this.clearNavigationTargets();
+    this.typingInput.clearTargets();
+    this.practiceMode = false;
+    this.practiceSummaryActive = false;
+    this.practiceSingleKey = undefined;
+    this.practiceRound = null;
+    this.currentPage = Math.min(1, Math.max(0, this.pageStack.length - 1));
+    playPageTurnSfx();
+    this.renderCurrentPage();
+    this.placeNavigationTargets();
+  }
+
+  private drawPracticeLeftPage(round: PracticeDrillRound): void {
+    const subtitle =
+      round.mode === "single"
+        ? `Focused Drill: Letter "${round.focusKeys[0]!.toUpperCase()}"`
+        : round.mode === "warmup"
+          ? "Home-Row Warm-Up Drill"
+          : "Focus Keys Ink Drill";
+
+    this.addPageText(LEFT_PAGE_X, TOP_TEXT_Y, "Practice Desk", {
+      fontSize: "38px",
+      color: PAGE_INK,
+    });
+    this.addPageText(LEFT_PAGE_X, TOP_TEXT_Y + 48, subtitle, {
+      fontSize: "20px",
+      fontStyle: "italic",
+      color: PAGE_INK_DIM,
+    });
+
+    this.renderPracticeFocusBadges();
+    this.drawPracticeMiniKeyboard();
+
+    // 10 brass progress pips + label
+    const pipY = TOP_TEXT_Y + 394;
+    const total = round.words.length;
+    const pipContainer = this.add.container(LEFT_PAGE_X + 20, pipY).setDepth(10);
+    this.practicePipNodes = [];
+    for (let i = 0; i < total; i++) {
+      const pip = this.add.graphics();
+      pip.setPosition(i * 28, 0);
+      pipContainer.add(pip);
+      this.practicePipNodes.push(pip);
+    }
+    this.pageTexts.push(pipContainer);
+
+    this.practicePipLabel = this.add
+      .text(LEFT_PAGE_X + 20 + total * 28 + 12, pipY, `Word 1 of ${total}`, {
+        fontFamily: SERIF,
+        fontSize: "18px",
+        fontStyle: "italic",
+        color: PAGE_INK_DIM,
+      })
+      .setOrigin(0, 0.5)
+      .setDepth(10);
+    this.pageTexts.push(this.practicePipLabel);
+    this.updatePracticePips();
+
+    // Clickable parchment pill button — intentionally NOT a TextWordTarget so it
+    // never prefix-collides with active drill words.
+    const backBtn = this.add.container(LEFT_PAGE_X + 140, PAGE_BOTTOM_Y - 58).setDepth(12);
+    const btnW = 248;
+    const btnH = 44;
+    const bg = this.add.graphics();
+    const drawBtn = (hover: boolean): void => {
+      bg.clear();
+      bg.fillStyle(hover ? 0xe7d4ad : 0xdcc497, 0.92);
+      bg.fillRoundedRect(-btnW / 2, -btnH / 2, btnW, btnH, 10);
+      bg.lineStyle(1.6, hover ? 0xa37c34 : UI_HEX.brass, 0.85);
+      bg.strokeRoundedRect(-btnW / 2, -btnH / 2, btnW, btnH, 10);
+    };
+    drawBtn(false);
+    const lbl = this.add
+      .text(0, 0, "← Back to Notes (Esc)", {
+        fontFamily: SERIF,
+        fontSize: "18px",
+        color: PAGE_INK,
+      })
+      .setOrigin(0.5);
+    const hit = this.add
+      .rectangle(0, 0, btnW, btnH, 0, 0)
+      .setInteractive({ useHandCursor: true });
+    hit.on("pointerover", () => drawBtn(true));
+    hit.on("pointerout", () => drawBtn(false));
+    hit.on("pointerdown", () => this.exitPracticeDesk());
+    backBtn.add([bg, lbl, hit]);
+    this.pageTexts.push(backBtn);
+  }
+
+  private renderPracticeFocusBadges(): void {
+    for (const obj of this.practiceBadgeObjects) obj.destroy();
+    this.practiceBadgeObjects = [];
+    const round = this.practiceRound;
+    if (!round) return;
+
+    const ks = this.store.get().keyStats;
+    const startX = LEFT_PAGE_X + 20;
+    const badgeY = TOP_TEXT_Y + 122;
+    const badgeW = 148;
+    const badgeH = 56;
+    const gap = 16;
+
+    round.focusKeys.forEach((k, i) => {
+      const st = ks[k];
+      const total = (st?.hits ?? 0) + (st?.misses ?? 0);
+      const pctLabel =
+        total > 0 ? `${Math.round(((st?.hits ?? 0) / total) * 100)}% acc` : "Warm-up";
+
+      const badge = this.add
+        .container(startX + i * (badgeW + gap) + badgeW / 2, badgeY)
+        .setDepth(10);
+      const g = this.add.graphics();
+      g.fillStyle(0x2d2118, 0.94);
+      g.fillRoundedRect(-badgeW / 2, -badgeH / 2, badgeW, badgeH, 12);
+      g.lineStyle(2, UI_HEX.brass, 0.9);
+      g.strokeRoundedRect(-badgeW / 2, -badgeH / 2, badgeW, badgeH, 12);
+      g.fillStyle(0x4f3b26, 0.95);
+      g.fillCircle(-badgeW / 2 + 28, 0, 19);
+      g.lineStyle(1.4, 0xf2dfad, 0.65);
+      g.strokeCircle(-badgeW / 2 + 28, 0, 19);
+      const letter = this.add
+        .text(-badgeW / 2 + 28, 0, k.toUpperCase(), {
+          fontFamily: SERIF,
+          fontSize: "21px",
+          fontStyle: "bold",
+          color: "#fff3d0",
+        })
+        .setOrigin(0.5);
+      const sub = this.add
+        .text(18, 0, pctLabel, {
+          fontFamily: SERIF,
+          fontSize: "17px",
+          color: "#f3e4be",
+        })
+        .setOrigin(0.5);
+      badge.add([g, letter, sub]);
+      this.practiceBadgeObjects.push(badge);
+    });
+  }
+
+  private drawPracticeMiniKeyboard(): void {
+    const rows = ["QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM"];
+    const keyW = 46;
+    const keyH = 42;
+    const gap = 5;
+    const ks = this.store.get().keyStats;
+    const kb = this.add.container(LEFT_PAGE_X + 20, TOP_TEXT_Y + 206).setDepth(10);
+    this.practiceKeyHighlights.clear();
+
+    rows.forEach((rowStr, rIdx) => {
+      const rowOffsetX = rIdx === 1 ? 20 : rIdx === 2 ? 48 : 0;
+      const ry = rIdx * (keyH + gap);
+      for (let c = 0; c < rowStr.length; c++) {
+        const letter = rowStr[c]!;
+        const lower = letter.toLowerCase();
+        const st = ks[lower];
+        const total = (st?.hits ?? 0) + (st?.misses ?? 0);
+        let fill = 0x463d34;
+        if (total > 0) {
+          const acc = (st?.hits ?? 0) / total;
+          if (acc < 0.84) fill = 0xa83a32;
+          else if (acc < 0.94) fill = 0xc9922c;
+          else fill = 0x3e8c5c;
+        }
+        const kx = rowOffsetX + c * (keyW + gap);
+        const tile = this.add.graphics();
+        tile.fillStyle(0x1e1610, 0.95);
+        tile.fillRoundedRect(kx, ry, keyW, keyH, 9);
+        tile.fillStyle(fill, 0.94);
+        tile.fillRoundedRect(kx + 2.5, ry + 2.5, keyW - 5, keyH - 5, 7.5);
+        const lbl = this.add
+          .text(kx + keyW / 2, ry + keyH / 2, letter, {
+            fontFamily: SERIF,
+            fontSize: "17px",
+            color: "#f8f0dc",
+          })
+          .setOrigin(0.5);
+
+        const highlight = this.add.graphics().setAlpha(0);
+        // Dark bronze outer shadow rim + bright amber-gold active key frame so it
+        // pops unmistakably against the cream parchment spread.
+        highlight.lineStyle(5, 0x6e3f08, 0.9);
+        highlight.strokeRoundedRect(kx - 3.5, ry - 3.5, keyW + 7, keyH + 7, 11);
+        highlight.lineStyle(2.8, 0xf7be3c, 1);
+        highlight.strokeRoundedRect(kx - 2, ry - 2, keyW + 4, keyH + 4, 10);
+        highlight.fillStyle(0xf7c948, 0.34);
+        highlight.fillRoundedRect(kx + 2, ry + 2, keyW - 4, keyH - 4, 8);
+        highlight.fillStyle(0x6e3f08, 0.95);
+        highlight.fillCircle(kx + keyW / 2, ry - 6, 4.5);
+        highlight.fillStyle(0xf7be3c, 1);
+        highlight.fillCircle(kx + keyW / 2, ry - 6, 2.8);
+        highlight.setData("rect", { x: kx, y: ry, w: keyW, h: keyH });
+
+        this.practiceKeyHighlights.set(lower, highlight);
+        kb.add([tile, lbl, highlight]);
+      }
+    });
+
+    this.pageTexts.push(kb);
+  }
+
+  private updatePracticeKeyHighlight(): void {
+    const nextChar = this.practiceActiveTarget?.remaining()[0]?.toLowerCase() ?? null;
+    this.practiceExpectedKey = nextChar;
+    for (const [key, g] of this.practiceKeyHighlights.entries()) {
+      g.setAlpha(key === nextChar ? 1 : 0);
+    }
+  }
+
+  private flashPracticeKey(key: string, color: number): void {
+    const g = this.practiceKeyHighlights.get(key);
+    if (!g?.scene || !g.parentContainer) return;
+    const rect = g.getData("rect") as { x: number; y: number; w: number; h: number } | undefined;
+    if (!rect) return;
+    const fx = this.add
+      .graphics()
+      .setDepth(14)
+      .setPosition(g.parentContainer.x, g.parentContainer.y);
+    fx.fillStyle(color, 0.42);
+    fx.fillRoundedRect(rect.x, rect.y, rect.w, rect.h, 9);
+    this.tweens.add({
+      targets: fx,
+      alpha: 0,
+      duration: 210,
+      ease: "Sine.easeOut",
+      onComplete: () => fx.destroy(),
+    });
+  }
+
+  private updatePracticePips(): void {
+    this.practicePipNodes.forEach((pip, i) => {
+      pip.clear();
+      const done = i < this.practiceWordIndex;
+      const active = i === this.practiceWordIndex && !this.practiceSummaryActive;
+      pip.fillStyle(done ? UI_HEX.brass : active ? 0xf6e6b8 : 0x463d34, done ? 1 : active ? 0.9 : 0.22);
+      pip.fillCircle(0, 0, done || active ? 8 : 6.5);
+      pip.lineStyle(1.6, done ? 0x6f511c : UI_HEX.brass, done ? 0.95 : 0.72);
+      pip.strokeCircle(0, 0, done || active ? 8 : 6.5);
+    });
+    if (this.practicePipLabel && this.practiceRound) {
+      const total = this.practiceRound.words.length;
+      const shown = Math.min(total, this.practiceWordIndex + 1);
+      this.practicePipLabel.setText(
+        this.practiceSummaryActive
+          ? `${total} of ${total} sealed`
+          : `Word ${shown} of ${total}`,
+      );
+    }
+  }
+
+  private updatePracticeLiveStats(): void {
+    if (!this.practiceLiveStatsText?.scene) return;
+    const attempts = this.practiceHits + this.practiceMisses;
+    const acc = attempts > 0 ? Math.round((this.practiceHits / attempts) * 100) : 100;
+    const combo = this.typingInput.getStats().getCombo();
+    this.practiceLiveStatsText.setText(`Accuracy: ${acc}%   ·   Streak: ${combo}`);
+  }
+
+  private clearPracticeRightPage(): void {
+    if (this.practiceActiveTarget) {
+      this.typingInput.unregister(this.practiceActiveTarget);
+      this.practiceActiveTarget.destroy();
+      this.practiceActiveTarget = undefined;
+    }
+    for (const obj of this.practiceRightObjects) obj.destroy();
+    this.practiceRightObjects = [];
+    this.practiceLiveStatsText = undefined;
+  }
+
+  private spawnPracticeWord(): void {
+    this.clearPracticeRightPage();
+    const round = this.practiceRound;
+    if (!round) return;
+    if (this.practiceWordIndex >= round.words.length) {
+      this.showPracticeSummary();
+      return;
+    }
+
+    const centerX = RIGHT_PAGE_X + PAGE_TEXT_WIDTH / 2;
+    const frameTop = TOP_TEXT_Y + 80;
+    const frameW = PAGE_TEXT_WIDTH;
+    const frameH = 340;
+    const frame = this.add.graphics().setDepth(9);
+    frame.fillStyle(0xf2e6cc, 0.42);
+    frame.fillRoundedRect(RIGHT_PAGE_X, frameTop, frameW, frameH, 16);
+    frame.lineStyle(1.6, UI_HEX.brass, 0.55);
+    frame.strokeRoundedRect(RIGHT_PAGE_X, frameTop, frameW, frameH, 16);
+    this.practiceRightObjects.push(frame);
+
+    const promptLbl = this.add
+      .text(centerX, frameTop + 42, "Type the word to ink it:", {
+        fontFamily: SERIF,
+        fontSize: "20px",
+        fontStyle: "italic",
+        color: PAGE_INK_DIM,
+      })
+      .setOrigin(0.5)
+      .setDepth(10);
+    this.practiceRightObjects.push(promptLbl);
+
+    const word = round.words[this.practiceWordIndex]!;
+    const target = new TextWordTarget({
+      scene: this,
+      word,
+      x: centerX,
+      y: TOP_TEXT_Y + 215,
+      fontSize: 44,
+      outline: true,
+      frame: "banner",
+      onComplete: () => {
+        const ax = target.getAnchorX();
+        const ay = target.getAnchorY();
+        playCarriageReturn({ soft: true });
+        playWordCompleteBurst(this, ax, ay, { color: UI_HEX.brass, count: 12 });
+        this.practiceHistory.push(word);
+        if (this.practiceHistory.length > 20) this.practiceHistory.shift();
+        this.practiceWordIndex += 1;
+        this.practiceActiveTarget = undefined;
+        this.renderPracticeFocusBadges();
+        this.updatePracticePips();
+        this.spawnPracticeWord();
+      },
+    });
+    this.practiceActiveTarget = target;
+    this.typingInput.register(target);
+    target.playEntryWake({ delayMs: 30, durationMs: 180, offsetY: 6 });
+
+    const upcoming = round.words.slice(
+      this.practiceWordIndex + 1,
+      this.practiceWordIndex + 3,
+    );
+    const preview = this.add
+      .text(
+        centerX,
+        TOP_TEXT_Y + 305,
+        upcoming.length > 0 ? `Up next:  ${upcoming.join("  ·  ")}` : "Final word of the round",
+        {
+          fontFamily: SERIF,
+          fontSize: "20px",
+          fontStyle: "italic",
+          color: PAGE_INK_DIM,
+        },
+      )
+      .setOrigin(0.5)
+      .setDepth(10);
+    this.practiceRightObjects.push(preview);
+
+    this.practiceLiveStatsText = this.add
+      .text(centerX, TOP_TEXT_Y + 365, "", {
+        fontFamily: SERIF,
+        fontSize: "20px",
+        color: PAGE_INK,
+      })
+      .setOrigin(0.5)
+      .setDepth(10);
+    this.practiceRightObjects.push(this.practiceLiveStatsText);
+
+    this.updatePracticeLiveStats();
+    this.updatePracticePips();
+    this.updatePracticeKeyHighlight();
+  }
+
+  private showPracticeSummary(): void {
+    this.practiceSummaryActive = true;
+    this.typingInput.setKeystrokeHooks({});
+    this.typingInput.clearTargets();
+    this.updatePracticeKeyHighlight();
+    this.updatePracticePips();
+    playWaxStamp();
+
+    const round = this.practiceRound;
+    if (!round) return;
+    const durationMs =
+      this.practiceStartMs !== null ? performance.now() - this.practiceStartMs : 0;
+    const summary = computeDrillSummary({
+      wordsCompleted: round.words.length,
+      hits: this.practiceHits,
+      misses: this.practiceMisses,
+      durationMs,
+      focusKeys: round.focusKeys,
+      beforeStats: this.practiceBeforeStats,
+      afterStats: this.store.get().keyStats,
+    });
+
+    const centerX = RIGHT_PAGE_X + PAGE_TEXT_WIDTH / 2;
+    const plaque = this.add.graphics().setDepth(9);
+    plaque.fillStyle(0xf2e6cc, 0.55);
+    plaque.fillRoundedRect(RIGHT_PAGE_X, TOP_TEXT_Y + 32, PAGE_TEXT_WIDTH, 390, 16);
+    plaque.lineStyle(2, UI_HEX.brass, 0.72);
+    plaque.strokeRoundedRect(RIGHT_PAGE_X, TOP_TEXT_Y + 32, PAGE_TEXT_WIDTH, 390, 16);
+    this.practiceRightObjects.push(plaque);
+
+    if (this.textures.exists(UI_TEXTURES.waxSeal)) {
+      const seal = this.add
+        .image(centerX, TOP_TEXT_Y + 72, UI_TEXTURES.waxSeal)
+        .setDisplaySize(54, 54)
+        .setDepth(10);
+      this.practiceRightObjects.push(seal);
+    }
+
+    const heading = this.add
+      .text(centerX, TOP_TEXT_Y + 124, "Round Sealed!", {
+        fontFamily: SERIF,
+        fontSize: "34px",
+        fontStyle: "bold",
+        color: PAGE_INK,
+      })
+      .setOrigin(0.5)
+      .setDepth(10);
+    const metrics = this.add
+      .text(
+        centerX,
+        TOP_TEXT_Y + 178,
+        `Speed: ${summary.wpm} WPM   ·   Accuracy: ${summary.accuracyPct}%`,
+        {
+          fontFamily: SERIF,
+          fontSize: "24px",
+          color: PAGE_INK,
+        },
+      )
+      .setOrigin(0.5)
+      .setDepth(10);
+    this.practiceRightObjects.push(heading, metrics);
+
+    summary.keyDeltas.forEach((d, i) => {
+      let line: string;
+      if (d.beforePct !== null && d.afterPct !== null && d.deltaPct !== null) {
+        const sign = d.deltaPct > 0 ? `+${d.deltaPct}%` : `${d.deltaPct}%`;
+        line = `${d.key.toUpperCase()}:  ${d.beforePct}% → ${d.afterPct}%  (${sign})`;
+      } else if (d.afterPct !== null) {
+        line = `${d.key.toUpperCase()}:  ${d.afterPct}%  (new baseline)`;
+      } else {
+        line = `${d.key.toUpperCase()}:  ready to chart`;
+      }
+      const row = this.add
+        .text(centerX, TOP_TEXT_Y + 240 + i * 36, line, {
+          fontFamily: SERIF,
+          fontSize: "22px",
+          color: PAGE_INK_DIM,
+        })
+        .setOrigin(0.5)
+        .setDepth(10);
+      this.practiceRightObjects.push(row);
+    });
+
+    const another = new TextWordTarget({
+      scene: this,
+      word: "another round",
+      x: centerX,
+      y: PAGE_BOTTOM_Y - 210,
+      fontSize: 24,
+      outline: true,
+      frame: "banner",
+      clickable: true,
+      onComplete: () => this.enterPracticeDesk(this.practiceSingleKey),
+    });
+    const backNotes = new TextWordTarget({
+      scene: this,
+      word: "return to notes",
+      x: centerX,
+      y: PAGE_BOTTOM_Y - 142,
+      fontSize: 22,
+      outline: true,
+      frame: "banner",
+      clickable: true,
+      onComplete: () => this.exitPracticeDesk(),
+    });
+    this.closeTarget = new TextWordTarget({
+      scene: this,
+      word: "close the almanac",
+      x: this.scale.width / 2,
+      y: PAGE_BOTTOM_Y - 46,
+      fontSize: 24,
+      outline: true,
+      frame: "banner",
+      onClaim: () => this.playCloseFocus(),
+      onAdvance: () => this.playCloseTypingPulse(),
+      onComplete: () => this.closeBook(),
+    });
+    this.attachNavigationAnchor(this.closeTarget, 0);
+    this.pageActionTargets.push(another, backNotes);
+    this.typingInput.register(another);
+    this.typingInput.register(backNotes);
+    this.typingInput.register(this.closeTarget);
+  }
+
   private closeBook(): void {
     if (this.closing) return;
     this.closing = true;
     playChime();
+    this.typingInput.setKeystrokeHooks({});
+    this.clearPageActionTargets();
+    this.clearPracticeObjects();
     this.clearNavigationTargets();
     this.playBookCloseWake();
     this.time.delayedCall(220, () => {
@@ -1605,10 +2322,21 @@ export class AlmanacScene extends Phaser.Scene {
   }
 
   private onKeyDown(event: KeyboardEvent): void {
-    if (event.key.length === 1 || event.key === " ") {
+    if (this.practiceMode && event.key === "Escape") {
+      event.preventDefault();
+      this.exitPracticeDesk();
+      return;
+    }
+    if (
+      (!this.practiceMode || this.practiceSummaryActive) &&
+      (event.key.length === 1 || event.key === " ")
+    ) {
       playClack();
     }
     this.typingInput.handleChar(event.key);
+    if (this.practiceMode && !this.practiceSummaryActive && event.key === "Backspace") {
+      this.time.delayedCall(0, () => this.updatePracticeKeyHighlight());
+    }
   }
 
   private drawBook(): void {

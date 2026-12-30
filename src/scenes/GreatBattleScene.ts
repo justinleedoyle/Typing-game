@@ -16,6 +16,8 @@ import {
   flashDamageVignette,
   playCameraShake,
   playCameraFlash,
+  playEnemyShatter,
+  playProjectileArc,
 } from "../game/vfx";
 import { flashQuietLordFragment } from "../game/quietLordIntrusion";
 import { PALETTE_HEX, SERIF } from "../game/palette";
@@ -79,6 +81,12 @@ import { loadTextureOnce, preloadPortraitBusts } from "../game/assets";
 import { attachLoadingOverlay } from "../game/ui/loadingOverlay";
 import { playCameraPunch, playHitStop } from "../game/vfx";
 import { PlateStage } from "../game/plateStage";
+import {
+  makeAnimatedEnemySprite,
+  preloadEnemySheet,
+  type AnimatedEnemyKind,
+} from "../game/enemySprites";
+import { makeWolfSprite, preloadWolves } from "../game/wolf";
 import greatBattleBackdrop from "../../art/references/great-battle-clean.webp";
 import battlePlateDuel from "../../art/battle/plates/battle-duel.webp";
 import battlePlateDawn from "../../art/battle/plates/battle-dawn.webp";
@@ -608,6 +616,7 @@ export class GreatBattleScene extends Phaser.Scene {
   private epiloguePointerListener: (() => void) | null = null;
   private epiloguePointerTimer: Phaser.Time.TimerEvent | null = null;
   private ambientHandle?: AmbientHandle;
+  private ambientMutedByWalkAlone = false;
   private plateStage!: PlateStage;
   private activePlateKey = PLATE_SIEGE;
 
@@ -619,6 +628,7 @@ export class GreatBattleScene extends Phaser.Scene {
 
   init(data: BattleSceneData): void {
     this.store = data.store;
+    this.ambientMutedByWalkAlone = false;
     this.devWaveRealmId = WAVE_DEFS.some((wave) => wave.realmId === data.devWaveRealmId)
       ? data.devWaveRealmId
       : undefined;
@@ -749,6 +759,11 @@ export class GreatBattleScene extends Phaser.Scene {
     preloadPortraitBusts(this);
     preloadQuietLord(this);
     preloadWren(this);
+    preloadWolves(this);
+    preloadEnemySheet(this, "bell-ghost");
+    preloadEnemySheet(this, "forge-golem");
+    preloadEnemySheet(this, "sky-lantern");
+    preloadEnemySheet(this, "wood-ghost");
   }
 
   create(): void {
@@ -2925,7 +2940,7 @@ export class GreatBattleScene extends Phaser.Scene {
           offsetY: enemy.body.y + wordOffsetY,
           depth: 6,
         }),
-      onComplete: () => this.defeatEnemy(enemy),
+      onComplete: () => this.defeatEnemy(enemy, { byPlayer: true }),
     });
     enemy.target = target;
     enemy.wordAnchor?.destroy();
@@ -3069,11 +3084,36 @@ export class GreatBattleScene extends Phaser.Scene {
 
     this.addFinaleEnemyContactMark(realmId, body);
 
-    const sprite = this.add.image(0, spec.spriteY, spec.textureKey);
-    sprite.setScale(spec.height / sprite.height);
+    const enemyKindMap: Record<string, AnimatedEnemyKind> = {
+      "sunken-bell": "bell-ghost",
+      "clockwork-forge": "forge-golem",
+      "sky-island": "sky-lantern",
+      "haunted-wood": "wood-ghost",
+    };
+    const flip = this.shouldFlipFinaleEnemySprite(realmId, spec, x);
+    let sprite: Phaser.GameObjects.Sprite | Phaser.GameObjects.Image;
+    if (realmId === "winter-mountain") {
+      const wolf = makeWolfSprite(this, false, flip).setOrigin(0.5, 0.5);
+      const scale = spec.height / wolf.height;
+      wolf.setScale(flip ? -scale : scale, scale);
+      wolf.setPosition(0, spec.spriteY);
+      sprite = wolf;
+    } else if (enemyKindMap[realmId]) {
+      const animSprite = makeAnimatedEnemySprite(this, enemyKindMap[realmId]!, {
+        displayHeight: spec.height,
+        fallbackTextureKey: spec.textureKey,
+      });
+      animSprite.setPosition(0, spec.spriteY);
+      if (flip) animSprite.setFlipX(true);
+      sprite = animSprite;
+    } else {
+      const img = this.add.image(0, spec.spriteY, spec.textureKey);
+      img.setScale(spec.height / img.height);
+      if (flip) img.setFlipX(true);
+      sprite = img;
+    }
     if (spec.tint) sprite.setTint(spec.tint);
     if (spec.alpha !== undefined) sprite.setAlpha(spec.alpha);
-    if (this.shouldFlipFinaleEnemySprite(realmId, spec, x)) sprite.setFlipX(true);
     body.add(sprite);
     return { container: c, body };
   }
@@ -3203,7 +3243,7 @@ export class GreatBattleScene extends Phaser.Scene {
     footing.destroy();
   }
 
-  private defeatEnemy(enemy: Enemy): void {
+  private defeatEnemy(enemy: Enemy, opts: { byPlayer?: boolean } = {}): void {
     if (enemy.defeated) return;
     playChime();
     enemy.defeated = true;
@@ -3215,6 +3255,22 @@ export class GreatBattleScene extends Phaser.Scene {
     enemy.wordAnchor = null;
     this.stopFinaleEnemyMotion(enemy);
     const wake = finaleWakeForRealm(enemy.realmId);
+    const impactX = enemy.graphic.x + enemy.body.x;
+    const impactY = enemy.graphic.y + enemy.body.y - 18;
+    if (opts.byPlayer) {
+      const from = this.wrenDefenderClaimOrigin();
+      const color = finaleClaimColorForRealm(enemy.realmId);
+      playProjectileArc(this, from.x, from.y, impactX, impactY, color);
+      playEnemyShatter(this, impactX, impactY, color);
+      const pushDir = impactX >= this.scale.width / 2 ? 1 : -1;
+      this.tweens.add({
+        targets: enemy.body,
+        y: enemy.body.y - 28,
+        angle: pushDir * 10,
+        duration: 360,
+        ease: "Cubic.easeOut",
+      });
+    }
     playBodyImpact(this, enemy.graphic, {
       kind: wake.kind,
       color: wake.color,
@@ -4872,11 +4928,10 @@ export class GreatBattleScene extends Phaser.Scene {
     const hasAnyCompanion = COMPANION_IDS.some((id) => satchel.includes(id));
     const walkedAlone = satchel.length === 0;
 
-    // §5.5.11 — Walked Alone (no allies, no creature): music drops out completely
+    // §5.5.11 — Walked Alone (no allies, no creature): music fades smoothly out to silence
     if (walkedAlone || !hasAnyCompanion) {
-      // TODO: mute ambient track when audio layer exposes a volume knob
-      // For now, stop ambient and let silence + typewriter carry the moment
-      this.ambientHandle?.stop();
+      this.ambientHandle?.setVolume?.(0, 1200);
+      this.ambientMutedByWalkAlone = true;
     }
 
     // Pull the surviving word out of the Quiet Lord, then bring Wren back into
@@ -5269,6 +5324,10 @@ export class GreatBattleScene extends Phaser.Scene {
     this.tweens.killAll();
     this.children.removeAll(true);
     this.ambientHandle?.setIntensity?.("dawn");
+    if (this.ambientMutedByWalkAlone) {
+      this.ambientMutedByWalkAlone = false;
+      this.ambientHandle?.setVolume?.(0.55, 2200);
+    }
 
     const { width, height } = this.scale;
     const bg = this.add.image(width / 2, height / 2, PLATE_DAWN).setDepth(-20);

@@ -12,8 +12,9 @@ import { getTypingFontFamily, getWordSizeScale } from "./accessibility";
 import { playBodyImpact, playBodyTypePulse, playClaimLine } from "./livingScene";
 import { PALETTE_HEX, SERIF } from "./palette";
 import { blurAlphaFor, bannerDangerAt, shouldEatSuffix } from "./skyBlur";
+import { playCarriageReturn } from "../audio/clack";
 import { isNineSlicePlate, makeParchmentPlate, type UiPlateObject } from "./ui/uiTheme";
-import { playWordCompleteBurst } from "./vfx";
+import { playProjectileArc, playWordCompleteBurst } from "./vfx";
 import { TextWordTarget } from "./wordTarget";
 import type { TypingInputController } from "./typingInput";
 
@@ -275,6 +276,18 @@ export class ScrollingPhrase {
     this.flutterTween?.stop();
     this.flutterTween = null;
     this.target = null;
+    playCarriageReturn({ soft: true });
+    const from = this.opts.claimLineFrom?.();
+    if (from) {
+      playProjectileArc(
+        this.opts.scene,
+        from.x,
+        from.y,
+        this.container.x,
+        this.container.y,
+        this.opts.claimLineColor ?? PALETTE_HEX.brass,
+      );
+    }
     playBodyImpact(this.opts.scene, this.container, {
       kind: "mote",
       color: PALETTE_HEX.brass,

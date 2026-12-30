@@ -27,6 +27,7 @@ await import("./sessionAndSave.test.ts");
 await import("./pronouns.test.ts");
 await import("./mobileInput.test.ts");
 await import("./stageLayout.test.ts");
+await import("./practiceDesk.test.ts");
 
 console.log("\nAll logic test suites passed.");
 // Force a clean exit: saveState.test imports the real supabase client, whose

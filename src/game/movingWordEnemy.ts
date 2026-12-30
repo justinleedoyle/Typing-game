@@ -38,8 +38,9 @@ import {
   splitChildPositions,
 } from "./movingWordMath";
 import { PALETTE_HEX } from "./palette";
+import { getActiveAccessibility } from "./accessibility";
 import type { ClaimMods, TypingInputController } from "./typingInput";
-import { playEnemyShatter } from "./vfx";
+import { playEnemyShatter, playProjectileArc } from "./vfx";
 import { TextWordTarget } from "./wordTarget";
 
 export interface MovingWordEnemyConfig {
@@ -220,6 +221,7 @@ export class MovingWordEnemy {
   private readonly wordAttachDelayMs: number;
   private readonly arrivalSettleScale: number;
   private arrivalTimer: Phaser.Time.TimerEvent | null = null;
+  private lastFlinchAt = -Infinity;
 
   constructor(config: MovingWordEnemyConfig) {
     this.cfg = config;
@@ -546,16 +548,44 @@ export class MovingWordEnemy {
   }
 
   private playTypedBodyPulse(): void {
+    const color =
+      this.cfg.defeatImpactColor ??
+      this.cfg.claimLineColor ??
+      PALETTE_HEX.brass;
     playBodyTypePulse(this.cfg.scene, this.cfg.container, {
       kind: this.cfg.defeatImpactKind ?? "mote",
-      color:
-        this.cfg.defeatImpactColor ??
-        this.cfg.claimLineColor ??
-        PALETTE_HEX.brass,
+      color,
       offsetY: this.cfg.defeatImpactOffsetY ?? Math.min(-34, this.anchorOffsetY / 2),
       depth: 49,
       ringRadius: 24,
     });
+    if (this.defeated || getActiveAccessibility().reducedMotion) return;
+    const now = this.cfg.scene.time.now;
+    if (now - this.lastFlinchAt < 110) return;
+    this.lastFlinchAt = now;
+    const c = this.cfg.container;
+    this.cfg.scene.tweens.add({
+      targets: c,
+      scaleX: this.baseScaleX * 1.045,
+      scaleY: this.baseScaleY * 0.96,
+      duration: 85,
+      yoyo: true,
+      ease: "Sine.easeOut",
+    });
+    for (const child of c.list) {
+      const tintable = child as Phaser.GameObjects.Sprite | Phaser.GameObjects.Image;
+      if (typeof tintable?.setTint !== "function" || typeof tintable?.clearTint !== "function") {
+        continue;
+      }
+      const prevTint = (tintable as { tintTopLeft?: number }).tintTopLeft;
+      const wasTinted = (tintable as { isTinted?: boolean }).isTinted === true;
+      tintable.setTint(0xfff4d6);
+      this.cfg.scene.time.delayedCall(70, () => {
+        if (!tintable.scene || this.defeated) return;
+        if (wasTinted && prevTint !== undefined) tintable.setTint(prevTint);
+        else tintable.clearTint();
+      });
+    }
   }
 
   private playArrivalImpact(): void {
@@ -817,6 +847,17 @@ export class MovingWordEnemy {
     const offsetY =
       this.cfg.defeatImpactOffsetY ??
       Math.min(-38, this.anchorOffsetY * 0.58);
+    const from = this.cfg.claimLineFrom?.();
+    if (from) {
+      playProjectileArc(
+        this.cfg.scene,
+        from.x,
+        from.y,
+        this.cfg.container.x,
+        this.cfg.container.y + offsetY,
+        color,
+      );
+    }
     playEnemyShatter(this.cfg.scene, this.cfg.container.x, this.cfg.container.y + offsetY, color);
     playBodyImpact(this.cfg.scene, this.cfg.container, {
       kind: this.cfg.defeatImpactKind ?? "mote",

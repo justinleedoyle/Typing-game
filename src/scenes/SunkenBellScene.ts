@@ -81,6 +81,7 @@ import { UI_TEXTURES } from "../game/ui/uiTheme";
 import { loadTextureOnce, preloadPortraitBusts } from "../game/assets";
 import { attachLoadingOverlay } from "../game/ui/loadingOverlay";
 import { PlateStage } from "../game/plateStage";
+import { makeAnimatedEnemySprite, preloadEnemySheet } from "../game/enemySprites";
 import type { DevRealmBeat } from "../game/devUnlock";
 import runaPortrait from "../../art/runa/runa-front.webp";
 import bellPlateSteps from "../../art/bell/plates/bell-steps.webp";
@@ -330,6 +331,7 @@ export class SunkenBellScene extends Phaser.Scene {
     loadTextureOnce(this, PLATE_NAVE, bellPlateNave);
     loadTextureOnce(this, PLATE_CHAMBER, sunkenBellBackdrop);
     loadTextureOnce(this, "bell-ghost", bellGhostSprite);
+    preloadEnemySheet(this, "bell-ghost");
     loadTextureOnce(this, "bell-warden", bellWardenSprite);
     loadTextureOnce(this, "bell-warden-awake", bellWardenAwakeSprite);
     loadTextureOnce(this, "olin", olinSprite);
@@ -3947,8 +3949,10 @@ export class SunkenBellScene extends Phaser.Scene {
   private drawGhostInto(c: Phaser.GameObjects.Container): void {
     c.add(addLocalGroundShadow(this, 142, 24, { y: 28, alpha: 0.2 }));
     c.add(this.makeBellGhostWaterHalo());
-    const sprite = this.add.image(0, 0, "bell-ghost");
-    sprite.setScale(GHOST_SPRITE_HEIGHT / sprite.height);
+    const sprite = makeAnimatedEnemySprite(this, "bell-ghost", {
+      displayHeight: GHOST_SPRITE_HEIGHT,
+      fallbackTextureKey: "bell-ghost",
+    });
     c.add(sprite);
   }
 

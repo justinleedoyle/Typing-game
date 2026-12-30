@@ -89,6 +89,7 @@ import { ConsoleBand } from "../game/ui/consoleBand";
 import { preloadSatchelIcons } from "../game/ui/satchelIcons";
 import { REALM_STAGES } from "../game/stageLayout";
 import { PlateStage } from "../game/plateStage";
+import { makeAnimatedEnemySprite, preloadEnemySheet } from "../game/enemySprites";
 import type { DevRealmBeat } from "../game/devUnlock";
 import { preloadStorybookUi } from "../game/ui/uiTextures";
 import { UI_TEXTURES } from "../game/ui/uiTheme";
@@ -370,6 +371,7 @@ export class ClockworkForgeScene extends Phaser.Scene {
     loadTextureOnce(this, PLATE_FOUNDRY, forgePlateFoundry);
     loadTextureOnce(this, PLATE_HEART, forgePlateHeart);
     loadTextureOnce(this, "forge-golem", forgeGolemSprite);
+    preloadEnemySheet(this, "forge-golem");
     loadTextureOnce(this, "forge-command-golem", forgeCommandGolemSprite);
     loadTextureOnce(this, "forn", fornSprite);
     loadTextureOnce(this, "forge-gregor", gregorSprite);
@@ -4334,11 +4336,13 @@ export class ClockworkForgeScene extends Phaser.Scene {
     c: Phaser.GameObjects.Container,
     _isBoss: boolean,
     groundY = 16,
-  ): Phaser.GameObjects.Image {
+  ): Phaser.GameObjects.Sprite {
     c.add(addLocalGroundShadow(this, 190, 34, { y: groundY, alpha: 0.46 }));
     c.add(this.makeGolemFoundryBase(false, groundY + 2));
-    const sprite = this.add.image(0, 0, "forge-golem");
-    sprite.setScale(GOLEM_SPRITE_HEIGHT / sprite.height);
+    const sprite = makeAnimatedEnemySprite(this, "forge-golem", {
+      displayHeight: GOLEM_SPRITE_HEIGHT,
+      fallbackTextureKey: "forge-golem",
+    });
     c.add(sprite);
     return sprite;
   }

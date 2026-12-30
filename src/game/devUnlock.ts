@@ -50,11 +50,13 @@ export const REALM_SCENE_KEYS: Record<string, string> = {
 export const DEV_SCENE_KEYS: Record<string, string> = {
   ...REALM_SCENE_KEYS,
   "great-battle": "GreatBattleScene",
+  "almanac": "AlmanacScene",
 };
 
 export type DevFinalePhase = "phase2" | "phase3" | "epilogue1" | "epilogue2" | "credits";
 export type DevWinterBeat = "fox" | "fork1" | "wave3";
 export type DevRealmBeat = "act2" | "act3" | "fork1" | "fork2" | "stamp";
+export type DevAlmanacPage = "overview" | "progress" | "practice" | "realm";
 
 export interface DevTarget {
   /** True when `?dev` is present — unlock everything. */
@@ -73,6 +75,8 @@ export interface DevTarget {
   readonly winterBeat?: DevWinterBeat;
   /** Optional direct Realm 2-5 act/stamp selector for screenshot/QA passes. */
   readonly realmBeat?: DevRealmBeat;
+  /** Optional direct Almanac spread/mode selector for screenshot/QA passes. */
+  readonly almanacPage?: DevAlmanacPage;
 }
 
 function parseWinterBeat(value: string): DevWinterBeat | null {
@@ -87,6 +91,18 @@ function parseRealmBeat(value: string): DevRealmBeat | null {
     value === "fork1" ||
     value === "fork2" ||
     value === "stamp"
+  ) {
+    return value;
+  }
+  return null;
+}
+
+function parseAlmanacPage(value: string): DevAlmanacPage | null {
+  if (
+    value === "overview" ||
+    value === "progress" ||
+    value === "practice" ||
+    value === "realm"
   ) {
     return value;
   }
@@ -138,6 +154,8 @@ export function parseDevTarget(search: string): DevTarget {
     realm === "haunted-wood"
       ? parseRealmBeat(params.get("beat") ?? "")
       : null;
+  const almanacPage =
+    realm === "almanac" ? parseAlmanacPage(params.get("page") ?? "") : null;
   return {
     unlock: true,
     realmSceneKey: DEV_SCENE_KEYS[realm] ?? null,
@@ -147,6 +165,7 @@ export function parseDevTarget(search: string): DevTarget {
     ...(finalePhase ? { finalePhase } : {}),
     ...(winterBeat ? { winterBeat } : {}),
     ...(realmBeat ? { realmBeat } : {}),
+    ...(almanacPage ? { almanacPage } : {}),
   };
 }
 

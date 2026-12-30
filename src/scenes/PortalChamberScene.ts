@@ -158,9 +158,9 @@ const RUNA_DESK_STATION = {
 } as const;
 const DESK_REFLECTION_CARD = {
   x: 290,
-  y: 410,
+  y: 426,
   width: 390,
-  height: 260,
+  height: 304,
 } as const;
 const ACCOUNT_PANEL = {
   x: 1775,
@@ -577,6 +577,22 @@ export class PortalChamberScene extends Phaser.Scene {
         },
       );
     }
+    if (allRealmsCleared && !!state.realms["great-battle"]?.cleared) {
+      this.registerNavTarget(
+        "defend holdfast",
+        1209,
+        778,
+        () => this.enterGreatBattle(),
+        {
+          fontSize: 18,
+          priority: -1,
+          stationPulse: HUB_STATIONS.portalFloor,
+          frame: "banner",
+          entryDelayMs: 155,
+          idleAlpha: 0.9,
+        },
+      );
+    }
 
     // Zone navigation (away from portals).
     this.registerNavTarget(
@@ -888,12 +904,26 @@ export class PortalChamberScene extends Phaser.Scene {
     this.playRunaAttention();
 
     this.registerDeskAlmanacTarget();
+    this.registerNavTarget(
+      "practice desk",
+      DESK_REFLECTION_CARD.x,
+      472,
+      () => this.openAlmanac("practice"),
+      {
+        fontSize: 19,
+        depth: 65,
+        stationPulse: HUB_STATIONS.desk,
+        frame: "banner",
+        entryDelayMs: 85,
+        idleAlpha: 0.96,
+      },
+    );
     if (allCleared) {
       const vowLabel = state.walkAloneVow ? "carry satchel" : "walk alone";
       this.registerNavTarget(
         vowLabel,
         DESK_REFLECTION_CARD.x,
-        486,
+        530,
         () => {
           const nextVow = !this.store.get().walkAloneVow;
           this.store.update((s) => { s.walkAloneVow = nextVow; });
@@ -1354,8 +1384,8 @@ export class PortalChamberScene extends Phaser.Scene {
       .rectangle(0, 0, width * 2, height * 2, 0x05050a, 0.84)
       .setInteractive();
     dim.on("pointerdown", () => suppressNextMobileKeyboardFocus());
-    const panelW = 560;
-    const panelH = 310;
+    const panelW = 620;
+    const panelH = 380;
     const bg = makeParchmentPlate(this, panelW, panelH, { alpha: 0.99 });
     modal.add([dim, bg]);
     if (this.textures.exists(UI_TEXTURES.waxSeal)) {
@@ -1366,14 +1396,32 @@ export class PortalChamberScene extends Phaser.Scene {
       );
     }
     const title = this.add
-      .text(0, -92, "Return to this Realm", {
+      .text(0, -132, "Return to this Realm", {
         fontFamily: SERIF,
-        fontSize: "29px",
+        fontSize: "30px",
         fontStyle: "bold",
         color: UI_CSS.ink,
       })
       .setOrigin(0.5);
     modal.add(title);
+
+    const memCaption = this.add
+      .text(0, -10, "A quiet epilogue stroll through the cleared realm", {
+        fontFamily: SERIF,
+        fontSize: "17px",
+        fontStyle: "italic",
+        color: UI_CSS.inkSoft,
+      })
+      .setOrigin(0.5);
+    const trialCaption = this.add
+      .text(0, 72, "Replay the full chapter — combat, choices & boss", {
+        fontFamily: SERIF,
+        fontSize: "17px",
+        fontStyle: "italic",
+        color: UI_CSS.inkSoft,
+      })
+      .setOrigin(0.5);
+    modal.add([memCaption, trialCaption]);
 
     const targets: TextWordTarget[] = [];
     const onEsc = (ev: KeyboardEvent): void => {
@@ -1398,8 +1446,8 @@ export class PortalChamberScene extends Phaser.Scene {
       scene: this,
       word: "walk the memory",
       x: width / 2,
-      y: height / 2 - 12,
-      fontSize: 26,
+      y: height / 2 - 48,
+      fontSize: 25,
       outline: true,
       frame: "banner",
       clickable: true,
@@ -1413,8 +1461,8 @@ export class PortalChamberScene extends Phaser.Scene {
       scene: this,
       word: "enter the trial",
       x: width / 2,
-      y: height / 2 + 52,
-      fontSize: 26,
+      y: height / 2 + 34,
+      fontSize: 25,
       outline: true,
       frame: "banner",
       clickable: true,
@@ -1428,7 +1476,7 @@ export class PortalChamberScene extends Phaser.Scene {
       scene: this,
       word: "back",
       x: width / 2,
-      y: height / 2 + 108,
+      y: height / 2 + 132,
       fontSize: 22,
       theme: "parchment",
       outline: false,
@@ -1689,7 +1737,7 @@ export class PortalChamberScene extends Phaser.Scene {
       scene: this,
       word: "almanac",
       x: DESK_REFLECTION_CARD.x,
-      y: 426,
+      y: 414,
       depth: 65,
       fontSize: 20,
       priority: -1,
@@ -1915,7 +1963,7 @@ export class PortalChamberScene extends Phaser.Scene {
     });
   }
 
-  private openAlmanac(): void {
+  private openAlmanac(startPage?: "progress" | "practice"): void {
     if (this.openingUtilityScene) return;
     this.openingUtilityScene = true;
     playChime();
@@ -1927,7 +1975,11 @@ export class PortalChamberScene extends Phaser.Scene {
       // the chamber rendered beneath it and give the overlay exclusive typing.
       this.typingInput.reset();
       this.input.keyboard?.off("keydown", this.onKeyDown, this);
-      this.scene.launch("AlmanacScene", { store: this.store, overlay: true });
+      this.scene.launch("AlmanacScene", {
+        store: this.store,
+        overlay: true,
+        ...(startPage ? { startPage } : {}),
+      });
       this.scene.pause();
     });
   }

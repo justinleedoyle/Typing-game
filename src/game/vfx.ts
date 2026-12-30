@@ -180,8 +180,12 @@ export function playProjectileArc(
   toX: number,
   toY: number,
   color: number = 0xf5d484,
+  opts: { onImpact?: () => void; trail?: boolean } = {},
 ): void {
-  if (getActiveAccessibility().reducedMotion) return;
+  if (getActiveAccessibility().reducedMotion) {
+    opts.onImpact?.();
+    return;
+  }
   ensureParticleTextures(scene);
   const orb = scene.add
     .image(fromX, fromY, "pt-glow")
@@ -192,6 +196,8 @@ export function playProjectileArc(
   const midX = (fromX + toX) / 2;
   const midY = Math.min(fromY, toY) - 64;
   const state = { t: 0 };
+  const trailPoints = opts.trail === false ? [] : [0.2, 0.4, 0.6, 0.8];
+  let nextTrailIdx = 0;
   scene.tweens.add({
     targets: state,
     t: 1,
@@ -205,10 +211,31 @@ export function playProjectileArc(
       const y = inv * inv * fromY + 2 * inv * t * midY + t * t * toY;
       orb.setPosition(x, y);
       orb.setScale(0.95 - t * 0.4);
+      if (nextTrailIdx < trailPoints.length && t >= trailPoints[nextTrailIdx]!) {
+        nextTrailIdx += 1;
+        const spark = scene.add
+          .image(x, y, "pt-glow")
+          .setTint(color)
+          .setBlendMode(BLEND_MODE_ADD)
+          .setScale(0.42)
+          .setAlpha(0.75)
+          .setDepth(61);
+        scene.tweens.add({
+          targets: spark,
+          alpha: 0,
+          scale: 0.08,
+          duration: 150,
+          ease: "Sine.easeOut",
+          onComplete: () => {
+            if (spark.scene) spark.destroy();
+          },
+        });
+      }
     },
     onComplete: () => {
       if (orb.scene) orb.destroy();
       playWordCompleteBurst(scene, toX, toY, { color, count: 6, radius: 22, duration: 240 });
+      opts.onImpact?.();
     },
   });
 }

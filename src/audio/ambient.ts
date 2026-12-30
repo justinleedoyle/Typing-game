@@ -11,6 +11,7 @@ export type { MusicMode };
 
 export interface AmbientHandle {
   setIntensity?(mode: MusicMode): void;
+  setVolume?(gain: number, fadeMs?: number): void;
   stop(): void;
 }
 
@@ -63,6 +64,7 @@ const BELL_SCORE: RealmScore = {
   harpPattern: [0, 1, 3, 2, 0, 2, 1, 3],
   weights: { harp: 0.65, cello: 0.9, celesta: 0.82, drum: 0.62 },
   padCutoffHz: 560,
+  accent: "bell",
 };
 
 const FORGE_SCORE: RealmScore = {
@@ -79,6 +81,7 @@ const FORGE_SCORE: RealmScore = {
   harpPattern: [0, 2, 3, 2, 1, 2, 3, 2],
   weights: { harp: 0.9, cello: 0.72, celesta: 0.56, drum: 0.92 },
   padCutoffHz: 840,
+  accent: "anvil",
 };
 
 const SKY_SCORE: RealmScore = {
@@ -96,6 +99,7 @@ const SKY_SCORE: RealmScore = {
   weights: { harp: 0.86, cello: 0.58, celesta: 0.92, drum: 0.48 },
   padCutoffHz: 980,
   swing: 0.1,
+  accent: "windchime",
 };
 
 const WOOD_SCORE: RealmScore = {
@@ -113,6 +117,7 @@ const WOOD_SCORE: RealmScore = {
   weights: { harp: 0.72, cello: 0.78, celesta: 0.76, drum: 0.58 },
   padCutoffHz: 620,
   swing: 0.06,
+  accent: "woodblock",
 };
 
 const BATTLE_SCORE: RealmScore = {
@@ -142,7 +147,12 @@ interface BedSpec {
   gain: number;
 }
 
-function startAmbienceBed(spec: BedSpec): () => void {
+interface BedHandle {
+  setVolume(gain: number, fadeMs?: number): void;
+  stop(): void;
+}
+
+function startAmbienceBed(spec: BedSpec): BedHandle {
   const ctx = getAudioContext();
   const len = ctx.sampleRate * 2;
   const buf = ctx.createBuffer(1, len, ctx.sampleRate);
@@ -179,49 +189,68 @@ function startAmbienceBed(spec: BedSpec): () => void {
   g.gain.setValueAtTime(0.0001, ctx.currentTime);
   g.gain.linearRampToValueAtTime(spec.gain, ctx.currentTime + 1.8);
 
-  src.connect(filter).connect(g).connect(getAmbienceBus());
+  const bedUserGain = ctx.createGain();
+  bedUserGain.gain.setValueAtTime(1.0, ctx.currentTime);
+
+  src.connect(filter).connect(g).connect(bedUserGain).connect(getAmbienceBus());
   src.start();
   lfo.start();
 
-  return () => {
-    const now = ctx.currentTime;
-    g.gain.cancelScheduledValues(now);
-    g.gain.setValueAtTime(g.gain.value, now);
-    g.gain.linearRampToValueAtTime(0.0001, now + 0.9);
-    window.setTimeout(() => {
-      try {
-        src.stop();
-        lfo.stop();
-        src.disconnect();
-        lfo.disconnect();
-        filter.disconnect();
-        lfoGain.disconnect();
-        g.disconnect();
-      } catch {
-        // already stopped
-      }
-    }, 1050);
+  return {
+    setVolume(gain: number, fadeMs = 600) {
+      const now = ctx.currentTime;
+      const target = Math.max(0.0001, Math.min(1.5, gain));
+      const durSec = Math.max(40, fadeMs) / 1000;
+      bedUserGain.gain.cancelScheduledValues(now);
+      bedUserGain.gain.setValueAtTime(bedUserGain.gain.value, now);
+      bedUserGain.gain.linearRampToValueAtTime(target, now + durSec);
+    },
+    stop() {
+      const now = ctx.currentTime;
+      g.gain.cancelScheduledValues(now);
+      g.gain.setValueAtTime(g.gain.value, now);
+      g.gain.linearRampToValueAtTime(0.0001, now + 0.9);
+      window.setTimeout(() => {
+        try {
+          src.stop();
+          lfo.stop();
+          src.disconnect();
+          lfo.disconnect();
+          filter.disconnect();
+          lfoGain.disconnect();
+          g.disconnect();
+          bedUserGain.disconnect();
+        } catch {
+          // already stopped
+        }
+      }, 1050);
+    },
   };
 }
 
 function makeRealmHandle(
   score: RealmScore,
-  bed: BedSpec,
+  bedSpec: BedSpec,
   initialMode: MusicMode = "explore",
 ): AmbientHandle {
   const music = startRealmMusic(score, initialMode);
-  const stopBed = startAmbienceBed(bed);
+  const bed = startAmbienceBed(bedSpec);
   let stopped = false;
   return {
     setIntensity(mode: MusicMode) {
       if (stopped) return;
       music.setIntensity(mode);
     },
+    setVolume(gain: number, fadeMs = 600) {
+      if (stopped) return;
+      music.setVolume(gain, fadeMs);
+      bed.setVolume(gain, fadeMs);
+    },
     stop() {
       if (stopped) return;
       stopped = true;
       music.stop();
-      stopBed();
+      bed.stop();
     },
   };
 }

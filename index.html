@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content"
+    />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="theme-color" content="#0b0a0f" />
+    <meta
+      name="description"
+      content="The Portalwright's Almanac — a hand-painted storybook typing adventure through five illustrated realms."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="The Portalwright's Almanac" />
+    <meta property="og:url" content="https://portalwright.justindoyle.io/" />
+    <meta property="og:title" content="The Portalwright's Almanac" />
+    <meta
+      property="og:description"
+      content="A hand-painted storybook typing adventure through five illustrated realms."
+    />
+    <meta property="og:image" content="https://portalwright.justindoyle.io/og-card.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="The Portalwright's Almanac" />
+    <meta
+      name="twitter:description"
+      content="A hand-painted storybook typing adventure through five illustrated realms."
+    />
+    <meta name="twitter:image" content="https://portalwright.justindoyle.io/og-card.jpg" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+    <title>The Portalwright's Almanac</title>
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2316141f'/%3E%3Ccircle cx='16' cy='16' r='10' fill='none' stroke='%23c9a14a' stroke-width='2.5'/%3E%3Ctext x='16' y='21' text-anchor='middle' font-family='Georgia,serif' font-size='15' fill='%23f3ead2'%3EW%3C/text%3E%3C/svg%3E"
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=EB+Garamond:ital,wght@0,400;0,500;0,600;1,400&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        background: #0b0a0f;
+        color: #f3ead2;
+        font-family:
+          "EB Garamond", "Literata", "Iowan Old Style", Georgia, serif;
+        overflow: hidden;
+        overscroll-behavior: none;
+        -webkit-user-select: none;
+        user-select: none;
+        -webkit-tap-highlight-color: transparent;
+      }
+      #viewport-root {
+        position: fixed;
+        top: 0;
+        left: 0;
+        width: 100vw;
+        height: 100vh;
+        height: 100dvh;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        background: #0b0a0f;
+      }
+      #app {
+        position: relative;
+        flex: 1 1 auto;
+        min-height: 0;
+        width: 100%;
+        display: block;
+        touch-action: manipulation;
+        overflow: hidden;
+      }
+      canvas {
+        display: block;
+      }
+      #mobile-rotate-tip {
+        display: none;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: calc(6px + env(safe-area-inset-top)) 12px 6px;
+        background: rgba(23, 19, 15, 0.96);
+        border-bottom: 1px solid rgba(201, 161, 74, 0.45);
+        color: #f3ead2;
+        font-size: 13px;
+        font-style: italic;
+        letter-spacing: 0.01em;
+        flex: 0 0 auto;
+        z-index: 20;
+      }
+      html.is-touch-device.is-portrait:not(.rotate-tip-dismissed) #mobile-rotate-tip {
+        display: flex;
+      }
+      #mob-rotate-dismiss {
+        appearance: none;
+        border: 1px solid rgba(201, 161, 74, 0.5);
+        border-radius: 6px;
+        background: transparent;
+        color: #c9a14a;
+        font-size: 13px;
+        line-height: 1;
+        padding: 4px 8px;
+        min-width: 28px;
+        min-height: 28px;
+        cursor: pointer;
+      }
+      #mobile-portrait-hud {
+        display: none;
+        flex: 0 0 auto;
+        flex-direction: column;
+        gap: 6px;
+        padding: 10px calc(12px + env(safe-area-inset-right)) 10px calc(12px + env(safe-area-inset-left));
+        background:
+          radial-gradient(circle at 50% 0%, rgba(201, 161, 74, 0.14), transparent 72%),
+          linear-gradient(180deg, #271e17 0%, #19130f 100%);
+        border-top: 2px solid #8c6c39;
+        box-shadow: inset 0 1px 0 rgba(245, 212, 132, 0.25);
+        color: #f3ead2;
+        box-sizing: border-box;
+        z-index: 19;
+      }
+      html.is-touch-device.is-portrait #mobile-portrait-hud.has-content {
+        display: flex;
+      }
+      #mobile-portrait-narration {
+        display: flex;
+        align-items: baseline;
+        gap: 8px;
+        min-height: 20px;
+        font-family: "EB Garamond", "Literata", Georgia, serif;
+        font-size: 15px;
+        line-height: 1.3;
+        color: #efe4c8;
+      }
+      #mobile-portrait-speaker {
+        display: none;
+        flex: 0 0 auto;
+        padding: 1px 7px;
+        border-radius: 5px;
+        border: 1px solid rgba(201, 161, 74, 0.55);
+        background: rgba(235, 219, 184, 0.94);
+        color: #2b2116;
+        font-size: 12px;
+        font-weight: 600;
+        font-style: italic;
+        letter-spacing: 0.02em;
+      }
+      #mobile-portrait-line {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        display: -webkit-box;
+        -webkit-line-clamp: 3;
+        -webkit-box-orient: vertical;
+      }
+      #mobile-portrait-word {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 2px;
+        min-height: 36px;
+        padding: 6px 12px;
+        border-radius: 6px;
+        border: 1px solid rgba(140, 108, 57, 0.65);
+        background: rgba(235, 219, 184, 0.96);
+        color: #241b13;
+        font-family: "Atkinson Hyperlegible", system-ui, sans-serif;
+        font-size: 17px;
+        font-weight: 700;
+        line-height: 1.15;
+        letter-spacing: 0.03em;
+        text-align: center;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        box-shadow: inset 0 1px 3px rgba(36, 27, 19, 0.2);
+      }
+      #mobile-portrait-word:empty {
+        display: none;
+      }
+      .mob-word-typed {
+        color: #7c6848;
+      }
+      .mob-word-rem {
+        color: #1f160d;
+      }
+      .mob-word-hint {
+        color: #3a2a18;
+        font-weight: 600;
+      }
+      .mob-word-sep {
+        color: #8c6c39;
+        font-weight: 400;
+      }
+      #mobile-dock {
+        display: none;
+        flex: 0 0 auto;
+        align-items: center;
+        justify-content: space-around;
+        gap: 6px;
+        padding: 6px calc(8px + env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom)) calc(8px + env(safe-area-inset-left));
+        min-height: 44px;
+        background: linear-gradient(180deg, rgba(24, 19, 16, 0.96), rgba(14, 11, 12, 0.99));
+        border-top: 1px solid rgba(201, 161, 74, 0.52);
+        box-sizing: border-box;
+        z-index: 20;
+      }
+      html.is-touch-device #mobile-dock {
+        display: flex;
+      }
+      .mob-pill {
+        flex: 1 1 0;
+        min-width: 0;
+        appearance: none;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 3px;
+        min-height: 36px;
+        padding: 4px 5px;
+        border-radius: 8px;
+        border: 1px solid rgba(201, 161, 74, 0.5);
+        background: rgba(33, 27, 21, 0.92);
+        color: #f3ead2;
+        font-family: "Atkinson Hyperlegible", system-ui, -apple-system, sans-serif;
+        font-size: 12px;
+        font-weight: 600;
+        letter-spacing: 0.01em;
+        white-space: nowrap;
+        touch-action: manipulation;
+      }
+      .mob-pill.armed-shift,
+      .mob-pill.kbd-active {
+        background: rgba(201, 161, 74, 0.28);
+        border-color: #f5d484;
+        color: #fff2cc;
+        box-shadow: 0 0 10px rgba(201, 161, 74, 0.35);
+      }
+      .mob-pill.armed-wild {
+        background: rgba(127, 212, 255, 0.22);
+        border-color: #9fd7ff;
+        color: #e6f6ff;
+        box-shadow: 0 0 10px rgba(127, 212, 255, 0.35);
+      }
+      #mobile-keyboard-bridge {
+        position: fixed;
+        bottom: 0;
+        left: 0;
+        width: 1px;
+        height: 1px;
+        opacity: 0.01;
+        pointer-events: none;
+        border: 0;
+        padding: 0;
+        font-size: 16px;
+        background: transparent;
+        color: transparent;
+        caret-color: transparent;
+      }
+    </style>
+    <script type="module" crossorigin src="./assets/index-CwFrrRfr.js"></script>
+    <link rel="modulepreload" crossorigin href="./assets/phaser-DIUF0PZB.js">
+    <link rel="modulepreload" crossorigin href="./assets/vendor-B4CftUe7.js">
+    <link rel="modulepreload" crossorigin href="./assets/supabase-BxJhl3aK.js">
+  </head>
+  <body>
+    <div id="viewport-root">
+      <div id="mobile-rotate-tip" role="status" aria-live="polite">
+        <span>Rotate sideways for a wider view</span>
+        <button id="mob-rotate-dismiss" type="button" aria-label="Dismiss rotation tip">✕</button>
+      </div>
+      <div id="app"></div>
+      <div id="mobile-portrait-hud" aria-live="polite">
+        <div id="mobile-portrait-narration">
+          <span id="mobile-portrait-speaker"></span>
+          <span id="mobile-portrait-line"></span>
+        </div>
+        <div id="mobile-portrait-word" aria-label="Active typing prompt"></div>
+      </div>
+      <div id="mobile-dock" role="toolbar" aria-label="Mobile typing controls">
+        <button id="mob-kbd-btn" class="mob-pill" type="button" aria-label="Open keyboard">⌨ Keys</button>
+        <button id="mob-shift-btn" class="mob-pill" type="button" aria-pressed="false">⚡ Shift</button>
+        <button id="mob-wild-btn" class="mob-pill" type="button" aria-pressed="false">❄ Wild</button>
+        <button id="mob-space-btn" class="mob-pill" type="button">␣ Space</button>
+        <button id="mob-esc-btn" class="mob-pill" type="button" aria-label="Pause or back">⏸ Esc</button>
+      </div>
+    </div>
+    <input
+      id="mobile-keyboard-bridge"
+      type="text"
+      autocomplete="off"
+      autocorrect="off"
+      autocapitalize="none"
+      spellcheck="false"
+      inputmode="text"
+      enterkeyhint="done"
+      aria-hidden="true"
+      tabindex="-1"
+    />
+  </body>
+</html>
